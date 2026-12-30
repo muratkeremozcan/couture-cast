@@ -34,6 +34,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     allocationTimeout: 30_000,
     actionTimeout: 15_000,
+    // Applied when the driver connects. `openApp` applies it again, because on an iOS simulator it
+    // covers only the app in front and ends with it.
+    animations: 'off',
   },
   expect: { timeout: 15_000 },
   projects: [
