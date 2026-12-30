@@ -3,6 +3,7 @@
 // Learning path Step 145: Mobilewright as the pull request gate.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -68,9 +69,10 @@ describe('Maestro coverage check', () => {
     const reason = { type: 'adds', description: 'New on iOS' }
     assert.deepEqual(checkCoverage(root, [SANITY, fill(reason)]), [])
     assert.deepEqual(checkCoverage(root, [SANITY, fill()]), [problem])
-    assert.deepEqual(checkCoverage(root, [SANITY, fill({ ...reason, description: ' ' })]), [
-      problem,
-    ])
+    assert.deepEqual(
+      checkCoverage(root, [SANITY, fill({ ...reason, description: ' ' })]),
+      [problem]
+    )
   })
 
   for (const [name, changes, tests, problems] of [
@@ -179,6 +181,55 @@ describe('Maestro coverage check', () => {
     })
 })
 
+// CI runs the command, so its exit code is the gate. The command finds its repository from its own
+// place, so a copy of it checks the small one, with a list of tests in place of Playwright's.
+describe('the command that CI runs', () => {
+  const run = (t, changes) => {
+    const here = import.meta.dirname
+    const root = repository(t, {
+      'mobilewright/coverage/check.mjs': fs.readFileSync(
+        path.join(here, 'check.mjs'),
+        'utf8'
+      ),
+      'mobilewright/support/tests.mjs': `export const listTests = () => ${JSON.stringify([SANITY])}\n`,
+      ...changes,
+    })
+    fs.symlinkSync(
+      path.resolve(here, '../../node_modules'),
+      path.join(root, 'node_modules')
+    )
+    return spawnSync(process.execPath, ['mobilewright/coverage/check.mjs'], {
+      cwd: root,
+      encoding: 'utf8',
+    })
+  }
+
+  test('passes a repository without a gap', (t) => {
+    const { status, stdout, stderr } = run(t)
+    assert.equal(status, 0, stderr)
+    assert.match(stdout, /every gated spec is accepted/)
+  })
+
+  for (const [name, changes, problem] of [
+    [
+      'a spec without a record',
+      { 'mobilewright/coverage/accepted/CC-10.1.json': null },
+      'tests/navigation/sanity.spec.ts: missing acceptance record in coverage/accepted/',
+    ],
+    [
+      'an unmapped root flow',
+      { 'maestro/new.yaml': FLOW },
+      'maestro/new.yaml: not mapped to a spec, pending or retained',
+    ],
+  ])
+    test(`fails on ${name}`, (t) => {
+      const { status, stdout, stderr } = run(t, changes)
+      assert.equal(status, 1)
+      assert.equal(stderr, `${problem}\n`)
+      assert.equal(stdout, '')
+    })
+})
+
 describe('PR gate acceptance records', () => {
   test('fails when a gated Android or visual spec has no acceptance record', (t) => {
     const root = repository(t, {
@@ -244,6 +295,11 @@ describe('PR gate acceptance records', () => {
       { ...ACCEPTED, negativeControls: [{ fault: 'x' }] },
       NO_CONTROL,
     ],
+    [
+      'a failed check without its fault',
+      { ...ACCEPTED, negativeControls: [{ fails: 'x' }] },
+      NO_CONTROL,
+    ],
     ['nine of nine', withBurnIn({ passed: 9, total: 9 }), NO_BURN_IN],
     ['nine of ten', withBurnIn({ passed: 9 }), NO_BURN_IN],
     ['ten of eleven', withBurnIn({ total: 11 }), NO_BURN_IN],
@@ -252,6 +308,9 @@ describe('PR gate acceptance records', () => {
     ['one emulator', withBurnIn({ emulators: 1 }), NO_BURN_IN],
     ['no run', withBurnIn({ runs: [] }), NO_RUNS],
     ['a run in words', withBurnIn({ runs: ['on my laptop'] }), NO_RUNS],
+    ['run zero', withBurnIn({ runs: [0] }), NO_RUNS],
+    ['a negative run', withBurnIn({ runs: [-101] }), NO_RUNS],
+    ['part of a run id', withBurnIn({ runs: [101.5] }), NO_RUNS],
     ['a run counted twice', withBurnIn({ runs: [101, 101] }), NO_RUNS],
   ])
     test(`rejects ${name}`, (t) => {

@@ -43,7 +43,9 @@ function readClaims(root, tests) {
       .flatMap((test) => test.annotations)
       .some((annotation) => annotation.type === 'adds' && annotation.description?.trim())
     if (!replaced.size && !adds)
-      problems.push(`tests/${spec}: no 'replaces' annotation, and no 'adds' with a reason`)
+      problems.push(
+        `tests/${spec}: no 'replaces' annotation, and no 'adds' with a reason`
+      )
     for (const flow of replaced) claims.push([flow, `tests/${spec}`])
   }
   const coverage = path.join(root, 'mobilewright/coverage')
@@ -64,7 +66,11 @@ const isList = (value, isEntry) =>
 
 /** The run ids are GitHub Actions runs of the Mobilewright workflow, one fresh emulator a job. */
 const provesTenOfTen = ({ passed, total, emulators }) =>
-  isCount(total) && total >= 10 && passed === total && isCount(emulators) && emulators >= 2
+  isCount(total) &&
+  total >= 10 &&
+  passed === total &&
+  isCount(emulators) &&
+  emulators >= 2
 
 /** What is missing from one acceptance record. */
 function acceptanceRecordProblems(spec, record, source) {

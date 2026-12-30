@@ -306,6 +306,8 @@ describe('the report', () => {
     minutes('Android specs, shard 1 of 2', 12),
     minutes('Android specs, shard 2 of 2', 4, 'failure'),
     minutes('Changed screen text reaches the reused app', 9, 'skipped'),
+    // GitHub gives a job that was cancelled in the queue an end and no start.
+    { ...minutes('Android specs', 9, 'cancelled'), started_at: null },
     { ...minutes('Every Mobilewright test ran once', 9), completed_at: null },
   ]
   const RUN = 'https://example.test/run'
@@ -602,6 +604,38 @@ esac
     assert.throws(() => appTiming(runs), /app_runs_required/)
     assert.throws(() => appTiming(nights(9).slice(1)), /app_runs_required:9/)
   })
+
+  for (const [name, app, status] of [
+    ['passes ten nights within the limit', 17, 0],
+    ['fails on a slow app job alone', 18, 1],
+  ])
+    test(`the timing command ${name}`, (t) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-timing-'))
+      t.after(() => fs.rmSync(directory, { recursive: true }))
+      const [prepare, ...shards] = jobs(9, 10)
+      const night = [{ ...prepare, completed_at: app * 60_000 }, ...shards]
+      const ids = nights(9).map((_, databaseId) => ({ databaseId }))
+      fs.writeFileSync(
+        path.join(directory, 'gh'),
+        `#!/bin/sh
+case "$*" in
+  "run list "*) echo '${JSON.stringify(ids)}' ;;
+  *) echo '${JSON.stringify([{ jobs: night }])}' ;;
+esac
+`,
+        { mode: 0o755 }
+      )
+      const result = spawnSync(
+        process.execPath,
+        [path.join(root, 'scripts/ci/mobilewright-lane.mjs'), 'timing'],
+        { encoding: 'utf8', env: { ...process.env, PATH: directory } }
+      )
+      assert.equal(result.stderr, '')
+      const { shards: shard, app: measured } = JSON.parse(result.stdout)
+      assert.deepEqual(shard, { runs: 10, p95: 10, ok: true })
+      assert.deepEqual(measured, { p95: app, ok: status === 0 })
+      assert.equal(result.status, status)
+    })
 
   test('is not judged from nine nights or from a night without shards', () => {
     assert.throws(() => shardTiming(nights(9).slice(1)), /runs_required:9/)
