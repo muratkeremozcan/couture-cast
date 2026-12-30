@@ -427,9 +427,44 @@ describe('the hooks npm runs when a job installs', () => {
       assert.equal(chain(install(run)), `mobilewright/tools/install.sh > ${hook}`)
     })
 
-    test('cd inside parentheses ends with them', () => {
-      assert.deepEqual(planted(install('(cd mobilewright && ls) && npm ci'), files), [])
-    })
+    // The rule reads every directory a `cd` could lead to, so it reports too much in odd cases and
+    // misses none.
+    for (const run of [
+      'cd "mobilewright" && npm ci',
+      'cd mobilewright && (cd tools && ls) && npm ci',
+      '(cd scripts && ls); cd mobilewright && npm ci',
+      '(cd mobilewright && ls) && npm ci',
+    ])
+      test(`${run} is read in that folder`, () => {
+        assert.equal(chain(install(run)), hook)
+      })
+
+    for (const run of [
+      'echo "cd mobilewright"; npm ci',
+      "echo 'then cd mobilewright' && npm ci",
+      '(cd mobilewright && ls) && npm ci',
+    ])
+      test(`${run} is still read at the root`, () => {
+        const plain = { 'mobilewright/package.json': manifest({}) }
+        const problems = planted(install(run), {
+          ...hooked('package.json', 'postinstall'),
+          ...plain,
+        })
+        assert.equal(problems.length, 1, problems.join('\n'))
+      })
+
+    test(
+      'files that name each other and change directory come to an end',
+      { timeout: 5000 },
+      () => {
+        const loop = {
+          'mobilewright/package.json': manifest({}),
+          'scripts/planted/setup.sh':
+            'cd mobilewright && npm ci\ncd .. && cd tools\necho scripts/planted/setup.sh\n',
+        }
+        assert.deepEqual(planted(install('bash scripts/planted/setup.sh'), loop), [])
+      }
+    )
   })
 
   for (const [title, run, files] of [

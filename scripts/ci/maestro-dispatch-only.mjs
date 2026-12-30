@@ -91,6 +91,11 @@ export function repository(directory = root, overlay = {}) {
     const full = path.join(directory, dir)
     return fs.existsSync(full) ? fs.readdirSync(full) : []
   }
+  const isDirectory = (dir) =>
+    Object.keys(overlay).some((file) => file.startsWith(`${dir}/`)) ||
+    (!dir.startsWith('..') &&
+      fs.statSync(path.join(directory, dir), { throwIfNoEntry: false })?.isDirectory() ===
+        true)
   const scripts = new Map()
   const manifests = [
     'package.json',
@@ -107,7 +112,7 @@ export function repository(directory = root, overlay = {}) {
         ...(scripts.get(name) ?? []),
         { body, base: path.dirname(manifest) },
       ])
-  return { read, scripts, manifests }
+  return { read, isDirectory, scripts, manifests }
 }
 
 /** The command words a text passes to `file`, or null when one of its uses cannot be read. */
@@ -241,28 +246,19 @@ function npmScripts(text, repo) {
 }
 
 /**
- * A text cut at each literal `cd`, with the directory every piece runs in. A `cd` inside
- * parentheses ends with them, as in a shell.
+ * Every directory a command of this text could run in: the one the text starts in, and each one a
+ * literal `cd` could lead to from there, printed ones included. It reads no shell syntax, so it can
+ * report too much and misses none. Directories that do not exist are left out, which also ends the
+ * walk of files that name each other.
  */
-function byDirectory(text, start) {
-  const pieces = []
-  const outer = []
-  let cwd = start
-  let from = 0
-  const cut = (at, next) => {
-    if (next === cwd) return
-    pieces.push({ part: text.slice(from, at), cwd })
-    from = at
-    cwd = next
-  }
-  for (const { 0: found, index, groups } of text.matchAll(
-    /[()]|(?<![\w@./-])cd\s+['"]?(?<to>[\w@./-]+)/g
-  )) {
-    if (found === '(') outer.push(cwd)
-    else if (found === ')') cut(index, outer.pop() ?? cwd)
-    else if (groups.to !== '-') cut(index, path.normalize(path.join(cwd, groups.to)))
-  }
-  return [...pieces, { part: text.slice(from), cwd }]
+function directoriesOf(text, start, repo) {
+  const found = new Set([start])
+  for (const { groups } of text.matchAll(/(?<![\w@./-])cd\s+['"]?(?<to>[\w@./-]+)/g))
+    for (const directory of [...found]) {
+      const next = path.join(directory, groups.to).replace(/\/$/, '')
+      if (repo.isDirectory(next)) found.add(next)
+    }
+  return [...found]
 }
 
 /**
@@ -299,8 +295,8 @@ export function maestroPath(text, start, repo) {
   while (queue.length > 0) {
     const { text: body, base, cwd, chain } = queue.shift()
     if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
-    for (const { part, cwd: folder } of byDirectory(body, cwd))
-      queue.push(...calledFrom(part, base === cwd ? folder : base, folder, chain))
+    for (const folder of directoriesOf(body, cwd, repo))
+      queue.push(...calledFrom(body, base === cwd ? folder : base, folder, chain))
   }
   return null
 }
