@@ -22,6 +22,10 @@ on:
         description: Prepare the app and skip the device job, to time the app job
         type: boolean
         default: false
+      sign-ins:
+        description: Sign in this often on each of 20 fresh runners, 15 for 300 in all; 0 runs the specs once
+        type: number
+        default: 0
   schedule:
     - cron: '27 5 * * *'
   pull_request:
@@ -94,11 +98,15 @@ jobs:
         run: node scripts/ci/standalone-app.mjs prove --platform android
 
   run-android:
-    name: Android sign-in and garment edit
+    name: Android specs${{ inputs.sign-ins > 0 && format(', sign-in runner {0}', matrix.runner) || '' }}
     needs: app
     if: ${{ !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.sign-ins > 0 && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1]') }}
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
     steps:
@@ -107,6 +115,8 @@ jobs:
       - uses: ./.github/actions/free-runner-disk
       - name: Preload the Supabase images
         uses: ./.github/actions/preload-supabase-images
+        with:
+          exclude: realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy
       - name: Install root and mobilewright dependencies
         uses: ./.github/actions/install
       - name: Install Mobilewright subpackage
@@ -139,6 +149,8 @@ jobs:
         uses: ./.github/actions/start-local-supabase
         with:
           save-image-cache: false
+          # The action's default list without Mailpit, where local Auth sends the signup code.
+          exclude: realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy
       - name: Upload failed Supabase start log
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
@@ -176,6 +188,7 @@ jobs:
         env:
           MW_ARTIFACT_DIR: ${{ runner.temp }}/mw-artifact
           MW_FAILURE_DIR: ${{ runner.temp }}/mw-failures
+          MW_SIGN_INS: ${{ inputs.sign-ins }}
         with:
           api-level: 36
           avd-name: cc-mw-poc-ci
@@ -189,7 +202,37 @@ jobs:
         if: ${{ !cancelled() && steps.specs.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-failures-${{ github.run_attempt }}
+          name: mobilewright-failures-${{ matrix.runner }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mw-failures/
           retention-days: 7
           if-no-files-found: ignore
+      - name: Upload the sign-in times
+        if: ${{ !cancelled() && inputs.sign-ins > 0 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-sign-ins-${{ matrix.runner }}
+          path: test-results/mobilewright/attempts.jsonl
+          overwrite: true
+          retention-days: 30
+          if-no-files-found: ignore
+
+  sign-in-result:
+    name: Sign-ins across all runners
+    needs: run-android
+    if: ${{ !cancelled() && inputs.sign-ins > 0 && !inputs.app-only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mobilewright-sign-ins-*
+          path: ${{ runner.temp }}/sign-ins
+      # At most one failure in 300, a 95th percentile of 25 s, and a cause for every failure.
+      - name: Judge the sign-ins
+        env:
+          SIGN_INS: ${{ inputs.sign-ins }}
+        run: node mobilewright/support/sign-in-result.mjs "$RUNNER_TEMP/sign-ins" "$((SIGN_INS * 20))"
