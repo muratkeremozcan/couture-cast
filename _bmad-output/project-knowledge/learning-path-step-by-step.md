@@ -18923,12 +18923,13 @@ Key takeaways:
   spec burns that spec in five times on fresh emulators, while changing app, API, Supabase, shared
   files or shared helpers runs the whole accepted suite once.
 - Require an acceptance record under `mobilewright/coverage/accepted/<story>.json` for every gated
-  Android or visual spec, naming its checked assertion list, its proved negative control and at
-  least 10 of 10 passing runs on fresh emulators with no other test tool beside it.
+  Android or visual spec, with its checked assertions, its negative controls and the CI runs behind
+  at least 10 of 10 on fresh emulators. A run id can be opened, and a sentence cannot.
+- After a failure and its fix, count the 10 of 10 again from the fix.
 - Keep one JSON file per story for accepted and pending flows so later port stories join the gate
-  without editing the workflow or the lane.
-- Surface total measured job minutes and the pending root-flow breakdown in every lane report so a
-  green gate states clearly what is verified and what remains pending.
+  without editing the workflow or the lane. The plan adds emulators as the suite grows.
+- Show the job minutes and the pending root flows in every lane report, so a green gate also says what
+  it does not cover yet.
 
 Story/Task mapping:
 
@@ -18946,7 +18947,7 @@ Sequence to follow:
    from full-suite runs.
 3. Read `checkAcceptedRecords` in `mobilewright/coverage/check.mjs` and the per-story JSON files
    under `mobilewright/coverage/accepted/`.
-4. Read `readPendingCoverage`, `reportOf` and `totalJobMinutes` in `scripts/ci/mobilewright-lane.mjs`.
+4. Read `readPendingCoverage`, `reportOf` and `appTiming` in `scripts/ci/mobilewright-lane.mjs`.
 5. Run `npm run test:mobilewright:unit` and `node --test scripts/ci/lanes.test.mjs scripts/ci/lanes-wiring.test.mjs`.
 
 Task owner map:

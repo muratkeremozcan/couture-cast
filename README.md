@@ -55,7 +55,7 @@ npm run dev       # turbo spins up mobile, web, and api concurrently
 
 ### Mobile Testing
 
-**CI**: Mobilewright runs the accepted Android and visual specs on pull requests that change `apps/mobile`, `apps/api`, `supabase/`, `mobilewright/` or shared files (`.github/workflows/mobilewright.yml`). The lane prepares one standalone APK, shards the accepted suite across GitHub-hosted Android emulators, burns in changed specs five times on fresh emulators, and turns the required `gate` check red on any failure. Each report lists measured job minutes and the Maestro flows still pending migration. iOS runs by manual dispatch or locally.
+**CI**: Mobilewright runs the accepted Android and visual specs on pull requests that change `apps/mobile`, `apps/api`, `supabase/`, `mobilewright/`, `maestro/` or shared files (`.github/workflows/mobilewright.yml`). The lane prepares one standalone APK, shards the accepted suite across GitHub-hosted Android emulators, burns in changed specs five times on fresh emulators, and turns the required `gate` check red on any failure. Each report lists measured job minutes and the Maestro flows still pending migration. iOS runs by manual dispatch or locally.
 
 **Local**: Android and iOS testing supported (see [mobilewright/README.md](mobilewright/README.md) for Mobilewright commands, and `_bmad-output/implementation-artifacts/0-13-scaffold-cross-surface-e2e-automation.md` for legacy Maestro setup).
 
