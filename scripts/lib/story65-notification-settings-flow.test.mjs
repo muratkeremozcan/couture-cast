@@ -32,7 +32,12 @@ test('the notification settings flow waits on the screen, which is on screen at 
   )
   assert.match(
     read('apps/mobile/app/notification-settings.tsx'),
-    /<ScrollView[^>]*testID="notification-settings-screen"/
+    /<KeyboardScroll[^>]*testID="notification-settings-screen"/
+  )
+  // The form's scroll view carries that ID.
+  assert.match(
+    read('apps/mobile/components/keyboard-scroll.tsx'),
+    /<ScrollView[^>]* \{\.\.\.props\} \/>/
   )
 })
 
