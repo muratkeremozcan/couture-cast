@@ -35,16 +35,31 @@ export async function savePlace(
   await expectName(city)
   await field.fill(name)
   await expectName(name)
-  // The keyboard covers the save button, and the element tree does not say so.
-  await screen.pressButton('ENTER')
-  await recurse(
-    // `recurse` reports an error for a result of `false`, so the wait is for `true`.
-    async () => !(await screen.keyboard.isVisible()),
-    (closed) => closed,
-    { timeout: 10_000, interval: 250, error: 'The keyboard stayed open' }
-  )
-  await id('location-save-button').scrollIntoViewIfNeeded({ maxSwipes: 4 })
-  await id('location-save-button').tap()
+  const save = id('location-save-button')
+  // The simulator types through a hardware keyboard, so iOS shows none.
+  const hasKeyboard = platform !== 'ios'
+  if (hasKeyboard)
+    await recurse(
+      () => screen.keyboard.isVisible(),
+      (open) => open,
+      { timeout: 10_000, interval: 250, error: 'The keyboard did not open' }
+    )
+  // The element tree does not know about the keyboard, so it cannot tell when to scroll.
+  const covered = await save.boundingBox()
+  await screen.swipe('up')
+  // The form needs room to scroll the button out from under the keyboard. Without room, the swipe
+  // closes the keyboard and the button stays where it was.
+  if (hasKeyboard)
+    await recurse(
+      () => save.boundingBox(),
+      ({ y }) => y < covered.y,
+      {
+        timeout: 5_000,
+        interval: 250,
+        error: 'The form did not scroll while the keyboard was open',
+      }
+    )
+  await save.tap()
 }
 
 /** On Locations: the first saved place is the primary one, with this name above this address. */

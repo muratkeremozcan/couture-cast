@@ -1,0 +1,216 @@
+// Learning path Step 134: Permissions, location, photos and links on a real phone screen.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { attemptAll } from '../attempts.mjs'
+import { androidPhone, iosPhone, uniqueMinute } from './phones.mjs'
+
+const CHICAGO = { latitude: 41.871234, longitude: -87.641234 }
+const SPRINGFIELD = { latitude: 39.7817, longitude: -89.6501 }
+
+/** Enough of an Android phone to see what a test leaves on it. `fail` makes one command fail. */
+function fakeAndroid(fail = () => false) {
+  const state = {
+    mockAllowed: false,
+    providers: {},
+    remembered: null,
+    locationOn: true,
+    files: new Map(),
+    library: new Map(),
+    switches: null,
+    debugApp: null,
+  }
+  const handlers = [
+    [
+      /^appops set \S+ android:mock_location (\w+)/,
+      (to) => (state.mockAllowed = to === 'allow'),
+    ],
+    [
+      /^cmd location providers (\S+) (\w+)(?: --location (\S+))?/,
+      (command, name, position) => {
+        if (!state.mockAllowed) throw new Error('not allowed to perform MOCK_LOCATION')
+        if (command === 'remove-test-provider') delete state.providers[name]
+        if (command === 'add-test-provider') state.providers[name] = null
+        if (position) {
+          state.providers[name] = position
+          // Play services keeps the first position it gets until location goes off.
+          state.remembered ??= position
+        }
+      },
+    ],
+    [
+      /^cmd location set-location-enabled (\w+)/,
+      (on) => {
+        state.locationOn = on === 'true'
+        if (!state.locationOn) state.remembered = null
+      },
+    ],
+    [
+      /^dumpsys location/,
+      () =>
+        state.remembered
+          ? `last location=Location[${state.remembered} mock]`
+          : 'last location=null',
+    ],
+    [/^rm -f \/sdcard\/Pictures\/(\S+)/, (name) => state.files.delete(name)],
+    [/^touch -d @(\d+) \S+\/(\S+)/, (at, name) => state.files.set(name, Number(at))],
+    [/^content call/, () => (state.library = new Map(state.files))],
+    [
+      /^content query .*_display_name='([^']+)'/,
+      (name) => (state.library.has(name) ? 'Row: 0 _id=1' : 'No result'),
+    ],
+    [/^date -r/, () => 'Dec 3, 2026|2:44|AM'],
+    [/^echo '(.*)' > /, (switches) => (state.switches = switches)],
+    [/^rm -f \/data\/local\/tmp/, () => (state.switches = null)],
+    [/^am set-debug-app --persistent (\S+)/, (app) => (state.debugApp = app)],
+    [/^am clear-debug-app/, () => (state.debugApp = null)],
+    [/^am force-stop/, () => ''],
+  ]
+  const adb = (first, ...rest) => {
+    const command = first === 'shell' ? rest[0] : [first, ...rest].join(' ')
+    if (fail(command)) throw new Error(`planted: ${command}`)
+    if (first === 'push') return state.files.set(rest[1].split('/').at(-1), 0) && ''
+    const [pattern, run] = handlers.find(([known]) => known.test(command)) ?? []
+    if (!pattern) throw new Error(`unknown command: ${command}`)
+    return String(run(...pattern.exec(command).slice(1)) ?? '')
+  }
+  return { adb, state }
+}
+
+const untouched = {
+  mockAllowed: false,
+  providers: {},
+  remembered: null,
+  locationOn: true,
+  files: new Map(),
+  library: new Map(),
+  switches: null,
+  debugApp: null,
+}
+
+/** Runs the steps on a phone, then puts it back. `fail` can tell the two apart. */
+async function use(steps, fail) {
+  let ending = false
+  const { adb, state } = fakeAndroid((command) => fail?.(command, ending) ?? false)
+  const undo = []
+  const phone = androidPhone(adb, undo)
+  let error
+  try {
+    await steps(phone, state)
+  } catch (cause) {
+    error = cause
+  }
+  ending = true
+  return { state, error, errors: await attemptAll(undo.toReversed()) }
+}
+
+const everything = async (phone) => {
+  await phone.setLocation(CHICAGO)
+  phone.addPhoto('/host/a.png', 'a.png', new Date(0))
+  phone.readyBrowser()
+}
+
+describe('what a test changes on an Android phone', () => {
+  test('is all undone', async () => {
+    const { state, error, errors } = await use(async (phone, seen) => {
+      await everything(phone)
+      assert.equal(seen.remembered, '41.871234,-87.641234')
+      assert.ok(seen.library.has('a.png') && seen.switches && seen.debugApp)
+    })
+    assert.equal(error, undefined)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+  })
+
+  test('is undone when setting the position stops half way', async () => {
+    const { state, error, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      (command, ending) => !ending && command.includes('add-test-provider network')
+    )
+    assert.match(error.message, /planted/)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+  })
+
+  for (const [broken, left] of [
+    ['remove-test-provider gps', { providers: { gps: '41.871234,-87.641234' } }],
+    ['am clear-debug-app', { debugApp: 'com.android.chrome' }],
+    ['am force-stop', {}],
+  ])
+    test(`is undone but for one step when "${broken}" fails`, async () => {
+      const { state, errors } = await use(
+        everything,
+        (command, ending) => ending && command.includes(broken)
+      )
+      assert.equal(errors.length, 1)
+      assert.deepEqual(state, { ...untouched, ...left })
+    })
+
+  test('names a photo and a position that stay behind', async () => {
+    const { errors } = await use(
+      everything,
+      (command, ending) =>
+        ending && /^rm -f \/sdcard|set-location-enabled false/.test(command)
+    )
+    const messages = errors.map((error) => error.message)
+    assert.ok(messages.includes('photo_not_removed'))
+    assert.ok(messages.includes('position_not_removed'))
+  })
+
+  test('a second position in one test replaces the first', async () => {
+    const { state, errors } = await use(async (phone, seen) => {
+      await phone.setLocation(CHICAGO)
+      await phone.setLocation(SPRINGFIELD)
+      assert.equal(seen.remembered, '39.7817,-89.6501')
+    })
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+  })
+})
+
+describe('the name of a photo in the system picker', () => {
+  test('on Android, with and without the comma and the seconds', () => {
+    const name = androidPhone(fakeAndroid().adb, []).addPhoto(
+      '/a.png',
+      'a.png',
+      new Date(0)
+    )
+    assert.match('Photo taken on Dec 3, 2026 2:44\u202fAM', name)
+    assert.match('Photo taken on Dec 3, 2026, 2:44:13 AM', name)
+    assert.doesNotMatch('Photo taken on Dec 3, 2026 2:45 AM', name)
+  })
+
+  const ios = (taken) =>
+    iosPhone(() => '', { id: 'sim' }, []).addPhoto('/a.png', 'a', taken)
+
+  test('on iOS, with a one-digit day and with or without the year', () => {
+    const name = ios(new Date(2027, 0, 2, 9, 5))
+    for (const label of [
+      'Photo, January 02, 9:05\u202fAM',
+      'Photo, January 2, 9:05 AM',
+      'Photo, January 02, 2027, 9:05\u202fAM',
+    ])
+      assert.match(label, name)
+    assert.doesNotMatch('Photo, January 02, 2026, 9:05 AM', name)
+    assert.doesNotMatch('Photo, January 12, 9:05 AM', name)
+  })
+
+  test('is a minute of the past year that no other photo has', () => {
+    const now = Date.UTC(2027, 0, 2, 9, 5, 30)
+    assert.equal(uniqueMinute(now, 0).toISOString(), '2027-01-02T09:04:00.000Z')
+    assert.equal(uniqueMinute(now, 0.999999999).toISOString(), '2026-01-02T09:05:00.000Z')
+    assert.notEqual(+uniqueMinute(now, 0.5), +uniqueMinute(now, 0.50001))
+  })
+})
+
+test('a location allowed in the iOS settings is reset after the test', () => {
+  const calls = []
+  const undo = []
+  const simctl = (...args) => calls.push(args.join(' '))
+  iosPhone(simctl, { id: 'sim' }, undo).allowLocationInSettings('app')
+  undo.forEach((step) => step())
+  assert.deepEqual(calls, [
+    'privacy sim grant location app',
+    'privacy sim reset location app',
+  ])
+})

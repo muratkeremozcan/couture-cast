@@ -32,4 +32,10 @@ describe('the check that a saved image shows the known picture', () => {
     for (const image of [other, shifted, backdrop])
       assert.match(await comparePortraitCutout(image), /% of the pixels differ$/)
   })
+
+  test('refuses the same blocks on an image of another shape', async () => {
+    const portrait = await cutOut(await drawPicture())
+    const landscape = await sharp(portrait).resize(1024, 768, { fit: 'fill' }).toBuffer()
+    assert.equal(await comparePortraitCutout(landscape), '1024x768 is no 3:4 portrait')
+  })
 })

@@ -78,6 +78,7 @@ test(
     await expect(filterNamed('Your climate: Temperate and dry')).toBeVisible({
       timeout: 20_000,
     })
+    await expect(id('community-band-unresolved')).not.toBeVisible()
 
     await log.step('Profile lists the place as the primary one')
     await openTab(screen, 'settings')

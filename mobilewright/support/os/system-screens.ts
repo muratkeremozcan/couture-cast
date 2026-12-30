@@ -76,18 +76,21 @@ export async function openLink(
 }
 
 /**
- * Runs the step that opens the system photo picker, and chooses the one picture with this name. On
- * iOS the app first asks for the photo library, and the member allows it.
+ * Runs the step that opens the system photo picker, and chooses the one picture with this name. The
+ * app may first ask for the photo library: on iOS once per test, on Android before version 13.
  */
-export async function pickPhoto(
-  screen: Screen,
-  platform: string,
-  name: RegExp,
-  open: () => Promise<void>
-) {
-  if (platform === 'ios') await answerPermission(screen, /photo library/, 'allow', open)
-  else await open()
+export async function pickPhoto(screen: Screen, name: RegExp, open: () => Promise<void>) {
   const photo = screen.getByText(name)
+  const question = screen
+    .getByTestId('permission_message')
+    .or(screen.getByText(/access your photo library\?$/))
+  await open()
+  await expect(
+    photo.or(question),
+    'the picture in the picker, or the question before it'
+  ).toBeVisible({ timeout: PICKER_OPENS_MS })
+  if (await question.isVisible())
+    await answerPermission(screen, /photo/i, 'allow', () => Promise.resolve())
   await expect(photo).toHaveCount(1, { timeout: PICKER_OPENS_MS })
   await photo.tap()
 }

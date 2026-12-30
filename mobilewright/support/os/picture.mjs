@@ -63,7 +63,7 @@ export async function drawPicture({ other = false } = {}) {
 /**
  * Compares an image with the known picture after the app's own steps: the 3:4 crop of its middle,
  * scaled to fit, with the backdrop made transparent. Reads every pixel. Returns `SAME_PICTURE`, or
- * how much differs.
+ * what differs.
  * @param {Buffer} bytes
  */
 export async function comparePortraitCutout(bytes) {
@@ -72,6 +72,7 @@ export async function comparePortraitCutout(bytes) {
     .raw()
     .toBuffer({ resolveWithObject: true })
   const { width, height } = info
+  if (width * 4 !== height * 3) return `${width}x${height} is no 3:4 portrait`
   const cropLeft = (SIZE - (SIZE * 3) / 4) / 2
   let wrong = 0
   for (let y = 0; y < height; y++)

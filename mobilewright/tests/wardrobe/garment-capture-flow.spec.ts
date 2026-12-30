@@ -1,7 +1,10 @@
 // Learning path Step 134: Permissions, location, photos and links on a real phone screen.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
 import type { Screen } from '@mobilewright/core'
-import { garmentListResponseSchema } from '@couture/api-client/contracts/http'
+import {
+  garmentListResponseSchema,
+  type GarmentItemContract,
+} from '@couture/api-client/contracts/http'
 import { CLOSET_IMPORT_KEY_PREFIX } from '../../../scripts/lib/mobile-e2e-flow-state.mjs'
 import type { Backend } from '../../fixtures/backend'
 import type { Member } from '../../fixtures/member'
@@ -58,7 +61,6 @@ test(
   },
   async ({
     screen,
-    platform,
     backend,
     member,
     signIn,
@@ -78,7 +80,7 @@ test(
     await expect(id('garment-source-camera')).toBeVisible()
     await expect(id('garment-source-library')).toBeVisible()
     await expect(id('garment-crop-preview')).not.toBeVisible()
-    await pickPhoto(screen, platform!, photo, () => id('garment-source-library').tap())
+    await pickPhoto(screen, photo, () => id('garment-source-library').tap())
 
     await log.step('Crop it to a portrait with its background removed, and save it')
     const preview = id('garment-crop-preview')
@@ -120,14 +122,13 @@ test(
     expect(captured?.committed_at).not.toBeNull()
     // The closet already listed the seeded garments, so the new one is looked up by its id.
     await expectInCloset(screen, captured?.id)
-    const { body } = await apiRequest({
+    const { status, body } = await apiRequest<{ data: GarmentItemContract[] }>({
       method: 'GET',
       path: '/api/v1/wardrobe/garments',
       headers: { Authorization: `Bearer ${member.accessToken}` },
-    })
-    const url = garmentListResponseSchema
-      .parse(body)
-      .data.find((garment) => garment.id === captured?.id)?.imageAccess?.url
+    }).validateSchema(garmentListResponseSchema)
+    expect(status).toBe(200)
+    const url = body.data.find((garment) => garment.id === captured?.id)?.imageAccess?.url
     // playwright-utils deviation: `apiRequest` reads JSON or text, and this answer is an image.
     const image = await request.get(url ?? '')
     expect(image.status(), 'the saved image can be read').toBe(200)
