@@ -28,6 +28,7 @@ import {
   readWorkspaceDependencies,
   selectLanes,
 } from './lanes.mjs'
+import { parse } from 'yaml'
 import { CENSUS_ROOTS, censusFiles } from './synthetic-account-census.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -297,6 +298,29 @@ test('a JavaScript-only mobile change or a package change wakes no Swift rules j
 })
 
 // Story 6.15 D15: the scan exports the whole app, so any mobile source can carry a Test Store key.
+test('a Mobilewright-only pull request runs typecheck and no other lane here', () => {
+  const lanes = running([
+    'mobilewright/run.mjs',
+    'mobilewright/tests/navigation/sanity.spec.ts',
+    'mobilewright/package-lock.json',
+    'mobilewright/README.md',
+  ])
+  assert.deepEqual(lanes, ['typecheck'])
+  // Its own workflow runs the specs, and its path filter must cover what the lanes leave to it.
+  const { on } = parse(
+    readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
+  )
+  assert.ok(on.pull_request.paths.includes('mobilewright/**'))
+  const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const ci = readFileSync(path.join(root, 'mobilewright/ci.sh'), 'utf8')
+  assert.match(ci, /^npm run test:mobilewright:unit$/m)
+  for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
+    assert.ok(
+      scripts['test:mobilewright:unit'].includes(`node ${test.replace('.test.', '.')} `),
+      test
+    )
+})
+
 test('any mobile source wakes the RevenueCat bundle scan', () => {
   for (const file of [
     'apps/mobile/src/lib/new-paywall.ts',
@@ -581,6 +605,12 @@ const NOT_READ = [
   ],
 ]
 
+// Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
+// them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule.
+const READ_IN_ITS_OWN_WORKFLOW = [
+  ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],
+]
+
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {
   const misses = []
   // This file names repository paths only as sample input to the lane map.
@@ -590,7 +620,12 @@ test('every repository file a test or a module it imports names wakes the lanes 
     const runners = runnersOf(file)
     if (runners.length === 0) continue
     for (const read of filesRead(file)) {
-      if (NOT_READ.some(([test, sample]) => test === file && sample === read)) continue
+      if (
+        [...NOT_READ, ...READ_IN_ITS_OWN_WORKFLOW].some(
+          ([test, sample]) => test === file && sample === read
+        )
+      )
+        continue
       const woken = classify(read, inputs).lanes
       const missing = runners.filter((id) => !woken.includes(id))
       if (missing.length > 0)
