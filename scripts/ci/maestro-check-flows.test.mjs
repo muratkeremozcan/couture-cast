@@ -21,8 +21,8 @@ test('a binary that accepts every flow reports nothing', () => {
 })
 
 // ios-build only keys and, on a miss, builds the client; the iOS checks that need no client run in
-// ios-native-jobs.yml's ios-expo-go on every device run, and ios-flow-syntax runs this check on pull
-// requests.
+// ios-native-jobs.yml's ios-expo-go on every device run. pr-apple-native.yml's ios-flow-syntax runs
+// this check on Linux. Both start by hand only.
 test('the Expo Go job runs the check after Maestro is installed, on every device run', () => {
   const steps = workflow.jobs['ios-expo-go'].steps
   const install = steps.findIndex((row) => row.run?.includes('maestro-install.mjs'))

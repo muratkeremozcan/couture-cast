@@ -3,7 +3,7 @@
 //
 // Story 6.15b review finding 7 (spec-6-15 D15): android-native.yml's android-test-store job runs
 // the RevenueCat Test Store journey (scripts/run-test-store-journey.mjs) with --server local on an
-// API 36 emulator, nightly and on a manual dispatch, one leg each:
+// API 36 emulator, on a manual dispatch only, one leg each:
 //
 //   debug-purchase        debug build: offerings, cancel, failure, success, paid controls,
 //                         reinstall with the entitlement

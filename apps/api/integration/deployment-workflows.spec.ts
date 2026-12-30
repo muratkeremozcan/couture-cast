@@ -535,7 +535,7 @@ describe('deployment workflows', () => {
       }).toEqual({ caller, actionsRead: true })
   })
 
-  it('the share-card native workflow runs only the browser lane on pull requests', () => {
+  it('the share-card native workflow runs only the browser lane unless started by hand', () => {
     const content = fs.readFileSync(
       path.join(repoRoot, '.github', 'workflows', 'pr-share-card-native.yml'),
       'utf8'
@@ -545,38 +545,28 @@ describe('deployment workflows', () => {
     const body = content.slice(content.search(/^jobs:\s*$/m))
     const jobs = body.split(/^(?= {2}[A-Za-z0-9_-]+:\s*$)/m).slice(1)
     const ifOf = (block: string) => /^ {4}if: (.+)$/m.exec(block)?.[1]
-    const skipped = new Set<string>()
-    for (const block of jobs) {
-      const name = block.slice(2, block.indexOf(':'))
-      const condition = ifOf(block)
-      if (condition?.includes("github.event_name != 'pull_request'")) skipped.add(name)
-      else
-        expect(['lanes', 'browser-acceptance', 'share-card-lanes-gate'], name).toContain(
-          name
-        )
-    }
-    // A pull request runs the browser lane when its lane plan does, and always the plan
-    // job and the gate.
-    const conditionOf = (name: string) =>
-      ifOf(jobs.find((block) => block.startsWith(`  ${name}:`)) ?? '')
-    expect(conditionOf('browser-acceptance')).toBe(
-      "fromJSON(needs.lanes.outputs.plan)['share-card']"
+    const conditions = Object.fromEntries(
+      jobs.map((block) => [block.slice(2, block.indexOf(':')), ifOf(block)])
     )
-    expect(conditionOf('lanes')).toBeUndefined()
-    expect(conditionOf('share-card-lanes-gate')).toBe('always()')
-    // The device lanes take over an hour each, and the evidence jobs only read their artifacts;
-    // a pull request would wait on all of them. The iOS lanes run in ios-native-jobs.yml, nightly
-    // and on demand only (story 6.15 D6), so none is left here.
-    expect([...skipped].sort()).toEqual([
-      'android36-controls',
-      'android36-interaction',
-      'android36-matrix-evidence',
-      'android36-native-matrix',
-      'android36-original',
-      'android36-release-font',
-      'original-resource',
-      'original-resource-evidence',
-    ])
+    // An automatic run has the lane plan, the browser lane when the plan wakes it (always, off a
+    // pull request) and the gate. The device lanes drive Maestro and the evidence jobs only read
+    // their artifacts, so they start by hand only (owner, 2026-12-29). The iOS lanes run in
+    // ios-native-jobs.yml, so none is left here.
+    const byHand = "github.event_name == 'workflow_dispatch'"
+    expect(conditions).toEqual({
+      lanes: undefined,
+      'browser-acceptance': "fromJSON(needs.lanes.outputs.plan)['share-card']",
+      'share-card-lanes-gate': 'always()',
+      'android36-controls': byHand,
+      'android36-interaction': byHand,
+      'android36-matrix-evidence': `always() && ${byHand}`,
+      'android36-native-matrix': byHand,
+      'android36-original': byHand,
+      'android36-release-font': byHand,
+      'original-resource': byHand,
+      'original-resource-evidence': `always() && ${byHand}`,
+    })
+    expect(Object.keys(conditions)).toContain('lanes')
   })
 
   it('local Supabase starts from the image cache with its host ports guarded', () => {

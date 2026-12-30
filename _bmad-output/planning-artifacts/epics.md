@@ -2295,12 +2295,14 @@ stage rules and cost estimate are in [the migration plan](mobilewright-migration
 
 **Rules for every story in this epic**
 
-1. Maestro stays the gate for a flow until its replacement has the same assertions and has passed
-   its stage in the plan.
+1. No Maestro job runs automatically (owner decision, 2026-12-29). The flows and runners stay in the
+   repository as a case study. A Mobilewright spec gates pull requests once it has the same
+   assertions, its negative control and 10 of 10 on fresh emulators.
 2. No macOS job runs on a pull request or a merge gate. No pull request job runs over 20 minutes.
    No scheduled job stays in CI if it cannot pass on GitHub runners.
-3. One pull request and one review round per story. Test changes load `bmad-tea`. A replaced or
-   loosened assertion gets an independent review.
+3. One pull request and one review round per story. Every new or changed test
+   file is written with `bmad-tea-automate` and passes `bmad-tea-test-review` before it is committed.
+   A replaced or loosened assertion also gets an independent review.
 4. Tests run with retries off. A failure gets a cause before the story merges.
 5. No token, key or sign-in code goes into an app, a launch argument, a log or an artifact.
 6. Each story adds its own learning-path step, using the number reserved for it in the plan.
@@ -2332,8 +2334,8 @@ device, so that several stories can add specs at once without editing the same f
 5. Given a spec, when the coverage check runs, then it reads the Maestro file named in the spec's
    `replaces` annotation and fails on an unmapped root flow, a duplicate claim or a missing file.
    It passes for a flow listed as pending or retained with a reason.
-6. Given a pull request that changes only `mobilewright/**`, when lanes are planned, then the
-   Mobilewright, typecheck and lint work runs and the 15 Maestro shards do not.
+6. Given a pull request that changes only `mobilewright/**`, when lanes are planned, then only the
+   Mobilewright, typecheck and lint work runs.
 7. Negative control: a seed that throws, a wrong APK hash, a stale session, an empty test list and
    a test that leaves a member behind each turn the run red with a distinct error.
    **Prerequisites:** The pilot pull request (branch `test/mobilewright-android-poc`) merged.
@@ -2475,9 +2477,10 @@ mobilewright`, and the finish job reports that every test ran exactly once.
 2. Given Mobilewright's own command rejects `--add-reporter`, when CI runs, then it calls
    `playwright test -c mobilewright.config.ts` from the pinned package, and a test proves that
    device allocation, fixtures, reports and exit codes match the Mobilewright command.
-3. Given a pull request that adds or changes specs, when CI runs, then only the changed specs run,
-   five times each with retries off. A change to shared Mobilewright files runs the whole suite
-   once.
+3. Given a pull request that adds or changes specs, when CI runs, then a burn-in job picks them with
+   `runBurnIn` from `@seontechnologies/playwright-utils`, as the web suite does, and runs each five
+   times on fresh emulators with retries off. A change to shared Mobilewright files runs the whole
+   suite once. A planted spec that fails one time in three turns the burn-in red.
 4. Given main, when the nightly runs, then the whole suite runs once, plus one build from scratch.
    A manual run accepts a spec filter and a repeat count.
 5. Given a finished run, when the report is posted, then it names each failing test, step and
@@ -2607,37 +2610,39 @@ As a developer, I want Mobilewright to decide my pull request once it has earned
 native checks finish sooner and stay as strict.
 **Acceptance Criteria**
 
-1. Given all 41 root flows, when the coverage check runs, then each is replaced or retained with a
-   reason, and none is pending.
-2. Given shadow runs on main, when at least ten full runs on distinct commits exist, then at most
-   two test runs in about 400 failed first time, none is unexplained, no test failed twice and no
-   report is incomplete.
-3. Given those runs, when cost is measured, then the median is at most 210 job minutes, p95 of
-   each job is at most 17 minutes and no job passed 20.
-4. Given the switch, when this story merges, then the Mobilewright lane runs for `apps/mobile`,
-   `apps/api`, Supabase and shared changes, and the generic Maestro suite runs nightly and on
-   demand only.
-5. Given the rollback drill, when one setting is changed back on a test branch, then Maestro gates
-   again and a failing Maestro flow blocks the merge.
-6. Negative control: four planted product bugs, one each in sign-in, saving, navigation and
-   entitlement, turn the new gate red at the matching assertion. The nightly Maestro run also
-   catches them.
-   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.7 to CC-10.14, plus the finished shadow window.
+1. Given the lane from CC-10.8, when a pull request changes `apps/mobile`, `apps/api`, Supabase or
+   shared files, then every accepted spec runs and a failure turns the required `gate` check red.
+2. Given a spec, when it joins the gate, then it has its checked assertion list, its negative
+   control and 10 of 10 on fresh emulators with no other test tool beside it. A spec without that
+   record fails the coverage check.
+3. Given a root flow that is not ported, when the coverage check runs, then the flow is listed as
+   pending with the story that brings it. Later port stories add their specs without editing the
+   lane.
+4. Given gated runs, when time is measured, then each job ends within 20 minutes, p95 of each job
+   is at most 17 minutes and the job minutes of a full run are recorded.
+5. Given two planted product bugs, one in sign-in and one in saving, when the gate runs, then it
+   turns red at the matching assertion. The port stories do the same for navigation (CC-10.9) and
+   entitlement (CC-10.14).
+6. Negative control: a skipped lane on an app change, a missing shard and a spec outside the
+   coverage list each turn the gate red.
+   **Prerequisites:** CC-10.3 and CC-10.8.
 
-**Story CC-10.16: Shared native sign-in and driver switch**
+**Story CC-10.16: Shared native sign-in**
 As the maintainer of the nightly lanes, I want one sign-in and app-opening step used by every
 native journey, so that the step that breaks the nightly today is fixed in one place.
 **Acceptance Criteria**
 
 1. Given a native journey, when it opens the app, sets the language or signs in, then it calls the
    shared Mobilewright steps, on the debug client and on the Release build.
-2. Given the nightly workflows, when a job starts, then it installs both drivers and each journey
-   reads its own `driver.json`. Later stories change that file and leave the workflows alone.
+2. Given a native job that was made manual when Maestro left automatic CI, when its journey runs on
+   Mobilewright, then the job installs only Mobilewright. The story that moves the journey turns the
+   nightly schedule of that job back on after three green manual runs in a row.
 3. Given account deletion, when it runs on Android and iOS, then request, code, confirm, receipt
    and signed-out Home are checked, and the database shows the deletion request.
 4. Given `signin-request` lost its driver in three recorded nightlies, when the new sign-in runs
    100 times on the API 36 debug client, then at most one fails and each failure has a cause.
-5. Given one journey switched back to Maestro, when it runs, then it still passes.
+5. Given the account deletion journey, when three manual runs in a row pass, then it has a nightly
+   job of its own that does not wait for the live font job.
 6. Negative control: a wrong code and a stopped auth proxy each fail at the code step.
    **Prerequisites:** CC-10.3, CC-10.5 and CC-10.6.
 
@@ -2655,8 +2660,8 @@ I send is the picture I approved.
    as the CC-10.5 rule allows.
 4. Given the Expo Go journey, when owner decision 2 stands, then its two flows are retired with
    their job.
-5. Given three manual runs in a row pass, when the story merges, then the lanes use Mobilewright
-   by default and Maestro by setting.
+5. Given three manual runs in a row pass, when the story merges, then the Android lanes run nightly
+   again on Mobilewright.
 6. Negative control: a changed picture, a lost permission message and a late success message each
    fail.
    **Prerequisites:** CC-10.16.
@@ -2672,8 +2677,8 @@ place for everyone.
    CI only as the CC-10.5 rule allows.
 3. Given the `maestro/story67` TalkBack journey, when TalkBack is on, then focus lands on the
    teaser and the recorded accessibility events match the old evidence.
-4. Given three manual runs in a row pass, when the story merges, then both journeys use
-   Mobilewright by default and Maestro by setting.
+4. Given three manual runs in a row pass, when the story merges, then the Android notification job
+   runs nightly again on Mobilewright.
 5. Negative control: a notification for another member and a lost focus request each fail.
    **Prerequisites:** CC-10.16.
 
@@ -2691,8 +2696,8 @@ what went wrong.
    listed today.
 4. Given these lanes used a development token, when they move, then the timeout lane signs in for
    real before the network is held.
-5. Given three manual runs in a row pass, when the story merges, then each journey uses
-   Mobilewright by default and Maestro by setting.
+5. Given three manual runs in a row pass, when the story merges, then the two Android jobs run
+   nightly again on Mobilewright.
 6. Negative control: an answered request, a wrong age result and a cancelled chooser that signs in
    each fail.
    **Prerequisites:** CC-10.16.
@@ -2708,10 +2713,11 @@ memory, so that the app stays readable.
    sample fails, as today.
 3. Given the memory journey, when it repeats for 30 minutes, then the samples and limits are the
    same, and driver memory is excluded from the app's numbers.
-4. Given old and new drivers on one build, when memory is measured twice each, then medians differ
-   by at most 5%, or the baseline is recorded again with the reason.
-5. Given three manual runs in a row pass, when the story merges, then both journeys use
-   Mobilewright by default and Maestro by setting.
+4. Given the control and candidate builds, when memory is measured, then both use Mobilewright in
+   the same run, two paired runs agree within 5%, and the new baseline is recorded with the reason.
+5. Given three manual runs in a row pass, when the story merges, then both journeys run nightly
+   again. The memory job uploads `android-memory-<attempt>` from `android-native.yml` on main, and
+   `scripts/ci/nightly-memory.mjs` reads it and refuses a release over the limit.
 6. Negative control: the clipped sample and an app that remounts on a text size change each fail.
    **Prerequisites:** CC-10.16.
 
@@ -2727,39 +2733,39 @@ plan and my data.
 3. Given an older app version, when the driver opens it, then every step the old app needs still
    works on that version.
 4. Given the store keys, when evidence is uploaded, then the scan proves no key is present.
-5. Given three manual runs in a row pass, when the story merges, then both journeys use
-   Mobilewright by default and Maestro by setting.
+5. Given three manual runs in a row pass, when the story merges, then the Android jobs run nightly
+   again on Mobilewright.
 6. Negative control: a purchase without a webhook and an upgrade that loses the session each fail.
    **Prerequisites:** CC-10.16.
 
-**Story CC-10.22: Remove Maestro**
-As a maintainer, I want the old tool gone once nothing needs it, so that we keep one native test
-system.
+**Story CC-10.22: Close the Maestro case study**
+As a maintainer, I want the old flows kept as a labelled case study that costs no CI time, so that
+we run one native test system and can still compare the two.
 **Acceptance Criteria**
 
-1. Given the new gate, when 14 days and 20 gated pull requests have passed, whichever is later,
-   then no rollback trigger in the plan has fired.
-2. Given the nightly lanes, when they have run on Mobilewright for 14 nights, then every remaining
-   failure has a cause outside the driver.
-3. Given a search of the repository, when Maestro is removed, then no script, workflow, action,
-   package command or live document calls it. History documents stay.
-4. Given the development token, when its last user is gone, then `EXPO_PUBLIC_E2E_ACCESS_TOKEN*`
+1. Given all 41 root flows and every native journey, when the coverage check runs, then each is
+   replaced or retained with a reason, and none is pending.
+2. Given a search of the workflows, when this story lands, then no job that starts by itself
+   installs or runs Maestro, and no cache or scheduled download serves it.
+3. Given `maestro/` and its runners, when a reader opens them, then a short note says they are kept
+   as a case study, that nothing runs them, which spec replaced each flow and which commit last ran
+   them in CI.
+4. Given unit tests that cover only Maestro runners, when CI runs, then they no longer cost time
+   there. Modules that Mobilewright uses keep their tests under a neutral name.
+5. Given the development token, when no live test needs it, then `EXPO_PUBLIC_E2E_ACCESS_TOKEN*`
    and the two fixture photo buttons leave the app, unless CC-10.4 kept a button for isolated
-   builds.
-5. Given shared modules that Mobilewright still uses, when files are deleted, then those modules
-   keep their tests under a neutral name.
-6. Given the last commit with Maestro, when this story merges, then the tag `maestro-final` points
-   to it and the README explains how to restore it.
-7. Negative control: the coverage check fails when one replaced spec is deleted.
-   **Prerequisites:** CC-10.15 to CC-10.21 and both observation windows.
+   builds. The case study note says the old flows need that commit's app.
+6. Negative control: the coverage check fails when one replaced spec is deleted, and the workflow
+   check fails when an automatic job calls a Maestro runner.
+   **Prerequisites:** CC-10.7 and CC-10.9 to CC-10.21.
 
 **Delivery order**
 
-Wave 0: CC-10.1 and CC-10.2. Wave 1: CC-10.3, CC-10.4 and CC-10.5, then CC-10.6, CC-10.7 and
-CC-10.8. Wave 2: CC-10.9, CC-10.10 and CC-10.14, then CC-10.11, CC-10.12 and CC-10.13. Wave 3:
-CC-10.16 alone. Wave 4: CC-10.17, CC-10.18 and CC-10.19, then CC-10.20 and CC-10.21; CC-10.15 takes
-the next free place when its shadow window ends. Wave 5: CC-10.22 alone. At most three stories are
-open at once.
+Wave 0: CC-10.1 and CC-10.2. Wave 1: CC-10.3, CC-10.4 and CC-10.5, then CC-10.8, CC-10.6 and
+CC-10.7. CC-10.15 follows CC-10.8 and CC-10.3 at once. Checkpoint. Wave 2: CC-10.16, CC-10.9 and
+CC-10.10, then CC-10.20 as soon as CC-10.16 merges, because it brings back the memory check before
+mobile releases, then CC-10.14, CC-10.11, CC-10.12 and CC-10.13. Wave 3: CC-10.17, CC-10.18, CC-10.19
+and CC-10.21. Wave 4: CC-10.22 alone. At most three stories are open at once.
 
 ---
 

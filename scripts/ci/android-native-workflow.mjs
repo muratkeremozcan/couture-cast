@@ -1,16 +1,17 @@
 // Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
-// Story 6.15 (Antigravity r6 P3, TEA ruling): the rules android-native.yml keeps. Its two Linux
-// jobs run the Android checks that ran only by hand, nightly and by manual dispatch, never on a
-// pull request or a merge:
+// Story 6.15 (Antigravity r6 P3, TEA ruling): the rules android-native.yml keeps, never on a pull
+// request or a merge. android-release-builds runs nightly and by manual dispatch. Every other job
+// drives Maestro and runs by manual dispatch only (owner, 2026-12-29):
 //
 //   android-release-builds    one Gradle run builds the release AAB with every shipped ABI and
 //                             the minifiedDebuggable APK through the Worklets staging (Release,
 //                             all four ABIs, staged and passed to Gradle explicitly);
 //                             android-release-abis.mjs reads the AAB and
 //                             minified-debuggable-evidence.mjs the APK, and either failing fails
-//                             the job.
+//                             the job. The Worklets staging suite runs here too, its one
+//                             automatic run.
 //   android-network-timeout   the debug development client on an emulator runs
 //                             maestro/network-timeout/dev-client-timeout.yaml against
 //                             scripts/lib/network-tarpit.mjs through
@@ -19,8 +20,7 @@
 //                             emulator runs maestro/google-sign-in/ through
 //                             scripts/ci/android-google-sign-in.sh and
 //                             scripts/run-google-native.mjs, against local Supabase (Mailpit
-//                             kept) and the job's own Redis. Not on pull requests: the client's
-//                             Gradle build alone outruns the 20-minute PR job ceiling.
+//                             kept) and the job's own Redis.
 //
 // Each rule checks that a control is present, eligible to run and able to fail its job, and that
 // the evidence uploads for a short time without a secret in reach.
@@ -76,6 +76,8 @@ export const JOBS = [
   TEST_STORE_JOB,
   UPGRADE_JOB,
 ]
+/** The jobs that drive Maestro start by hand only (owner, 2026-12-29). */
+export const DISPATCH_ONLY = "github.event_name == 'workflow_dispatch'"
 const NIGHTLY = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$/
 const HOSTED_JOB_LIMIT = 360
 const BUILT = "${{ !cancelled() && steps.android_build.outcome == 'success' }}"
@@ -97,6 +99,7 @@ export const R8_REFLECTION_EVIDENCE =
   'node scripts/ci/sdk58-r8-reflection.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab apps/mobile/android/app/build/outputs/apk/minifiedDebuggable/app-minifiedDebuggable.apk | tee "$RUNNER_TEMP/android-release-builds/work-database-r8.json"'
 export const RELEASE_ABIS =
   'node scripts/ci/android-release-abis.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/android-release-builds/release-abis.txt"'
+export const WORKLETS_SUITE = 'node scripts/ci/node-test-gate.mjs worklets-staging'
 export const PREBUILD = 'npx expo prebuild --platform android --no-install'
 // The build's daemons idle through the emulator step otherwise: about 5.5 GB of 16 GB in diag
 // run 44008046979, beside the runner the Google sign-in job lost in run 43964196075.
@@ -276,6 +279,17 @@ function workflowProblems(workflow, check) {
   secretProblems(workflow, check)
 }
 
+/** The release builds start on every run; a job that drives Maestro starts by hand only. */
+function startProblems(name, job, check) {
+  const nightly = name === RELEASE_JOB
+  check(
+    job?.needs === undefined && job?.if === (nightly ? undefined : DISPATCH_ONLY),
+    nightly
+      ? `${name}: runs on every nightly and dispatch run, with no condition`
+      : `${name}: drives Maestro, so it runs on every manual dispatch and on nothing else`
+  )
+}
+
 /** Each job: Linux, its fixed limit, no gate, nothing that hides a failure, short evidence. */
 function jobProblems(name, job, check) {
   check(job?.['runs-on'] === 'ubuntu-latest', `${name}: ubuntu-latest runner required`)
@@ -284,10 +298,7 @@ function jobProblems(name, job, check) {
     Number.isInteger(limit) && limit > 0 && limit <= HOSTED_JOB_LIMIT,
     `${name}: limit must be a fixed number of minutes within the hosted job limit`
   )
-  check(
-    job?.if === undefined && job?.needs === undefined,
-    `${name}: runs on every nightly and dispatch run, with no condition`
-  )
+  startProblems(name, job, check)
   check(
     job?.['continue-on-error'] === undefined &&
       steps(job).every((step) => step['continue-on-error'] === undefined),
@@ -372,15 +383,24 @@ function releaseProblems(job, check) {
     ['set -euo pipefail', RELEASE_ABIS],
     check
   )
+  const staging = rows.find((step) => step.id === 'worklets_staging')
+  stepProblems(
+    `${RELEASE_JOB}: the Worklets staging suite`,
+    staging,
+    "${{ !cancelled() && steps.prebuild.outcome == 'success' }}",
+    [WORKLETS_SUITE],
+    check
+  )
   const order = [
-    indexOf(job, (step) => step.run === PREBUILD),
+    indexOf(job, (step) => step.run === PREBUILD && step.id === 'prebuild'),
     indexOf(job, (step) => step.id === 'android_build'),
     indexOf(job, (step) => step.id === 'minified_debuggable'),
     indexOf(job, (step) => step.id === 'release_abis'),
+    indexOf(job, (step) => step.id === 'worklets_staging'),
   ]
   check(
     order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])),
-    `${RELEASE_JOB}: prebuild, build, then check the APK and the AAB`
+    `${RELEASE_JOB}: prebuild, build, check the APK and the AAB, then run the Worklets staging suite`
   )
 }
 
@@ -722,5 +742,5 @@ if (
   if (problems.length) {
     console.error(problems.join('\n'))
     process.exitCode = 1
-  } else console.log('android-native.yml keeps every Android nightly guard.')
+  } else console.log('android-native.yml keeps every Android guard.')
 }

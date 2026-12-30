@@ -42,8 +42,9 @@ Lighthouse CI requires an accessibility score of `1.0`. That score represents Li
 automated rules only. It does not establish WCAG conformance.
 
 The Maestro flow verifies Home, Community, tab selection, chip selection, garment swap,
-choice state, the information modal, close behavior, and stable identifiers. Maestro does
-not verify spoken output or contrast.
+choice state, the information modal, close behavior, and stable identifiers. It starts by hand
+only, locally or by manual dispatch, so run it for each release evidence record. Maestro does not
+verify spoken output or contrast.
 
 ## Human test environments
 

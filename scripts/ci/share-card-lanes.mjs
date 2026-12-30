@@ -6,9 +6,10 @@ import { matrixRows } from './workflow-step-shadowing.mjs'
 import { shardsOf } from './native-matrix-shards.mjs'
 import { SHARE_RECEIVE_PREBUILT_FILES } from '../lib/story69-share-sheet.mjs'
 import {
+  automaticShareCardJobs,
+  dispatchEvent,
   laneJobName,
   pullRequestEvent,
-  pullRequestShareCardJobs,
   requiredShareCardJobs,
   shareCardLaneCondition,
 } from './share-card-job-gate.mjs'
@@ -54,17 +55,17 @@ export const android36Lanes = Object.freeze({
 // check run may take that name.
 export const gateJobName = 'share-card-lanes-gate'
 const reservedContext = 'gate'
-// Every device lane takes over an hour, so a pull request runs only the lanes in
-// pullRequestShareCardJobs. The Android lanes carry this job-level condition; the gate expects
-// them skipped on pull_request and successful on main, the nightly schedule and dispatch. The iOS
-// lanes carry iosLaneCondition below.
-export const deviceLaneCondition = `github.event_name != '${pullRequestEvent}'`
+// The device lanes drive Maestro, so they start by manual dispatch only (owner, 2026-12-29) and the
+// automatic events run only the lanes in automaticShareCardJobs. Each device lane carries this
+// job-level condition; the gate expects it skipped on pull_request, push and schedule, and
+// successful on a dispatch.
+export const deviceLaneCondition = `github.event_name == '${dispatchEvent}'`
 export const evidenceCondition = `always() && ${deviceLaneCondition}`
 // The browser lane runs whenever the lane plan runs share-card: always off a pull request, and on
 // one whose diff touches a file the lane builds, runs or reads.
 const deviceLaneIf = (name) =>
-  pullRequestShareCardJobs.includes(name) ? shareCardLaneCondition : deviceLaneCondition
-const laneNeeds = (name) => (pullRequestShareCardJobs.includes(name) ? [laneJobName] : [])
+  automaticShareCardJobs.includes(name) ? shareCardLaneCondition : deviceLaneCondition
+const laneNeeds = (name) => (automaticShareCardJobs.includes(name) ? [laneJobName] : [])
 const emulatorAction = 'reactivecircus/android-emulator-runner@v2'
 const nativeSdkActions = ['actions/setup-java@v4', 'android-actions/setup-android@v3']
 const maxMinutes = 90
@@ -84,7 +85,7 @@ function triggerProblems(on, check) {
   const crons = [on?.schedule ?? []].flat().map((entry) => entry?.cron)
   check(
     crons.length > 0 && crons.every((cron) => /^\S+( \S+){4}$/.test(String(cron))),
-    'the device lanes need a nightly schedule'
+    'the browser lane needs a nightly schedule'
   )
 }
 
@@ -107,7 +108,7 @@ function gateProblems(jobs, check) {
   check(
     gate.steps?.find((step) => step.run === 'node scripts/ci/share-card-job-gate.mjs')
       ?.env?.CC68_EVENT_NAME === '${{ github.event_name }}',
-    'gate must know the triggering event to expect skipped device lanes on pull_request'
+    'gate must know the triggering event to expect skipped device lanes off a manual dispatch'
   )
   const gateStep = gate.steps?.find(
     (step) => step.run === 'node scripts/ci/share-card-job-gate.mjs'
@@ -144,7 +145,7 @@ function legacyProblems(jobs, check) {
   check(legacy?.needs === undefined, 'original-resource must start independently')
   check(
     legacy?.if === deviceLaneCondition,
-    'original-resource must be skipped on pull_request'
+    'original-resource must run by manual dispatch only'
   )
   check(
     legacy?.strategy?.['fail-fast'] === false,
@@ -207,7 +208,7 @@ function shardEvidenceProblems(shardJob, jobs, artifactsByJob, check) {
   check(
     JSON.stringify(needsList(job)) === JSON.stringify([shardJob]) &&
       job?.if === evidenceCondition,
-    `${name} must run after any ${shardJob} result, except on pull_request`
+    `${name} must run after any ${shardJob} result, by manual dispatch only`
   )
   const download = steps.find((step) => step.uses === 'actions/download-artifact@v4')
   const pattern = globPattern(download?.with?.pattern)
@@ -268,9 +269,9 @@ function commonProblems(name, job, suites, rows, check) {
   )
   check(
     job.if === deviceLaneIf(name),
-    pullRequestShareCardJobs.includes(name)
-      ? `${name}: the pull request lane cannot be conditional beyond its lane plan`
-      : `${name}: device lane must be skipped on pull_request`
+    automaticShareCardJobs.includes(name)
+      ? `${name}: the automatic lane cannot be conditional beyond its lane plan`
+      : `${name}: device lane must run by manual dispatch only`
   )
   check(job['continue-on-error'] === undefined, `${name}: failures must remain visible`)
   check(
@@ -646,6 +647,6 @@ if (
     process.exitCode = 1
   } else
     console.log(
-      'Browser lane on pull requests, Android device lanes on main, nightly and dispatch, iOS lanes nightly and dispatch, owned runtimes, budgets and strict gate validated.'
+      'Browser lane on every event, Android device lanes on dispatch, owned runtimes, budgets and strict gate validated.'
     )
 }

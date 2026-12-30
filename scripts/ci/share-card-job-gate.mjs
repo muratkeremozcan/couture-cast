@@ -17,11 +17,13 @@ export const requiredShareCardJobs = Object.freeze([
   // The iOS journey, its evidence and the Expo Go proof run in ios-native-jobs.yml (story 6.15 D6).
 ])
 
-// The lanes that run on a pull request. Every other required job drives a device or an emulator
-// for over an hour, so the workflow skips it there and runs it on main (Android only), nightly
-// and on demand.
-export const pullRequestShareCardJobs = Object.freeze(['browser-acceptance'])
+// The lane every event runs. Every other required job drives Maestro on an emulator, so the workflow
+// skips it on the automatic events and runs it by manual dispatch only (owner, 2026-12-29).
+export const automaticShareCardJobs = Object.freeze(['browser-acceptance'])
 export const pullRequestEvent = 'pull_request'
+export const dispatchEvent = 'workflow_dispatch'
+/** The events that start the workflow by themselves: they run the browser lane only. */
+export const automaticEvents = Object.freeze([pullRequestEvent, 'push', 'schedule'])
 
 // The job that plans the lanes (scripts/ci/lanes.mjs), and the lane that gates the browser job.
 // On a pull request that changes nothing the browser lane builds, runs or reads, the plan skips
@@ -44,9 +46,10 @@ function browserLaneRuns(plan) {
 
 /**
  * Missing, skipped, cancelled and failed jobs all prevent aggregate success, so a skipped shard
- * never counts. Only a pull_request run expects the device lanes to be skipped (and requires
- * it), and only there may the lane plan skip the browser lane, which then must be skipped. Any
- * other event, an unknown one included, needs every job to succeed whatever the plan says.
+ * never counts. The automatic events expect the device lanes to be skipped (and require it) and
+ * the browser lane to succeed; only on a pull request may the lane plan skip the browser lane,
+ * which then must be skipped. A manual dispatch, and any event not named here, needs every job to
+ * succeed whatever the plan says.
  */
 export function assertShareCardJobs(results, eventName, plan) {
   if (
@@ -57,11 +60,11 @@ export function assertShareCardJobs(results, eventName, plan) {
     Object.keys(results).some((name) => !requiredShareCardJobs.includes(name))
   )
     throw new Error('share_card_job_results_invalid')
-  const deviceLanesSkipped = eventName === pullRequestEvent
-  const browserRuns = deviceLanesSkipped ? browserLaneRuns(plan) : true
+  const deviceLanesSkipped = automaticEvents.includes(eventName)
+  const browserRuns = eventName === pullRequestEvent ? browserLaneRuns(plan) : true
   const expected = (name) => {
     if (!deviceLanesSkipped) return 'success'
-    if (!pullRequestShareCardJobs.includes(name)) return 'skipped'
+    if (!automaticShareCardJobs.includes(name)) return 'skipped'
     return browserRuns ? 'success' : 'skipped'
   }
   const failed = requiredShareCardJobs.filter(

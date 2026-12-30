@@ -3,9 +3,11 @@
 # Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 #
-# Story 6.15 (Antigravity r6 P3, TEA ruling): the Android checks that ran only by hand, nightly on
-# main and by manual dispatch, never on a pull request or a merge. Every job runs on Linux in
-# parallel; scripts/ci/android-native-workflow.mjs holds the rules this file keeps.
+# Story 6.15 (Antigravity r6 P3, TEA ruling): the Android checks too long for a pull request or a
+# merge. android-release-builds runs nightly on main and by manual dispatch. The other five jobs
+# drive Maestro, so they run by manual dispatch only (owner, 2026-12-29) until Mobilewright
+# replaces them in stories 10.18 to 10.21. Every job runs on Linux in parallel;
+# scripts/ci/android-native-workflow.mjs holds the rules this file keeps.
 #
 #   android-release-builds    the app's release AAB with every shipped ABI and its
 #                             minifiedDebuggable APK, from one Gradle run through the Worklets
@@ -13,7 +15,8 @@
 #                             android-release-abis.mjs on the AAB (four ABIs, their native
 #                             libraries and the bundled ReactNativeVersion, TEA-11) and
 #                             minified-debuggable-evidence.mjs on the APK (a debuggable manifest
-#                             and an R8 mapping, S4-15). About 60 minutes cold; limit 120.
+#                             and an R8 mapping, S4-15). It also runs the Worklets staging suite
+#                             (story68-worklets-staging.test.mjs) on the generated project. About 60 minutes cold; limit 120.
 #   android-network-timeout   the app's debug development client on an API 36 emulator, with
 #                             Metro pointed at scripts/lib/network-tarpit.mjs, runs
 #                             maestro/network-timeout/dev-client-timeout.yaml (S2-06): Home's
@@ -23,9 +26,7 @@
 #                             emulator runs maestro/google-sign-in/ through
 #                             scripts/ci/android-google-sign-in.sh and scripts/run-google-native.mjs
 #                             against local Supabase, the mock OIDC Google stand-in, an isolated
-#                             database and its own API and Metro. Nightly and dispatch only: the
-#                             debug client's Gradle build alone outruns the 20-minute PR job
-#                             ceiling. About 45 minutes; limit 75.
+#                             database and its own API and Metro. About 45 minutes; limit 75.
 #   android-live-font         Story 6.15b AC3 (learning path Step 111): the live font-scale proof
 #                             (scripts/run-live-font-proof.mjs) on an API 36 emulator, eight legs,
 #                             one per build (Release proof build, debug client) and screen
@@ -48,10 +49,10 @@
 # (scripts/ci/stop-gradle-daemons.sh): they held about 5.5 GB of the runner's 16 GB through the
 # Google sign-in flows (diag run 44008046979), and that job lost its runner in run 43964196075.
 #
-# The Android emulator lanes that run nightly today (pr-share-card-native.yml's android36 lanes,
-# pr-accessibility-focus.yml's TalkBack job) also run on a merge or a pull request, and drive the
-# Story 6.8 isolated client against its own runtime or a release app, so the flow gets its own
-# schedule-only job here. No job uses a secret; each uploads its evidence for 7 days.
+# The network-timeout flow has its own job because the other emulator lanes
+# (pr-share-card-native.yml's android36 lanes, pr-accessibility-focus.yml's TalkBack job) drive the
+# Story 6.8 isolated client against its own runtime or a release app. Each job uploads its evidence
+# for 7 days, and only android-test-store reads a secret.
 #
 # Both builds go through the Worklets staging (scripts/lib/story68-worklets-staging.mjs, via
 # scripts/ci/worklets-staged-gradle.mjs): the 2026-11-13 device run hit Reanimated's legacy
@@ -129,6 +130,7 @@ jobs:
             caches/transforms-4
             caches/*/transforms
       - name: Generate the Android project
+        id: prebuild
         working-directory: apps/mobile
         env:
           CI: '1'
@@ -157,6 +159,13 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/ci/android-release-abis.mjs apps/mobile/android/app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/android-release-builds/release-abis.txt"
+      # The nightly home of this suite: it runs the generated project's Gradle wrapper on small
+      # fixtures, and the share-card device lanes that also run it start by hand only.
+      - name: Verify fresh Worklets variant and ABI staging
+        id: worklets_staging
+        if: ${{ !cancelled() && steps.prebuild.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node scripts/ci/node-test-gate.mjs worklets-staging
       - name: Collect the release build evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -168,6 +177,7 @@ jobs:
 
   android-network-timeout:
     name: Android network timeout
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -261,6 +271,7 @@ jobs:
 
   android-google-sign-in:
     name: Android Google sign-in
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     services:
@@ -418,6 +429,7 @@ jobs:
   # upload with the report, the manifest and the captures.
   android-live-font:
     name: Android live font scale (${{ matrix.build }}, ${{ matrix.screen }})
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -627,6 +639,7 @@ jobs:
   # journey 10 to 25; limit 120. No pull request runs it.
   android-test-store:
     name: Android Test Store (${{ matrix.leg }})
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -848,6 +861,7 @@ jobs:
   # cache), the emulator 5, the journey 15 to 25; limit 150. No pull request runs it.
   android-upgrade:
     name: Android Release upgrade (${{ matrix.predecessor }})
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

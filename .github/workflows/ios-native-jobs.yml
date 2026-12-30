@@ -1,10 +1,13 @@
 # Story 6.15 D6: the iOS native jobs. No macOS job runs on a pull request or gates a merge (owner
-# rule, 2026-11-13), so these run nightly and by manual dispatch only. ios-native.yml selects
-# the latest installed Xcode 27 and iOS 27 runtime on xcode-27. The existing scheduled C-16 canary
-# calls the same workflow for its iOS 26.5 environment.
+# rule, 2026-11-13). Only ios-app-build runs nightly: it builds and checks the Release app. Every
+# job that drives Maestro, and ios-build, which only prepares their client, runs by manual dispatch
+# (owner, 2026-12-29) until Mobilewright replaces it in Epic 10. ios-native.yml selects the latest
+# installed Xcode 27 and iOS 27 runtime on xcode-27. The C-16 canary, by hand only, calls the same
+# workflow for its iOS 26.5 environment.
 #
 # ios-build prepares a scanned development client. The shards and Expo Go use that client;
-# ios-app-build proves the production Release app launches. ios-live-font builds a fresh
+# ios-app-build builds the production Release app and, on a dispatch, proves it launches.
+# ios-live-font builds a fresh
 # test app per configuration and screen and merges all eight scanned reports on one matching
 # toolchain, iOS runtime and model. ios-upgrade proves retention over the SDK 57 and SDK 54
 # predecessors in separate legs. The SDK 57 leg also measures Release memory against SDK 55
@@ -13,13 +16,15 @@
 # On a dispatch ios-build always builds the commit's own client, scans it and hands it to the
 # shards and Expo Go as an artifact of this run, kept for one day. Every cache save skips a
 # dispatch, a dispatch installs with npm alone and no local action, and setup caches are off for
-# it, so a dispatch of any ref leaves main's caches as the nightly run wrote them.
+# it, so a dispatch of any ref leaves main's caches alone. While these jobs run by dispatch only,
+# nothing writes the client and native Supabase caches: once the last entries expire, each
+# dispatched job builds PostgreSQL, Redis, GoTrue and storage-api from source.
 #
 # Learning path Step 118: GitHub Actions cache budget.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Every cache save, and the Go and npm setup caches, also require github.ref == 'refs/heads/main'
 # (scripts/ci/cache-policy.mjs MAIN_ONLY). Both callers start these jobs only by schedule, which
-# runs on main, or by dispatch, which already saves nothing, so the guard changes no run today. A
+# runs on main, or by dispatch, which already saves nothing, so the guard changes no run. A
 # new caller on another ref must hand the client over as the dispatch does, since the shards'
 # restore then finds no saved client.
 #
@@ -64,8 +69,10 @@ env:
   NATIVE_SUPABASE_NODE_VERSION: '22.23.5'
 
 jobs:
+  # By hand only (owner, 2026-12-29). Its nightly run compiled a client and warmed caches for the
+  # shards, Expo Go and the other Maestro jobs, and none of those runs nightly.
   ios-build:
-    if: ${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (!inputs.ipad-evidence || (inputs.latest-ios && !inputs.ios26-canary)) }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: ${{ inputs.ipad-evidence && 130 || 60 }}
     env: &runtime_env
@@ -451,7 +458,7 @@ jobs:
   # By hand only, like ios-expo-go and ios-story65 (owner, 2026-12-25). None of the three ever passed
   # a nightly on the latest iOS (0 of 58, 14 and 21 jobs): the hosted Mac's three cores cannot carry
   # the simulator, Metro, the API and the database together. A job returns to the nightly after it
-  # passes by hand. The Android lanes still run these journeys on every merge.
+  # passes by hand.
   ios-shard:
     needs: ios-build
     if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && needs.ios-build.result == 'success' }}
@@ -1153,14 +1160,15 @@ jobs:
       # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-119-expo-sdk-56-upgrade
       # The production Release app must reach its first screen on the selected iOS 27 simulator and
       # keep running (scripts/ci/ios-compat.mjs). Its report is printed to the log. No launch covers
-      # the iOS 16.4 floor: Apple no longer offers that simulator.
+      # the iOS 16.4 floor: Apple no longer offers that simulator. The proof drives Maestro, so the
+      # install and the launch run by hand only (owner, 2026-12-29); story 10.19 brings it back.
       - name: Install Maestro for the Release launch proof
         id: compat_maestro
-        if: ${{ !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}
         run: node scripts/maestro-install.mjs
       - name: Launch the Release app on the selected iOS 27 simulator
         id: latest_ios
-        if: ${{ !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}
         timeout-minutes: 35
         run: node scripts/ci/ios-compat.mjs latest-launch --app "apps/mobile/ios/build/Build/Products/Release-iphonesimulator/$scheme.app" --app-id com.couturecast.app --out "$RUNNER_TEMP/ios-compat"
       # CodeRabbit (PR 350): a failed launch keeps its Maestro screenshots and logs. This job builds
@@ -1175,12 +1183,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # By hand only (owner, 2026-12-29); story 10.20 brings the live font proof back.
   # Story CC-6.15e AC3: Debug and Release each prove all four screens on the selected iOS 27
   # runtime. The isolated job builds its own test app. Debug uses the owned Metro and Release
   # launches from its embedded bundle. Each leg reports the actual toolchain, runtime and model.
   ios-live-font:
     name: iOS live font scale (${{ matrix.build }}, ${{ matrix.screen }})
-    if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 240
     strategy:
@@ -1344,11 +1353,13 @@ jobs:
       - *supabase_stop
       - *delete_simulator
 
+  # By hand only (owner, 2026-12-29), with ios-upgrade, its one consumer; stories 10.20 (memory) and
+  # 10.21 (upgrade) bring the checks back.
   # Step 122 D12 and D13: compile the pins with Xcode 26 and the public fixture.
   # The consumer verifies the receipt and boots the apps on iOS 27.
   ios-legacy-build:
     name: Compile iOS legacy Release (${{ matrix.role }})
-    if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
     runs-on: macos-26
     timeout-minutes: 110
     strategy:
@@ -1404,7 +1415,7 @@ jobs:
     name: iOS upgrade (${{ matrix.predecessor }})
     needs: ios-legacy-build
     if: >-
-      ${{ !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary &&
+      ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary &&
       (needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     # 360 is GitHub's own ceiling. The step limits below leave a quarter or more over the slowest
@@ -1679,11 +1690,12 @@ jobs:
       - *supabase_stop
       - *delete_simulator
 
+  # By hand only (owner, 2026-12-29); story 10.21 brings it back.
   # Step 122 D15: purchase on SDK 57, over-install SDK 58, and prove restore on that candidate
   # with a separate member. Both legs use the same owned latest-runtime simulator.
   ios-test-store:
     name: iOS Test Store upgrade and restore
-    if: ${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
     runs-on: ${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 300
     env: *runtime_env
@@ -2006,7 +2018,7 @@ jobs:
   # Every screen's leg must report exactly that screen, passing; a skipped or killed leg has no
   # report, so this job fails. The canary runs no leg and skips it.
   ios-live-font-evidence:
-    if: ${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}
     needs: ios-live-font
     runs-on: ubuntu-latest
     timeout-minutes: 5

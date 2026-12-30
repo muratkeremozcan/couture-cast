@@ -61,8 +61,8 @@ test('the shards are balanced by measured minutes and fit their job limit on a r
     Math.max(...minutes) - Math.min(...minutes) <= 3,
     `shard minutes ${minutes.join(', ')}`
   )
-  // Every run gets the client from ios-build (a merge and the nightly run from the cache, a
-  // dispatch as an artifact), so the shard has one fixed limit for its flows.
+  // Every run gets the client from ios-build as an artifact, so the shard has one fixed limit for
+  // its flows.
   const limit = parse(fs.readFileSync('.github/workflows/ios-native-jobs.yml', 'utf8'))
     .jobs['ios-shard']['timeout-minutes']
   assert.ok(Number.isInteger(limit), `ios-shard timeout-minutes ${limit}`)

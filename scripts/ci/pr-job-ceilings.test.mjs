@@ -39,11 +39,13 @@ const SKIPPED_ON_PULL_REQUEST = [
 const NIGHTLY_CONDITIONS = [NIGHTLY_ONLY, `always() && (${NIGHTLY_ONLY})`]
 /**
  * A manual-dispatch-only job: the condition is `github.event_name == 'workflow_dispatch'`, alone
- * or joined by `&&` to terms that hold no `||`, so no pull request can satisfy it. Story CC-8.7's
+ * or joined by `&&` to terms that hold no `||`, so no pull request can satisfy it. A leading
+ * `always() &&` keeps the rule: an evidence job reports a failed lane of the same dispatch. Story CC-8.7's
  * 42-run Pact sample (contract-testing.yml provider-repeat) is the first; an `||` anywhere could
  * let a pull request through, so it does not count.
  */
-const DISPATCH_ONLY = /^github\.event_name == 'workflow_dispatch'(?:\s*&&\s*[^|]+)?$/
+const DISPATCH_ONLY =
+  /^(?:always\(\)\s*&&\s*)?github\.event_name == 'workflow_dispatch'(?:\s*&&\s*[^|]+)?$/
 /** Whether a job's condition (without its ${{ }} wrapper) keeps it off every pull request. */
 export const skippedOnPullRequest = (condition) =>
   SKIPPED_ON_PULL_REQUEST.includes(condition) || DISPATCH_ONLY.test(condition)
@@ -120,6 +122,14 @@ test(`every job a pull request runs stops within ${CEILING} minutes`, () => {
 test('a dispatch-only condition is skipped on pull requests, and an || is not', () => {
   assert.equal(skippedOnPullRequest("github.event_name == 'workflow_dispatch'"), true)
   assert.equal(
+    skippedOnPullRequest("always() && github.event_name == 'workflow_dispatch'"),
+    true
+  )
+  assert.equal(
+    skippedOnPullRequest("always() || github.event_name == 'workflow_dispatch'"),
+    false
+  )
+  assert.equal(
     skippedOnPullRequest(
       "github.event_name == 'workflow_dispatch' && fromJSON(inputs.provider_runs) > 1"
     ),
@@ -143,6 +153,7 @@ test('the jobs skipped on pull requests are exactly the device, release and disp
   assert.deepEqual(pullRequestJobs().skipped.sort(), [
     'contract-testing.yml:provider-repeat',
     'pr-accessibility-focus.yml:ios',
+    'pr-apple-native.yml:ios-flow-syntax',
     'pr-share-card-native.yml:android36-controls',
     'pr-share-card-native.yml:android36-interaction',
     'pr-share-card-native.yml:android36-matrix-evidence',

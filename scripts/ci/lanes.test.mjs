@@ -99,7 +99,10 @@ test('a docs-only pull request runs no lane (#199 minus the runbook the API spec
   ]
   assert.deepEqual(running(docs), [])
   const plan = selectLanes({ event: 'pull_request', files: docs, dependencies })
-  assert.match(plan.maestro.reason, /no file this lane builds, runs or reads changed/)
+  assert.match(
+    plan['share-card'].reason,
+    /no file this lane builds, runs or reads changed/
+  )
 })
 
 test('a doc a test reads wakes the lane that runs the test (#199)', () => {
@@ -109,7 +112,7 @@ test('a doc a test reads wakes the lane that runs the test (#199)', () => {
   assert.deepEqual(running(files), ['coverage-api', 'year-ahead'])
 })
 
-test('an API-only pull request runs Maestro, whose journeys call the API, and skips native and web-only lanes (#209, #180)', () => {
+test('an API-only pull request runs the lanes that call the API and skips native and web-only lanes (#209, #180)', () => {
   for (const number of [209, 180]) {
     const lanes = running(pullRequest(number))
     for (const id of [
@@ -119,7 +122,7 @@ test('an API-only pull request runs Maestro, whose journeys call the API, and sk
       'contract',
       'web-e2e',
       'preview',
-      'maestro',
+      'share-card',
     ])
       assert.ok(lanes.includes(id), `#${number} runs ${id}`)
     for (const id of ['coverage-mobile', 'lighthouse'])
@@ -127,10 +130,9 @@ test('an API-only pull request runs Maestro, whose journeys call the API, and sk
   }
 })
 
-// What each lane starts or builds, and so must wake it. Maestro starts local Supabase, resets
-// the database, starts the API with its workers and Metro (pr-mobile-e2e.yml,
-// scripts/run-maestro.mjs); every Playwright entry point runs prepare:playwright, which
-// generates the Prisma client and builds config, utils, api-client and testing.
+// What each lane starts or builds, and so must wake it. Every Playwright entry point runs
+// prepare:playwright, which generates the Prisma client and builds config, utils, api-client and
+// testing.
 const STARTS = {
   typecheck: [
     'apps/web/src/app/page.tsx',
@@ -204,17 +206,6 @@ const STARTS = {
     'maestro/premium-subscription.yaml',
     'apps/mobile/src/lib/premium.ts',
   ],
-  maestro: [
-    'maestro/premium-subscription.yaml',
-    'apps/mobile/src/lib/premium.ts',
-    'apps/api/src/main.ts',
-    'packages/db/prisma/schema.prisma',
-    'packages/config/src/flags.ts',
-    'packages/api-client/src/index.ts',
-    'supabase/config.toml',
-    'supabase/seed.sql',
-    'supabase/migrations/20260101000000_x.sql',
-  ],
   'share-card': [
     'apps/mobile/app/index.tsx',
     'apps/web/src/app/page.tsx',
@@ -226,10 +217,6 @@ const STARTS = {
     'apps/mobile/src/lib/revenuecat-key.ts',
     'apps/mobile/src/lib/premium.ts',
     'apps/mobile/app.config.ts',
-  ],
-  'ios-flow-syntax': [
-    'maestro/story68/share-sheet.yaml',
-    'maestro/story65/open-app.yaml',
   ],
   'ios-unit': [
     'apps/mobile/native-tests/ShareCardHeaderSemantics.swift',
@@ -259,12 +246,9 @@ const EXPECTED_SKIPS = {
   'web-e2e': [204, 199, 192],
   preview: [204, 199, 192],
   'playwright-unit': [209, 199, 180],
-  maestro: [199, 148],
   'share-card': [199],
   // Every replayed pull request that changed the mobile workspace or a package it imports.
   'revenuecat-bundle': [209, 208, 199, 180, 148],
-  // No replayed pull request touched the iOS share-card flows.
-  'ios-flow-syntax': [209, 208, 204, 202, 199, 192, 180, 173, 148],
   // Only the Swift packages and the header semantics controls wake it; no replayed pull request
   // touched them.
   'ios-unit': [209, 208, 204, 202, 199, 192, 180, 173, 148],
@@ -294,7 +278,6 @@ test('a mobile-only pull request skips the web, API and preview lanes (#204, #19
       'typecheck',
       'coverage-mobile',
       'playwright-unit',
-      'maestro',
       'share-card',
       'revenuecat-bundle',
     ])
@@ -337,8 +320,8 @@ test('a shared package wakes every workspace that depends on it (#202: packages/
   const config = running(['packages/config/src/flags.ts'])
   for (const id of ['coverage-api', 'coverage-other', 'year-ahead', 'community'])
     assert.ok(config.includes(id), id)
-  // Maestro runs on it: the API its journeys call reads the flag configuration.
-  assert.ok(config.includes('maestro'))
+  // The browser lane runs on it: the API it starts reads the flag configuration.
+  assert.ok(config.includes('share-card'))
   for (const id of ['coverage-mobile'])
     assert.ok(
       !config.includes(id),
@@ -348,7 +331,7 @@ test('a shared package wakes every workspace that depends on it (#202: packages/
   for (const id of [
     'coverage-api',
     'coverage-mobile',
-    'maestro',
+    'share-card',
     'lighthouse',
     'web-e2e',
   ])
@@ -370,7 +353,10 @@ test('workflows, scripts, root configuration and unclaimed paths run every lane'
     files: ['apps/api/src/main.ts', 'package-lock.json'],
     dependencies,
   })
-  assert.match(plan.maestro.reason, /package-lock\.json changed, which every lane reads/)
+  assert.match(
+    plan['share-card'].reason,
+    /package-lock\.json changed, which every lane reads/
+  )
 })
 
 test('every replayed pull request that touched a shared file runs every lane', () => {
@@ -398,7 +384,7 @@ test('pushes, schedules, manual runs, the label and an unreadable diff run every
     dependencies,
   })
   assert.ok(Object.values(labelled).every((lane) => lane.run))
-  assert.match(labelled.maestro.reason, /ALL-LANES label/)
+  assert.match(labelled['share-card'].reason, /ALL-LANES label/)
   const unread = selectLanes({ event: 'pull_request', files: null, dependencies })
   assert.ok(Object.values(unread).every((lane) => lane.run))
   const capped = selectLanes({
@@ -692,12 +678,12 @@ test('the plan job writes one output per lane and a summary from the event commi
           { filename: 'docs/new.md', previous_filename: 'docs/old.md' },
         ])
     },
-    { workflow: 'pr-mobile-e2e.yml' }
+    { workflow: 'pr-share-card-native.yml' }
   )
-  assert.equal(plan.maestro.run, true)
+  assert.equal(plan['share-card'].run, true)
   assert.equal(plan['web-e2e'].run, false)
   assert.deepEqual(Object.keys(written), allLanes)
-  assert.equal(written.maestro, true)
+  assert.equal(written['share-card'], true)
   assert.equal(written['web-e2e'], false)
   // The year-ahead job reruns analytics-routes.spec.ts, which reads mobile sources.
   assert.equal(written['year-ahead'], true)
@@ -706,7 +692,10 @@ test('the plan job writes one output per lane and a summary from the event commi
     'mobile',
     'other',
   ])
-  assert.match(summaryText, /Mobile end-to-end \(Maestro\) \| pr-mobile-e2e\.yml \| runs/)
+  assert.match(
+    summaryText,
+    /Share-card browser acceptance \| pr-share-card-native\.yml \| runs/
+  )
   assert.doesNotMatch(
     summaryText,
     /pr-checks\.yml/,
@@ -732,7 +721,7 @@ test('the plan reads the diff between the event base and head commits', async ()
           : new Response('', { status: 503 })
     })
     assert.equal(plan['web-e2e'].run, true, `PR head now ${head}`)
-    assert.equal(plan.maestro.run, false, `PR head now ${head}`)
+    assert.equal(plan['coverage-mobile'].run, false, `PR head now ${head}`)
     assert.ok(!requested.some((url) => /\/pulls\/7(\/files)?(\?|$)/.test(url)))
   }
 })
@@ -794,7 +783,7 @@ test("the comparison's 300-file limit runs every lane and 299 files still plan",
   const respond = (count) => (url) =>
     url.includes(COMPARE) ? compared(entries(count)) : undefined
   const below = await planJob(respond(299))
-  assert.equal(below.written.maestro, true)
+  assert.equal(below.written['share-card'], true)
   assert.equal(below.written['web-e2e'], false)
   const at = await planJob(respond(300))
   assert.ok(allLanes.every((id) => at.written[id] === true))
@@ -821,7 +810,6 @@ test('a rename wakes the lanes of both paths and a removed file wakes its own', 
     'typecheck',
     'coverage-mobile',
     'playwright-unit',
-    'maestro',
     'share-card',
     'revenuecat-bundle',
   ]
@@ -883,7 +871,7 @@ test('a plan that fails to compute runs every lane and still writes its outputs'
     { root: broken }
   )
   assert.ok(everyLaneRuns(plan))
-  assert.match(plan.maestro.reason, /could not be computed/)
+  assert.match(plan['share-card'].reason, /could not be computed/)
   assert.ok(Object.values(written).every(Boolean))
 })
 

@@ -1,9 +1,9 @@
 # Story 6.15 D6: the iOS jobs (ios-native-jobs.yml), nightly on main and by manual dispatch. No
 # macOS job runs on a pull request or gates a merge (owner rule, 2026-11-13): macOS queues are
 # unpredictable. This workflow selects the latest installed Xcode 27 and iOS 27 runtime on
-# xcode-27. The existing iOS 26.5 canary has its own schedule. A nightly run keeps the native
-# client and Supabase caches warm. A dispatch passes the scanned client as an artifact and
-# saves no cache.
+# xcode-27. A nightly run builds and checks the Release app only; the jobs that drive Maestro start
+# by hand (owner, 2026-12-29). A dispatch passes the scanned client as an artifact and saves no
+# cache. The iOS 26.5 canary, ios-native-canary.yml, runs by hand.
 name: iOS native
 run-name: ${{ inputs.ipad-evidence && 'iOS iPad evidence' || 'iOS native' }} ${{ github.sha }}
 

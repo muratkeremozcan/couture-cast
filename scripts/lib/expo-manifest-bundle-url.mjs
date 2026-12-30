@@ -3,7 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 //
 // Story 6.15 (android-native run 43653227338): the bundle URL an Expo manifest's launch asset
-// names, on another origin. The nightly network-timeout job warms Metro with exactly the request
+// names, on another origin. The network-timeout job warms Metro with exactly the request
 // the development client will make, so the app's first load finds the bundle built. Reads the
 // manifest JSON on stdin, prints `<origin><path and query of launchAsset.url>`, and fails on a
 // manifest without one or with one that is not an http or https URL.

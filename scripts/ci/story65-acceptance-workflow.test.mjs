@@ -1,7 +1,8 @@
 // Learning path Step 115: CI coverage gaps.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
-// Story 8.8 AC1: the Story 6.5 acceptance suites and native notification journeys run in CI on
-// main, nightly and on dispatch, never on a pull request. The failure this guards against is a
+// Story 8.8 AC1: the Story 6.5 acceptance suites run in CI on main, nightly and on dispatch, never on
+// a pull request. The native notification journeys drive Maestro, so they run on dispatch only
+// (owner, 2026-12-29; maestro-dispatch-only.test.mjs). The failure this guards against is a
 // hollow green: the env flag set but no file selected, a suite that self-skips, or a native job
 // that never reaches a notification journey. Each acceptance job therefore names its one file
 // and proves from the JSON report that the file ran with every test passed and none skipped.
@@ -203,7 +204,7 @@ describe('Story 6.5 acceptance workflow triggers', () => {
     }
   })
 
-  test('no macOS job here: the iOS journeys run in ios-native.yml, nightly and on dispatch', () => {
+  test('no macOS job here: the iOS journeys run in ios-native.yml, on dispatch only', () => {
     for (const [id, job] of Object.entries(jobs)) {
       assert.doesNotMatch(String(job['runs-on'] ?? ''), /macos/i, id)
     }

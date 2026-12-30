@@ -1,7 +1,7 @@
 # Mobilewright
 
 Native Android and iOS tests in TypeScript.
-We are moving here from Maestro; until that is done, [`maestro/`](../maestro) still gates PRs.
+We are moving here from Maestro. The flows in [`maestro/`](../maestro) no longer gate pull requests or run nightly; they start by hand only.
 The [decision](../_bmad-output/test-artifacts/mobilewright/decision.md) has the numbers.
 
 ## How Mobilewright works

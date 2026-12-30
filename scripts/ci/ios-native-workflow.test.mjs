@@ -5,7 +5,8 @@
 // Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Story 6.15 D6, C-13 and IOS-01/02/03: the iOS jobs run off the pull request path, from
-// ios-native.yml nightly and on a manual dispatch, and from the iOS 26.5 canary. No macOS
+// ios-native.yml on a manual dispatch, with the Release app build nightly too, and from the iOS
+// 26.5 canary. The jobs that drive Maestro never run nightly (owner, 2026-12-29). No macOS
 // job runs on a pull request or gates a merge (owner rule, 2026-11-13). Each control below breaks
 // one rule and must be rejected, each by its own predicate; the committed workflows must pass all
 // of them.
@@ -108,7 +109,7 @@ describe('the SDK 58 Test Store lanes', () => {
   }
   rejected(
     'the SDK 58 Test Store job can start in focused iPad mode',
-    /require the latest scheduled runtime/,
+    /run by hand only on the latest runtime/,
     (jobs) => {
       jobs['ios-test-store'].if = jobs['ios-test-store'].if.replace(
         '!inputs.ipad-evidence && ',
@@ -132,7 +133,7 @@ describe('the SDK 58 Test Store lanes', () => {
   )
   rejected(
     'the SDK 58 Test Store job starts under the canary',
-    /require the latest scheduled runtime/,
+    /run by hand only on the latest runtime/,
     (jobs) => {
       jobs['ios-test-store'].if = undefined
     }
@@ -672,7 +673,7 @@ describe('ios-native workflows validator', () => {
   )
   rejected(
     'ios-build skipped on a dispatch',
-    /ios-build starts every run, a dispatch included/,
+    /ios-build starts every dispatch and nothing else/,
     (jobs) => {
       jobs['ios-build'].if = "${{ github.event_name != 'workflow_dispatch' }}"
     }
@@ -1010,14 +1011,14 @@ describe('ios-native workflows validator', () => {
   }
 })
 
-// Story 6.15 AC3 on iOS: the live font-scale proof on the Release test build, nightly and on a
-// manual dispatch only, failing its job on a nonzero driver exit and uploading its scanned proof.
+// Story 6.15 AC3 on iOS: the live font-scale proof on the Release test build, on a manual dispatch
+// only, failing its job on a nonzero driver exit and uploading its scanned proof.
 describe('the iOS live font-scale proof', () => {
   const job = source[J].jobs[LIVE_FONT_JOB]
   const proof = step(job, (row) => row.id === 'live_font')
   const upload = step(job, (row) => row.with?.name === LIVE_FONT_ARTIFACT.name)
 
-  test('runs only from the nightly and dispatch caller, never on a pull request or a merge', () => {
+  test('runs by hand only, from the nightly and dispatch caller', () => {
     assert.deepEqual(Object.keys(onOf(source[P])).sort(), [
       'schedule',
       'workflow_dispatch',
@@ -1029,7 +1030,7 @@ describe('the iOS live font-scale proof', () => {
     // The canary passes ios26-canary and skips the job; ios-native.yml never passes it.
     assert.equal(
       job.if,
-      '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+      "${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}"
     )
     assert.equal(source[P].jobs['ios-native'].with['ios26-canary'], undefined)
     assert.equal(source[P].jobs['ios-native'].with['latest-ios'], true)
@@ -1845,9 +1846,13 @@ describe('the iOS upgrade from the previous step', () => {
         step(jobs['ios-app-build'], (row) => row.id === id).if = guard
       }
     )
-  rejected('an upgrade under the canary', /skip only under the canary/, (jobs) => {
-    upgrade(jobs).if = undefined
-  })
+  rejected(
+    'an upgrade under the canary',
+    /run by hand only, skip under the canary/,
+    (jobs) => {
+      upgrade(jobs).if = undefined
+    }
+  )
   rejected('a shallow upgrade checkout', /whole history/, (jobs) => {
     delete upgrade(jobs).steps[0].with['fetch-depth']
   })
@@ -1935,7 +1940,7 @@ describe('the iOS live font legs evidence', () => {
     assert.equal(job.needs, LIVE_FONT_JOB)
     assert.equal(
       job.if,
-      '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+      "${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}"
     )
     assert.equal(job['timeout-minutes'], 5)
   })
@@ -2673,9 +2678,37 @@ describe('the Xcode selection', () => {
   })
 })
 
-// Owner, 2026-12-25: a job the hosted Mac never passes stays out of the nightly.
-describe('jobs the hosted Mac cannot pass', () => {
-  const HAND_ONLY = ['ios-shard', 'ios-expo-go', 'ios-story65', 'ios-evidence']
+// Owner, 2026-12-29: no job that drives Maestro runs nightly, nor one that only serves such a job.
+// Owner, 2026-12-25: neither does a job the hosted Mac never passes.
+describe('jobs that run by hand only', () => {
+  const HAND_ONLY = [
+    'ios-build',
+    'ios-shard',
+    'ios-expo-go',
+    'ios-story65',
+    'ios-evidence',
+    'ios-live-font',
+    'ios-live-font-evidence',
+    'ios-legacy-build',
+    'ios-upgrade',
+    'ios-test-store',
+  ]
+  test('the Release app build is the one job the nightly runs', () => {
+    assert.deepEqual(
+      Object.keys(source[J].jobs).filter((name) => !HAND_ONLY.includes(name)),
+      ['ios-app-build']
+    )
+    assert.equal(source[J].jobs['ios-app-build'].if, '${{ !inputs.ipad-evidence }}')
+  })
+  for (const id of ['compat_maestro', 'latest_ios'])
+    rejected(
+      `the Release launch step ${id} back in the nightly`,
+      /launch the Release app on the latest iOS after the build, by hand only/,
+      (jobs) => {
+        const launch = step(jobs['ios-app-build'], (row) => row.id === id)
+        launch.if = launch.if.replace("github.event_name == 'workflow_dispatch' && ", '')
+      }
+    )
   for (const name of HAND_ONLY) {
     test(`${name} runs by hand only`, () => {
       assert.match(

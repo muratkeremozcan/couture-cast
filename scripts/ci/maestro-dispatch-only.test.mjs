@@ -1,0 +1,301 @@
+// Owner rule, 2026-12-29: no pull request, push or schedule starts a job that installs or runs
+// Maestro. scripts/ci/maestro-dispatch-only.mjs reads every workflow and follows the scripts each
+// step calls. These tests hold the repository to the rule and prove the reader on planted breaks.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { describe, test } from 'node:test'
+import {
+  MAESTRO_FREE_COMMANDS,
+  loadWorkflows,
+  maestroDispatchProblems,
+  maestroSteps,
+  repository,
+  requiresDispatch,
+} from './maestro-dispatch-only.mjs'
+
+const BY_HAND = "github.event_name == 'workflow_dispatch'"
+const committed = loadWorkflows()
+const repo = repository()
+// JSON round trip breaks the sharing YAML aliases create, so one job can be changed alone.
+const fresh = (file) => JSON.parse(JSON.stringify(committed[file]))
+/** The problems of one committed workflow after a change to it. */
+const afterChange = (file, change) => {
+  const workflow = fresh(file)
+  change(workflow)
+  return maestroDispatchProblems({ [file]: workflow }, repo)
+}
+/** A pull request workflow with one job of these steps, read against extra repository files. */
+const planted = (steps, files = {}, job = {}) =>
+  maestroDispatchProblems(
+    { 'planted.yml': { on: { pull_request: null }, jobs: { check: { ...job, steps } } } },
+    repository(undefined, files)
+  )
+
+describe('the committed workflows', () => {
+  test('no pull request, push or schedule starts a step that installs or runs Maestro', () => {
+    assert.deepEqual(maestroDispatchProblems(committed, repo), [])
+  })
+
+  // A reader that stopped seeing Maestro would pass the test above, so every job it must see is
+  // named here. Remove a job from the list when its Mobilewright story deletes it.
+  test('the reader sees every Maestro job of the repository', () => {
+    const jobs = new Set(maestroSteps(committed, repo).map(({ job }) => job))
+    assert.deepEqual([...jobs].sort(), [
+      'android-native.yml:android-google-sign-in',
+      'android-native.yml:android-live-font',
+      'android-native.yml:android-network-timeout',
+      'android-native.yml:android-test-store',
+      'android-native.yml:android-upgrade',
+      'ios-native-jobs.yml:ios-app-build',
+      'ios-native-jobs.yml:ios-build',
+      'ios-native-jobs.yml:ios-expo-go',
+      // It launches no Maestro: its build script reads the runner that does.
+      'ios-native-jobs.yml:ios-legacy-build',
+      'ios-native-jobs.yml:ios-live-font',
+      'ios-native-jobs.yml:ios-shard',
+      'ios-native-jobs.yml:ios-story65',
+      'ios-native-jobs.yml:ios-test-store',
+      'ios-native-jobs.yml:ios-upgrade',
+      'pr-apple-native.yml:ios-flow-syntax',
+      'pr-mobile-e2e.yml:mobile-e2e-android',
+      'pr-share-card-native.yml:android36-controls',
+      'pr-share-card-native.yml:android36-interaction',
+      'pr-share-card-native.yml:android36-native-matrix',
+      'pr-share-card-native.yml:android36-original',
+      'pr-share-card-native.yml:android36-release-font',
+      'pr-share-card-native.yml:original-resource',
+      'story65-acceptance.yml:android-notifications',
+    ])
+  })
+})
+
+describe('an automatic trigger on a committed Maestro job is refused', () => {
+  for (const [event, value] of [
+    ['pull_request', null],
+    ['push', { branches: ['main'] }],
+    ['schedule', [{ cron: '17 3 * * *' }]],
+    ['workflow_call', null],
+  ])
+    test(`${event} on the workflow that has only Maestro jobs`, () => {
+      const problems = afterChange('pr-mobile-e2e.yml', ({ on }) => (on[event] = value))
+      assert.ok(
+        problems.some((line) => line.includes('mobile-e2e-android "Run Maestro suite"')),
+        problems.join('\n')
+      )
+    })
+
+  for (const [file, job] of [
+    ['pr-apple-native.yml', 'ios-flow-syntax'],
+    ['pr-share-card-native.yml', 'original-resource'],
+    ['story65-acceptance.yml', 'android-notifications'],
+    ['android-native.yml', 'android-upgrade'],
+    ['ios-native-jobs.yml', 'ios-live-font'],
+  ])
+    test(`${file} ${job} without its dispatch condition`, () => {
+      const problems = afterChange(file, ({ jobs }) => delete jobs[job].if)
+      // Every Maestro step of the job is named, and no step of another job.
+      const steps = maestroSteps({ [file]: committed[file] }, repo)
+        .filter((row) => row.job === `${file}:${job}`)
+        .map(({ step }) => `${file}:${job} "${step}"`)
+      assert.notDeepEqual(steps, [])
+      assert.deepEqual(
+        problems.map((line) => line.slice(0, line.indexOf(' uses Maestro'))),
+        steps
+      )
+    })
+
+  test('the Release launch step of the nightly iOS app build without its own condition', () => {
+    const problems = afterChange('ios-native-jobs.yml', ({ jobs }) => {
+      const launch = jobs['ios-app-build'].steps.find((row) => row.id === 'latest_ios')
+      launch.if = '${{ !cancelled() }}'
+    })
+    assert.equal(problems.length, 1)
+    assert.match(
+      problems[0],
+      /^ios-native-jobs\.yml:ios-app-build "Launch the Release app .* through scripts\/ci\/ios-compat\.mjs,/
+    )
+  })
+})
+
+/** A step named Journeys that runs `run`, or whatever `rest` says. */
+const journeys = (run, rest = {}) => [
+  { name: 'Journeys', ...(run ? { run } : {}), ...rest },
+]
+
+// Many jobs never name Maestro in their YAML. Each case hides it behind one more kind of step.
+describe('a job that reaches Maestro without naming it is refused', () => {
+  const runner = "run('maestro', ['test', flow])\n"
+  for (const [title, steps, files, through] of [
+    [
+      'a committed shell runner',
+      journeys('bash scripts/ci/story65-android.sh'),
+      {},
+      /through scripts\/ci\/story65-android\.sh > /,
+    ],
+    [
+      'an emulator script',
+      journeys(null, {
+        uses: 'reactivecircus/android-emulator-runner@v2',
+        with: { script: 'bash scripts/ci/story65-android.sh' },
+      }),
+      {},
+      /through scripts\/ci\/story65-android\.sh > /,
+    ],
+    [
+      'a shell script that starts a sibling',
+      journeys('bash scripts/planted/start.sh'),
+      {
+        'scripts/planted/start.sh': 'exec node "$(dirname "$0")/drive.mjs"\n',
+        'scripts/planted/drive.mjs': runner,
+      },
+      /through scripts\/planted\/start\.sh > scripts\/planted\/drive\.mjs,/,
+    ],
+    [
+      'a module that imports the runner',
+      journeys('node scripts/planted/a.mjs'),
+      {
+        'scripts/planted/a.mjs': "import { drive } from './lib/b.mjs'\ndrive()\n",
+        'scripts/planted/lib/b.mjs': runner,
+      },
+      /> scripts\/planted\/lib\/b\.mjs,/,
+    ],
+    [
+      'a module that joins the path of the runner',
+      journeys('node scripts/planted/a.mjs'),
+      {
+        'scripts/planted/a.mjs':
+          "spawnSync('node', [path.join(root, 'scripts', 'other', 'b.mjs')])\n",
+        'scripts/other/b.mjs': runner,
+      },
+      /> scripts\/other\/b\.mjs,/,
+    ],
+    [
+      'a script named from its working directory',
+      journeys('node b.mjs', { 'working-directory': 'scripts/planted' }),
+      { 'scripts/planted/b.mjs': runner },
+      /through scripts\/planted\/b\.mjs,/,
+    ],
+    [
+      'an npm script',
+      journeys('npm run test:mobile:e2e:android'),
+      {},
+      /through npm run maestro:install/,
+    ],
+    [
+      'a local composite action',
+      journeys(null, { uses: './.github/actions/planted' }),
+      {
+        '.github/actions/planted/action.yml':
+          'runs:\n  steps:\n    - run: node scripts/planted/b.mjs\n',
+        'scripts/planted/b.mjs': runner,
+      },
+      /through \.github\/actions\/planted\/action\.yml > scripts\/planted\/b\.mjs,/,
+    ],
+    [
+      'a published Maestro action',
+      journeys(null, { uses: 'mobile-dev-inc/action-maestro-cloud@v1' }),
+      {},
+      /through mobile-dev-inc\/action-maestro-cloud@v1,/,
+    ],
+    [
+      'a runner command that drives a device',
+      journeys('node scripts/run-story68-native.mjs signin --platform ios'),
+      {},
+      /through scripts\/run-story68-native\.mjs,/,
+    ],
+    [
+      'a runner command held in a variable',
+      journeys('node scripts/run-story68-native.mjs "$command" --platform ios'),
+      {},
+      /through scripts\/run-story68-native\.mjs,/,
+    ],
+    [
+      'a runner that a module starts with a device command',
+      journeys('node scripts/planted/a.mjs'),
+      {
+        'scripts/planted/a.mjs':
+          "const native = 'scripts/run-story68-native.mjs'\nstart([native, 'serve'])\nstart([native, 'signin'])\n",
+      },
+      /> scripts\/run-story68-native\.mjs,/,
+    ],
+  ]) {
+    test(title, () => {
+      const problems = planted(steps, files)
+      assert.equal(problems.length, 1, problems.join('\n'))
+      assert.match(problems[0], /^planted\.yml:check "Journeys" uses Maestro/)
+      assert.match(problems[0], through)
+    })
+
+    test(`${title}, allowed behind a dispatch condition`, () => {
+      assert.deepEqual(planted(steps, files, { if: BY_HAND }), [])
+    })
+  }
+})
+
+describe('steps that name Maestro and never use it are allowed', () => {
+  for (const [title, step, files] of [
+    ['a shell comment', { run: '# maestro test runs elsewhere\nnode --version' }],
+    [
+      'a flow file that a script reads',
+      { run: 'node scripts/planted/a.mjs' },
+      { 'scripts/planted/a.mjs': "read(path.join(root, 'maestro', 'home.yaml'))\n" },
+    ],
+    [
+      'the API server the browser lane starts',
+      { run: 'node scripts/run-story68-native.mjs serve > /tmp/api.log' },
+    ],
+    [
+      'the API server a module starts',
+      { run: 'node scripts/planted/a.mjs' },
+      {
+        'scripts/planted/a.mjs':
+          "const native = 'scripts/run-story68-native.mjs'\nstart([native, 'serve'])\n",
+      },
+    ],
+  ])
+    test(title, () => {
+      assert.deepEqual(planted([{ name: 'Check', ...step }], files), [])
+    })
+
+  // The exemption above holds only while these command bodies start no flow.
+  test('each command called Maestro-free exists and calls no helper that drives Maestro', () => {
+    for (const [file, commands] of Object.entries(MAESTRO_FREE_COMMANDS)) {
+      const source = fs.readFileSync(file, 'utf8')
+      for (const command of commands) {
+        const start = source.indexOf(`if (command === '${command}') {`)
+        assert.ok(start >= 0, `${file} has no ${command} command`)
+        const end = source.indexOf('\n} else if (command ===', start)
+        assert.ok(end > start, `${file} ${command} has no end`)
+        assert.doesNotMatch(
+          source.slice(start, end),
+          /maestro|\bsignin\(|\bdeleteAccount\(|\brapidWatermarkFlow\(/i,
+          `${file} ${command}`
+        )
+      }
+    }
+  })
+})
+
+describe('the dispatch condition', () => {
+  for (const condition of [
+    BY_HAND,
+    `\${{ ${BY_HAND} }}`,
+    `always() && ${BY_HAND}`,
+    `\${{ ${BY_HAND} && (!inputs.a || inputs.b) }}`,
+    "'workflow_dispatch' == github.event_name",
+  ])
+    test(`accepts ${condition}`, () => assert.equal(requiresDispatch(condition), true))
+
+  for (const condition of [
+    undefined,
+    '',
+    'always()',
+    "github.event_name != 'pull_request'",
+    "github.event_name != 'workflow_dispatch'",
+    `!(${BY_HAND})`,
+    `${BY_HAND} || github.event_name == 'schedule'`,
+    `always() || ${BY_HAND}`,
+    `inputs.a && (${BY_HAND} || inputs.b)`,
+  ])
+    test(`refuses ${condition}`, () => assert.equal(requiresDispatch(condition), false))
+})

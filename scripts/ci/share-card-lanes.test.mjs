@@ -64,18 +64,24 @@ describe('share-card parallel lane validator', () => {
     ],
     [
       'gating any lane on another condition',
-      /device lane must be skipped on pull_request|pull request lane cannot be conditional/,
+      /device lane must run by manual dispatch only|automatic lane cannot be conditional/,
       (jobs, name) => (jobs[name].if = 'success()'),
     ],
     [
       'running any lane on every event',
-      /device lane must be skipped on pull_request/,
+      /device lane must run by manual dispatch only/,
       (jobs, name) => delete jobs[name].if,
       deviceLanes,
     ],
     [
-      'skipping the pull request lane',
-      /pull request lane cannot be conditional/,
+      'running any lane on main and nightly',
+      /device lane must run by manual dispatch only/,
+      (jobs, name) => (jobs[name].if = "github.event_name != 'pull_request'"),
+      deviceLanes,
+    ],
+    [
+      'skipping the browser lane on pull requests',
+      /automatic lane cannot be conditional/,
       (jobs, name) => (jobs[name].if = "github.event_name != 'pull_request'"),
       ['browser-acceptance'],
     ],
@@ -296,15 +302,15 @@ describe('share-card parallel lane validator', () => {
     for (const [title, expected, change] of [
       [
         'running the browser lane without its plan',
-        /pull request lane cannot be conditional beyond its lane plan/,
+        /automatic lane cannot be conditional beyond its lane plan/,
         (jobs) => delete jobs['browser-acceptance'].if,
       ],
       [
         'gating the browser lane on another lane',
-        /pull request lane cannot be conditional beyond its lane plan/,
+        /automatic lane cannot be conditional beyond its lane plan/,
         (jobs) =>
           (jobs['browser-acceptance'].if =
-            "fromJSON(needs.lanes.outputs.plan)['maestro']"),
+            "fromJSON(needs.lanes.outputs.plan)['web-e2e']"),
       ],
       [
         'dropping the plan job from the browser lane',

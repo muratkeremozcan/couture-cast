@@ -2,12 +2,11 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Learning path Step 115: CI coverage gaps.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-115-ci-coverage-gaps
-# Story 8.8 AC1: the Story 6.5 acceptance suites and Android notification journeys. Each lane
-# runs for minutes (real wall-clock cache, herd, retention and load timelines, then an emulator
-# journey), so none runs on a pull request: they run on a merge to main that touches what they
-# build, run or read, nightly, and on demand. The iOS journeys need macOS, which the owner rule
-# keeps off pull requests and merges to main: they run in ios-native.yml (`ios-story65`),
-# nightly and on demand.
+# Story 8.8 AC1: the Story 6.5 acceptance suites and Android notification journeys. Each acceptance
+# leg runs for minutes (real wall-clock cache, herd, retention and load timelines), so none runs on
+# a pull request: they run on a merge to main that touches what they build, run or read, nightly,
+# and on demand. The notification journeys drive Maestro, so the Android job here and `ios-story65`
+# in ios-native.yml run by hand only (owner, 2026-12-29); story 10.18 brings them back.
 #
 # A green here must mean the suites ran. Each acceptance leg names its one file and a later step
 # fails unless the JSON report shows that file ran with every test passed and none skipped, so a
@@ -18,7 +17,7 @@ on:
   push:
     branches: [main]
     # Only what these lanes build, run or read; the nightly run covers everything else. The web
-    # app, other Maestro journeys and unrelated scripts never wake a 90-minute emulator job.
+    # app and unrelated Maestro journeys never wake them.
     paths:
       # Root files: package.json, package-lock.json, tsconfig.json, app.json, .nvmrc.
       - '*'
@@ -159,6 +158,7 @@ jobs:
   # share-card cache keys the Story 6.8 client, and this is a different application.
   android-notifications:
     name: Story 6.5 Android notification journeys
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

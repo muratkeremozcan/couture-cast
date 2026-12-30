@@ -1,16 +1,15 @@
 # Learning path Step 118: GitHub Actions cache budget.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 name: Share-card native originals
-# Pull requests run the browser lane and the lanes gate only. Every device lane takes over an hour,
-# so the Android lanes run on main, nightly and on demand, and the iOS lanes, which need macOS,
-# nightly and on demand only (owner rule, 2026-11-13). The gate requires each skip where its
-# condition skips it and a success everywhere else.
+# Pull requests, merges to main and the nightly run the browser lane and the lanes gate. The Android
+# device lanes drive Maestro, so they and their evidence jobs run by hand only (owner,
+# 2026-12-29); the share-card export returns to automatic CI with story 10.6. The gate requires
+# each skip where a condition skips a job and a success everywhere else.
 on:
   pull_request:
-  # A merge to main once ran every device lane (10 jobs, 4 on macOS, 41 to 118 minutes), which
-  # held half of the account's 20 concurrent jobs. The iOS lanes run in ios-native.yml, nightly
-  # and on demand only (story 6.15 D6), so every lane here runs on Linux. It runs only when a
-  # file the lanes build, run or read changed; the nightly run covers everything.
+  # A merge to main runs the browser lane when a file the lanes build, run or read changed; the
+  # nightly run covers everything. The filter also keeps the device lanes' inputs: the browser
+  # lane runs every spec under scripts/, and those read the Maestro flows and the native sources.
   # scripts/ci/share-card-paths.test.mjs checks the filter against representative inputs and the
   # last 20 commits on main.
   push:
@@ -52,7 +51,7 @@ permissions:
   contents: read
 # Each event has its own group: GitHub starts the 03:17 cron hours late, and a merge to main during
 # it cancelled it (scheduled run 41435261779), which kept the README badge from turning green. A
-# dispatch needs its own too, since the iOS lanes run only nightly and on demand.
+# dispatch needs its own too, since the device lanes run only there.
 concurrency:
   group: share-card-native-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
@@ -96,7 +95,7 @@ jobs:
   # holds on a runner 1.5x slower. original-resource-evidence proves every shard reported its
   # exact cases.
   original-resource:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -286,8 +285,8 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
-      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
-      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run by dispatch, and
+      # a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
         continue-on-error: true
@@ -371,7 +370,7 @@ jobs:
   # still holds on a runner 1.5x slower. android36-matrix-evidence proves every shard reported its
   # exact cases.
   android36-native-matrix:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -554,8 +553,8 @@ jobs:
           rm -rf "$RUNNER_TEMP/cc68-apk"
           unzip -q "${{ steps.native_key.outputs.path }}" -d "$RUNNER_TEMP/cc68-apk"
           node scripts/ci/native-ios-app-secret-scan.mjs "$RUNNER_TEMP/cc68-apk" "$CC68_HARNESS_DIR"
-      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run on main pushes,
-      # nightly and by dispatch; a dispatch of another branch builds its client and saves none.
+      # Main only (scripts/ci/cache-policy.mjs MAIN_ONLY): these device lanes run by dispatch, and
+      # a dispatch of another branch builds its client and saves none.
       - name: Save the development client of this fingerprint
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.apk_scan.outcome == 'success' }}
         continue-on-error: true
@@ -693,7 +692,7 @@ jobs:
         if: always()
         run: node scripts/e2e-share-card/cleanup.mjs
   android36-original:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -711,7 +710,7 @@ jobs:
   # The rapid watermark, TalkBack and fallback focus proofs. Run 41202706840 ran them in 6.5
   # minutes after an emulator, install and sign-in setup of 5.5 (12.0 in all).
   android36-controls:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -732,7 +731,7 @@ jobs:
   # now runs in android36-release-font and the share-receive APKs come from their cache, so this
   # lane takes about 24 minutes on a hit. A miss builds them before the emulator starts.
   android36-interaction:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -752,7 +751,7 @@ jobs:
   # install and the proof. Every suite first spends about 17.5 minutes on setup (10.5) and the
   # emulator boot, install, open and signin (7), so this lane takes about 30 minutes.
   android36-release-font:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -767,8 +766,8 @@ jobs:
             journey_timeout: 35
     env: *runtime_env
     steps: *android36_steps
-  # The one lane a pull request runs, and only when its diff touches a file the lane builds,
-  # runs or reads (the share-card lane of scripts/ci/lanes.mjs); every other event runs it.
+  # The one lane every event runs. A pull request runs it only when its diff touches a file the
+  # lane builds, runs or reads (the share-card lane of scripts/ci/lanes.mjs).
   browser-acceptance:
     needs: lanes
     if: fromJSON(needs.lanes.outputs.plan)['share-card']
@@ -912,7 +911,7 @@ jobs:
         if: ${{ !cancelled() && steps.spec_loading_start.outcome == 'success' }}
         timeout-minutes: 4
         run: node scripts/ci/node-test-gate.mjs --collect playwright-spec-loading
-      # The device lanes run this too, but they skip pull requests. Running it here makes
+      # The device lanes run this too, but only by hand. Running it here makes
       # a test title change (a Vitest upgrade reformatting test.each names) fail the PR.
       - name: Verify localized native accessibility announcements and focus bridge
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' && steps.browser_deps.outcome == 'success' }}
@@ -959,11 +958,11 @@ jobs:
         if: always()
         run: node scripts/e2e-share-card/cleanup.mjs
   # The iOS journey, its development client and the Expo Go proof run in ios-native-jobs.yml,
-  # nightly and on demand only (story 6.15 D6).
+  # on demand only.
   # A skipped or partial shard has no complete report, so these jobs fail; the lanes gate also
   # requires their results.
   original-resource-evidence:
-    if: always() && github.event_name != 'pull_request'
+    if: always() && github.event_name == 'workflow_dispatch'
     needs: original-resource
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -981,7 +980,7 @@ jobs:
           for artifact in /tmp/android32-shards/share-card-android-32-all-*; do mv "$artifact" "/tmp/android32-shards/shard-${artifact##*-}"; done
           node scripts/ci/native-matrix-shards.mjs merge android-32 /tmp/android32-shards
   android36-matrix-evidence:
-    if: always() && github.event_name != 'pull_request'
+    if: always() && github.event_name == 'workflow_dispatch'
     needs: android36-native-matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5

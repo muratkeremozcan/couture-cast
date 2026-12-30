@@ -5,13 +5,13 @@
 ![functions](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/muratkeremozcan/64348ebdc6e662b93ade9f40bdc03442/raw/couture-cast-functions.json)
 ![lines](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/muratkeremozcan/64348ebdc6e662b93ade9f40bdc03442/raw/couture-cast-lines.json)
 [![production status](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pw-e2e-prod.yml/badge.svg?branch=main)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pw-e2e-prod.yml?query=branch%3Amain)
-[![nightly Android native journeys](https://github.com/muratkeremozcan/couture-cast/actions/workflows/android-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/android-native.yml?query=event%3Aschedule)
+[![nightly Android release builds](https://github.com/muratkeremozcan/couture-cast/actions/workflows/android-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/android-native.yml?query=event%3Aschedule)
 [![nightly watchOS native](https://github.com/muratkeremozcan/couture-cast/actions/workflows/watchos-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/watchos-native.yml?query=event%3Aschedule)
-[![nightly native share-card lanes](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-share-card-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-share-card-native.yml?query=event%3Aschedule)
+[![nightly share-card browser lane](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-share-card-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-share-card-native.yml?query=event%3Aschedule)
 [![nightly accessibility focus Android lanes](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-accessibility-focus.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/pr-accessibility-focus.yml?query=event%3Aschedule)
-[![nightly iOS native builds and journeys](https://github.com/muratkeremozcan/couture-cast/actions/workflows/ios-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/ios-native.yml?query=event%3Aschedule)
+[![nightly iOS Release app build](https://github.com/muratkeremozcan/couture-cast/actions/workflows/ios-native.yml/badge.svg?event=schedule)](https://github.com/muratkeremozcan/couture-cast/actions/workflows/ios-native.yml?query=event%3Aschedule)
 
-Thin Turborepo for Couture Cast apps and smoke tests. Keep it lean: shared lint config, root Playwright, and a minimal Maestro sanity.
+Thin Turborepo for Couture Cast apps and smoke tests. Keep it lean: shared lint config, root Playwright, and native tests in `mobilewright/`.
 
 > **Usage notice:** Copyright (c) 2024-2026 Murat K Ozcan. All rights reserved.
 > This is publicly visible proprietary source. See [LICENSE](LICENSE). No permission
@@ -36,7 +36,7 @@ Thin Turborepo for Couture Cast apps and smoke tests. Keep it lean: shared lint 
 | `apps/web`               | Next.js 15.5.6 App Router surface (React 19.1).                                                            |
 | `apps/mobile`            | Expo Router SDK 54 project (tabs template, React Native 0.81).                                             |
 | `apps/api`               | NestJS 11 monolith wired to Vitest 4.                                                                      |
-| `maestro/`               | Maestro mobile E2E flows; every top-level flow here is a PR gate on Android.                               |
+| `maestro/`               | Maestro mobile E2E flows, run locally or by manual dispatch while they move to `mobilewright/`.            |
 | `k6/`                    | Performance baseline scenarios and load profiles (driven by `@couture/k6-utils`).                          |
 | `playwright/`            | Root-level Playwright smoke suite (fixtures + README) shared by web + API teams.                           |
 | `playwright/scripts`     | Utility scripts for Playwright (burn-in variants).                                                         |
@@ -267,7 +267,8 @@ and it disables the schedules of a public repository after 60 days with no repos
 a green badge with no run in the last day is stale.
 The other badges show the scheduled (nightly) runs of the native workflows: iOS, Android and
 watchOS run on a schedule or by dispatch only; the share-card and accessibility-focus workflows
-also run on pull requests and pushes to `main`. See
+also run on pull requests and pushes to `main`. No scheduled run includes a Maestro journey
+(owner decision, 2026-12-29); those start by manual dispatch only. See
 [the deployment guide](_bmad-output/project-knowledge/deployment-guide.md#production-deployment-verification).
 
 ### API contract tooling
@@ -279,16 +280,16 @@ also run on pull requests and pushes to `main`. See
 
 ### CI at a glance
 
-| Workflow                                         | What it runs                                                      | Notes                                                                                                                                                            |
-| ------------------------------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/contract-testing.yml`         | Gitleaks, OpenAPI generation + Optic lint/diff, Pact contracts    | One job, one named step per check. Generates `packages/api-client/docs/http.openapi.json`, fetches `main`, runs Optic, then the Pact consumer and provider.      |
-| `.github/workflows/pr-checks.yml`                | Typecheck → Lint → Build → Tests (workspace graph)                | Required on PRs; matches Node 24 baseline.                                                                                                                       |
-| `.github/workflows/pr-pw-e2e-local.yml`          | Playwright smoke (Chromium) with HTML/trace artifacts             | Web-only e2e gate; uses webServer hook on port 3005.                                                                                                             |
-| `.github/workflows/pr-pw-e2e-vercel-preview.yml` | Playwright smoke against Vercel Preview                           | Runs on the pull request: CI creates or reuses the web and API previews the change needs (`rwf-vercel-preview-ready.yml`) and tests their exact URLs.            |
-| `.github/workflows/pr-mobile-e2e.yml`            | Full Maestro Android suite on Expo Go, 9 duration-balanced shards | Required on PRs. Cached AVD snapshot plus hardware acceleration put the suite at roughly 15 minutes; a `report` job posts the flow-level result as a PR comment. |
+| Workflow                                         | What it runs                                                   | Notes                                                                                                                                                       |
+| ------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/contract-testing.yml`         | Gitleaks, OpenAPI generation + Optic lint/diff, Pact contracts | One job, one named step per check. Generates `packages/api-client/docs/http.openapi.json`, fetches `main`, runs Optic, then the Pact consumer and provider. |
+| `.github/workflows/pr-checks.yml`                | Typecheck → Lint → Build → Tests (workspace graph)             | Required on PRs; matches Node 24 baseline.                                                                                                                  |
+| `.github/workflows/pr-pw-e2e-local.yml`          | Playwright smoke (Chromium) with HTML/trace artifacts          | Web-only e2e gate; uses webServer hook on port 3005.                                                                                                        |
+| `.github/workflows/pr-pw-e2e-vercel-preview.yml` | Playwright smoke against Vercel Preview                        | Runs on the pull request: CI creates or reuses the web and API previews the change needs (`rwf-vercel-preview-ready.yml`) and tests their exact URLs.       |
+| `.github/workflows/pr-mobile-e2e.yml`            | Full Maestro Android suite on Expo Go, 15 shards               | Manual dispatch only, gates nothing. A `report` job summarizes the result of each flow in the run.                                                          |
 
 **Playwright coverage:** web landing smoke with API health ping, hero/nav assertions, axe-core check, traces/artifacts uploaded in CI.  
-**Mobile e2e:** every top-level flow in `maestro/` runs on an Android emulator on every PR, split across nine shards balanced by recorded flow duration (`scripts/resolve-maestro-shard.mjs`). Each shard uploads its screenshots, Maestro logs and JUnit reports; the `report` job reads those reports and posts one sticky comment listing the failing flows and their assertion messages, so a red run is diagnosable without downloading anything. iOS coverage stays local (`npm run test:mobile:e2e:ios`).
+**Mobile e2e:** Mobilewright runs the native specs on an Android emulator (`.github/workflows/mobilewright.yml`) on pull requests that change `mobilewright/`; see [its README](mobilewright/README.md). The Maestro suite gates nothing: a manual dispatch of `pr-mobile-e2e.yml` runs every top-level flow in `maestro/`, balanced over its shards by recorded flow duration (`scripts/resolve-maestro-shard.mjs`), and each shard uploads its screenshots, logs and JUnit reports. Locally, run `npm run test:mobile:e2e:android` or `npm run test:mobile:e2e:ios`. `scripts/ci/maestro-dispatch-only.test.mjs` fails if a pull request, push or schedule can start a Maestro job.
 
 ### Vercel Preview testing
 
