@@ -11,14 +11,9 @@ import { checkCoverage } from './check.mjs'
 
 const FLOW = 'appId: app\n---\n- launchApp\n'
 const ACCEPTED = {
-  assertions: 'Checked against maestro/sanity.yaml in independent TEA 5.0.0 review',
-  negativeControl: 'Planted seed failure and stale session failed at matching assertions',
-  burnIn: {
-    passed: 10,
-    total: 10,
-    freshEmulatorsOnly: true,
-    evidence: 'GitHub Actions runs 52707205210 to 52707232722 on fresh emulators',
-  },
+  assertions: ['Profile opens after a relaunch'],
+  negativeControls: [{ fault: 'Profile never opens', fails: 'The title is missing' }],
+  burnIn: { passed: 10, total: 10, emulators: 2, runs: [101, 102] },
 }
 /** A test Playwright selected, as `listTests` returns it. */
 const spec = (file, ...flows) => ({
@@ -229,57 +224,35 @@ describe('PR gate acceptance records', () => {
     ])
   })
 
-  for (const [name, record, problem] of [
+  const withBurnIn = (change) => ({
+    ...ACCEPTED,
+    burnIn: { ...ACCEPTED.burnIn, ...change },
+  })
+  const NO_ASSERTIONS = 'no list of checked assertions'
+  const NO_CONTROL = 'no negative control with its fault and the check that fails'
+  const NO_BURN_IN = 'no 10 of 10 on two or more fresh emulators'
+  const NO_RUNS = 'no list of the CI runs behind its burn-in'
+  for (const [name, record, ...problems] of [
+    ['a record that is no object', null, 'invalid acceptance record'],
+    ['an empty record', {}, NO_ASSERTIONS, NO_CONTROL, NO_BURN_IN, NO_RUNS],
+    ['no assertion', { ...ACCEPTED, assertions: [] }, NO_ASSERTIONS],
+    ['a blank assertion', { ...ACCEPTED, assertions: ['x', ' '] }, NO_ASSERTIONS],
+    ['a sentence for the list', { ...ACCEPTED, assertions: 'reviewed' }, NO_ASSERTIONS],
+    ['no negative control', { ...ACCEPTED, negativeControls: [] }, NO_CONTROL],
     [
-      'a non-object acceptance record',
-      null,
-      'tests/navigation/sanity.spec.ts: invalid acceptance record in coverage/accepted/CC-10.1.json',
+      'a fault without the check that fails',
+      { ...ACCEPTED, negativeControls: [{ fault: 'x' }] },
+      NO_CONTROL,
     ],
-    [
-      'missing burnIn object',
-      { assertions: ACCEPTED.assertions, negativeControl: ACCEPTED.negativeControl },
-      'tests/navigation/sanity.spec.ts: missing burnIn in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'blank assertions',
-      { ...ACCEPTED, assertions: ' ' },
-      'tests/navigation/sanity.spec.ts: missing assertions in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'blank negativeControl',
-      { ...ACCEPTED, negativeControl: '' },
-      'tests/navigation/sanity.spec.ts: missing negativeControl in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'fewer than 10 burn-in runs',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, passed: 9, total: 9 } },
-      'tests/navigation/sanity.spec.ts: burnIn requires at least 10 of 10 passing runs in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'a burn-in with a failure (9 of 10)',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, passed: 9, total: 10 } },
-      'tests/navigation/sanity.spec.ts: burnIn requires at least 10 of 10 passing runs in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'a non-integer burn-in count',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, passed: 10.5, total: 10.5 } },
-      'tests/navigation/sanity.spec.ts: burnIn requires at least 10 of 10 passing runs in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'a burn-in without fresh emulators only',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, freshEmulatorsOnly: false } },
-      'tests/navigation/sanity.spec.ts: burnIn must require freshEmulatorsOnly in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'a burn-in with string freshEmulatorsOnly',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, freshEmulatorsOnly: 'true' } },
-      'tests/navigation/sanity.spec.ts: burnIn must require freshEmulatorsOnly in coverage/accepted/CC-10.1.json',
-    ],
-    [
-      'a burn-in without evidence',
-      { ...ACCEPTED, burnIn: { ...ACCEPTED.burnIn, evidence: ' ' } },
-      'tests/navigation/sanity.spec.ts: missing burnIn evidence in coverage/accepted/CC-10.1.json',
-    ],
+    ['nine of nine', withBurnIn({ passed: 9, total: 9 }), NO_BURN_IN],
+    ['nine of ten', withBurnIn({ passed: 9 }), NO_BURN_IN],
+    ['ten of eleven', withBurnIn({ total: 11 }), NO_BURN_IN],
+    ['eleven of ten', withBurnIn({ passed: 11 }), NO_BURN_IN],
+    ['part of a run', withBurnIn({ passed: 10.5, total: 10.5 }), NO_BURN_IN],
+    ['one emulator', withBurnIn({ emulators: 1 }), NO_BURN_IN],
+    ['no run', withBurnIn({ runs: [] }), NO_RUNS],
+    ['a run in words', withBurnIn({ runs: ['on my laptop'] }), NO_RUNS],
+    ['a run counted twice', withBurnIn({ runs: [101, 101] }), NO_RUNS],
   ])
     test(`rejects ${name}`, (t) => {
       const root = repository(t, {
@@ -287,7 +260,13 @@ describe('PR gate acceptance records', () => {
           'tests/navigation/sanity.spec.ts': record,
         }),
       })
-      assert.deepEqual(checkCoverage(root, [SANITY]), [problem])
+      assert.deepEqual(
+        checkCoverage(root, [SANITY]),
+        problems.map(
+          (problem) =>
+            `tests/navigation/sanity.spec.ts: ${problem} in coverage/accepted/CC-10.1.json`
+        )
+      )
     })
 
   test('rejects an acceptance file whose JSON root is not an object', (t) => {

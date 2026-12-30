@@ -1,42 +1,91 @@
 {
   "tests/location/location-capture.spec.ts": {
-    "assertions": "Checked against maestro/location-capture.yaml and flow hooks (sentinel temperature, climate band, primary place, weather double calls) in CC-10.4 independent TEA 5.0.0 review",
-    "negativeControl": "Coordinate outside Chicago and broken weather double response failed at matching assertions in CC-10.4",
+    "assertions": [
+      "A member without a place sees the sample outfit and no temperature",
+      "The search offers the city, picking it fills in the name, and Save works while the keyboard is open",
+      "Today shows an outfit and the temperature of that place",
+      "Community names the climate Temperate and dry",
+      "Profile lists the place as the primary one, name above address",
+      "The weather provider got this search and a forecast request for these coordinates"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The test expects the forecast of another place",
+        "fails": "The provider check reports no forecast at the expected coordinates"
+      },
+      {
+        "fault": "The app without the scrolling form in Places",
+        "fails": "The form does not scroll while the keyboard is open"
+      }
+    ],
     "burnIn": {
-      "passed": 10,
-      "total": 10,
-      "freshEmulatorsOnly": true,
-      "evidence": "Local 10 of 10 burn-in on fresh rebooted emulator (236 s) plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
-    }
-  },
-  "tests/location/location-use-my-location.spec.ts": {
-    "assertions": "Checked against maestro/location-use-my-location.yaml and flow hooks (denied then granted permission, kept search field, Chicago result, saved place, rounded reverse lookup) in CC-10.4 independent TEA 5.0.0 review",
-    "negativeControl": "Denied permission where grant expected and coordinate outside Chicago failed at matching assertions in CC-10.4",
-    "burnIn": {
-      "passed": 10,
-      "total": 10,
-      "freshEmulatorsOnly": true,
-      "evidence": "Local 10 of 10 burn-in on fresh rebooted emulator (197 s) plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   },
   "tests/wardrobe/garment-capture-flow.spec.ts": {
-    "assertions": "Checked against maestro/garment-capture-flow.yaml, closet-import-review.yaml, and flow hooks (system photo picker, crop, cleanup, commit, cutout pixel match, 3-piece import review) in CC-10.4 independent TEA 5.0.0 review",
-    "negativeControl": "Different picture and wrong aspect ratio failed at cutout comparison assertion in CC-10.4",
+    "assertions": [
+      "The system picker offers the known picture, and nothing is saved before Confirm",
+      "The portrait crop makes the preview taller and background removal is on",
+      "The one new garment is a 768x1024 PNG, marked as cropped and without its background",
+      "The downloaded image matches the known picture pixel by pixel",
+      "The import saves the three pieces that were kept and leaves the removed one out",
+      "A second import marks the first piece as a match, and Cancel adds nothing"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The photo library holds a different picture",
+        "fails": "The comparison reports 44.5% of the pixels differ"
+      }
+    ],
     "burnIn": {
-      "passed": 10,
-      "total": 10,
-      "freshEmulatorsOnly": true,
-      "evidence": "Local 10 of 10 burn-in on fresh emulator plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   },
   "tests/links/deep-link-handling.spec.ts": {
-    "assertions": "Checked against maestro/deep-link-handling.yaml and open-link.yaml (app URL scheme for owned alert, cold start, invalid link fallback banner, partner in-app browser) in CC-10.4 independent TEA 5.0.0 review",
-    "negativeControl": "Unhandled deep link and missing pre-link transition failed at matching assertions in CC-10.4",
+    "assertions": [
+      "Today shows no alert and no banner before the links",
+      "A link opens the alert with this member's alert id and text",
+      "An invalid link shows its banner and no alert",
+      "A link starts the closed app on the alert it names",
+      "The partner page opens in the in-app browser at the partner's host, and closing it returns to the look"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The link names an alert the member does not have",
+        "fails": "The focused alert is not visible"
+      },
+      {
+        "fault": "The link is never opened",
+        "fails": "The focused alert is not visible in the closed-app test"
+      },
+      {
+        "fault": "The test expects another partner host",
+        "fails": "The browser's address reads partner.couturecast.test"
+      }
+    ],
     "burnIn": {
-      "passed": 10,
-      "total": 10,
-      "freshEmulatorsOnly": true,
-      "evidence": "Local 10 of 10 burn-in on fresh emulator plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   }
 }

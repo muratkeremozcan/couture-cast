@@ -58,31 +58,35 @@ function readClaims(root, tests) {
   return { claims, problems, bySpec }
 }
 
-/** Validates one acceptance record's required fields (assertions, negative control, burn-in). */
+const isCount = (value) => Number.isInteger(value) && value > 0
+const isList = (value, isEntry) =>
+  Array.isArray(value) && value.length > 0 && value.every(isEntry)
+
+/** The run ids are GitHub Actions runs of the Mobilewright workflow, one fresh emulator a job. */
+const provesTenOfTen = ({ passed, total, emulators }) =>
+  isCount(total) && total >= 10 && passed === total && isCount(emulators) && emulators >= 2
+
+/** What is missing from one acceptance record. */
 function acceptanceRecordProblems(spec, record, source) {
   if (!isPlainObject(record)) return [`${spec}: invalid acceptance record in ${source}`]
-  const problems = []
-  if (!isNonEmptyString(record.assertions))
-    problems.push(`${spec}: missing assertions in ${source}`)
-  if (!isNonEmptyString(record.negativeControl))
-    problems.push(`${spec}: missing negativeControl in ${source}`)
-  const { burnIn } = record
-  if (!isPlainObject(burnIn)) {
-    problems.push(`${spec}: missing burnIn in ${source}`)
-    return problems
-  }
-  const passed =
-    Number.isInteger(burnIn.passed) &&
-    Number.isInteger(burnIn.total) &&
-    burnIn.total >= 10 &&
-    burnIn.passed === burnIn.total
-  if (!passed)
-    problems.push(`${spec}: burnIn requires at least 10 of 10 passing runs in ${source}`)
-  if (burnIn.freshEmulatorsOnly !== true)
-    problems.push(`${spec}: burnIn must require freshEmulatorsOnly in ${source}`)
-  if (!isNonEmptyString(burnIn.evidence))
-    problems.push(`${spec}: missing burnIn evidence in ${source}`)
-  return problems
+  const burnIn = isPlainObject(record.burnIn) ? record.burnIn : {}
+  return [
+    [isList(record.assertions, isNonEmptyString), 'no list of checked assertions'],
+    [
+      isList(
+        record.negativeControls,
+        (control) => isNonEmptyString(control?.fault) && isNonEmptyString(control?.fails)
+      ),
+      'no negative control with its fault and the check that fails',
+    ],
+    [provesTenOfTen(burnIn), 'no 10 of 10 on two or more fresh emulators'],
+    [
+      isList(burnIn.runs, isCount) && new Set(burnIn.runs).size === burnIn.runs.length,
+      'no list of the CI runs behind its burn-in',
+    ],
+  ]
+    .filter(([ok]) => !ok)
+    .map(([, problem]) => `${spec}: ${problem} in ${source}`)
 }
 
 /** Validates every PR-gated spec (Android and visual, excluding `ios/**`) against `accepted/`. */

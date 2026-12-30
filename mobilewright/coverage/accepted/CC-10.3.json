@@ -1,32 +1,88 @@
 {
   "tests/auth/signin.spec.ts": {
-    "assertions": "Checked against maestro/story65/signin-request.yaml and signin-verify.yaml (real email OTP, backend session verification, cleared-app signed-out check) in CC-10.3 independent TEA 5.0.0 review",
-    "negativeControl": "Stale member session left in app data or keychain failed at signed-out welcome check and leaked private values failed the report scan in CC-10.3",
+    "assertions": [
+      "The app starts on the signed-out Home in en-US",
+      "Send stays disabled until an address is typed, and the status asks to check the email",
+      "The code that local Auth issued opens the member's notification settings without a retry",
+      "The backend holds exactly one new session for this member",
+      "Home shows the outfit and the welcome is absent",
+      "A guest cannot start while the app holds a session, and a cleared app starts signed out while the backend still has the session"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The test never signs in",
+        "fails": "The outfit on Home is not visible"
+      },
+      {
+        "fault": "The app is not cleared between two launches",
+        "fails": "home-signed-out-welcome is not visible in the cleared-app test"
+      }
+    ],
     "burnIn": {
-      "passed": 300,
-      "total": 300,
-      "freshEmulatorsOnly": true,
-      "evidence": "GitHub Actions run 52754106757 on commit 6a712c7a3 (300 of 300 across 20 fresh runners, p95 19.2 s, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   },
   "tests/guest/guest-preview.spec.ts": {
-    "assertions": "Checked against maestro/guest-preview.yaml (signed-out welcome, age gate, sample looks, comfort choices, relaunch) in CC-10.3 independent TEA 5.0.0 review",
-    "negativeControl": "Member session left in app data or keychain failed guest start at signed-out welcome check in CC-10.3",
+    "assertions": [
+      "The signed-out Home shows no retry, no unavailable state and no member sample",
+      "The age gate refuses a child with its message and empties the field",
+      "An adult sees the default look, and feeling cold replaces the shirt with the fleece",
+      "Swapped shoes survive a cancelled save, and Undo brings the first pair back",
+      "One vote moves the progress from 0 of 9 to 1 of 9",
+      "A relaunch resumes the preview without the gate, and Exit brings the gate back"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The app keeps the session of the member before it",
+        "fails": "The guest fixture stops with stale_session"
+      }
+    ],
     "burnIn": {
-      "passed": 20,
-      "total": 20,
-      "freshEmulatorsOnly": true,
-      "evidence": "GitHub Actions run 52754122656 on commit 6a712c7a3 (20 of 20 across 20 fresh runners, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   },
   "tests/guest/guest-preview-conversion.spec.ts": {
-    "assertions": "Checked against maestro/guest-preview-conversion.yaml and guest-preview-conversion-verify.yaml (real email signup, Mailpit code, saved look, DB proof, cleanup) in CC-10.3 independent TEA 5.0.0 review",
-    "negativeControl": "Stale session, duplicate account, missing comfort persistence, and private code leak each failed matching assertions in CC-10.3",
+    "assertions": [
+      "The preview shows the four garments for cold, wind and rain",
+      "Local Auth takes one code request, and its mailed code is accepted with one tap while the keyboard is open",
+      "No account exists before the finish step, and exactly one exists after it",
+      "The review names the three proposed settings, and nothing is saved before the guest accepts",
+      "The saved look opens from Looks",
+      "The database holds the three comfort choices and one look with the same four garments"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The app before CC-10.3, where the keyboard covers the buttons of a form",
+        "fails": "The screen that a covered button should open is not visible"
+      },
+      {
+        "fault": "The guest is not removed after the test",
+        "fails": "The leak check stops with member_leak"
+      }
+    ],
     "burnIn": {
-      "passed": 20,
-      "total": 20,
-      "freshEmulatorsOnly": true,
-      "evidence": "GitHub Actions run 52754122656 on commit 6a712c7a3 (20 of 20 across 20 fresh runners, retries off, no Maestro beside it)"
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52771205308,
+        52775175888,
+        52778674663
+      ]
     }
   }
 }
