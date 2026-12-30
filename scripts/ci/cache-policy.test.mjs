@@ -564,8 +564,8 @@ describe('the standalone app shell fits the 7 GB budget', () => {
   const BUDGET = 7e9
   const PULL_REQUESTS = 7
   const MAIN = 'refs/heads/main'
-  /** An x86_64 shell of a local build. The first CI run gives the size the cache really stores. */
-  const SHELL_BYTES = 45_325_789
+  /** The shell entry as the cache stores it, compressed: the first CI run of PR 392 saved it. */
+  const SHELL_BYTES = 18_945_323
   const entries = read('scripts/ci/fixtures/actions-cache-2026-12-30.tsv')
     .trim()
     .split('\n')
@@ -617,7 +617,8 @@ describe('the standalone app shell fits the 7 GB budget', () => {
   // The policy counts seven pull requests of the usual size (spec-8-15-actions-cache-budget.md). A
   // new dependency tree is not in that size, and one is enough to pass the budget until it closes.
   test('one pull request that also changes the lockfile goes over the budget', () => {
-    assert.ok(projected + dependencyTree > BUDGET)
+    const withTree = projected + dependencyTree
+    assert.ok(withTree > BUDGET, `${(withTree / 1e9).toFixed(2)} GB`)
     assert.ok(classifyKey('node-modules-v1-x').kind === 'pr-saved')
   })
 })
