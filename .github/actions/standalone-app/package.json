@@ -1,0 +1,8 @@
+{
+  "name": "couturecast-standalone-app",
+  "private": true,
+  "description": "The repacking tool scripts/ci/standalone-app.mjs runs, installed on its own so the root lockfile stays as it is.",
+  "dependencies": {
+    "@expo/repack-app": "0.11.0"
+  }
+}

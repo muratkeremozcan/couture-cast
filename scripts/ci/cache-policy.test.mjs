@@ -1,5 +1,7 @@
 // Learning path Step 118: GitHub Actions cache budget.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 //
 // Story CC-8.15 (AC1, AC2, AC3, AC7). On 2026-12-02 the repository cache held 10.45 GB against
 // its 10 GB cap; open pull requests had saved 0.7 to 1.85 GB each, LRU eviction removed main's
@@ -552,5 +554,93 @@ describe('review follow-ups', () => {
       files.filter((file) => !read(file).includes(link)),
       []
     )
+  })
+})
+
+// Story CC-10.2: the Release shell of the standalone Mobilewright app joins the cache. The listing
+// is main's, read from the Actions API on 2026-12-29 (`id ref key bytes created accessed`).
+describe('the standalone app shell fits the 7 GB budget', () => {
+  const BUDGET = 7e9
+  const PULL_REQUESTS = 7
+  /** The shell of a local arm64 build. The x86_64 one CI saves is measured in the first run. */
+  const SHELL_BYTES = 43_701_081
+  const entries = read('scripts/ci/fixtures/actions-cache-main-2026-12-29.tsv')
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const [id, ref, key, bytes, created] = line.split('\t')
+      return {
+        id: Number(id),
+        ref,
+        key,
+        bytes: Number(bytes),
+        created: Date.parse(created),
+      }
+    })
+  const total = (list) => list.reduce((sum, entry) => sum + entry.bytes, 0)
+  /** What the newest entry of each family replaced: two Gradle homes, their parts, one browser set. */
+  const SUPERSEDED = new Map([
+    [
+      11697861524,
+      'gradle-dependencies-v1- of the Robolectric writer, replaced by 12853429394',
+    ],
+    [
+      11697859677,
+      'gradle-groovy-dsl-v1- of the Robolectric writer, replaced by 12853429022',
+    ],
+    [
+      11697859629,
+      'gradle-instrumented-jars-v1- of the same writer, replaced by 12853428964',
+    ],
+    [11697866505, 'gradle-home-v1 of the Robolectric writer, replaced by 12853431436'],
+    [
+      12818067159,
+      'gradle-instrumented-jars-v1- of the release writer, replaced by 12867222740',
+    ],
+    [12818067314, 'gradle-groovy-dsl-v1- of the release writer, replaced by 12867222798'],
+    [12818068243, 'gradle-home-v1 of the release writer, replaced by 12867224307'],
+    [12795292635, 'playwright- of an earlier lockfile, replaced by 12953119649'],
+  ])
+
+  test('the family is PR-saved, produced by the standalone app script', () => {
+    const found = classifyKey('cc68-release-shell-android-v1-abc')
+    assert.equal(found.kind, 'pr-saved')
+    assert.equal(found.family.prefix, 'cc68-release-shell-android-')
+    const savers = recordsWith().filter(
+      (record) => record.key === found.family.prefix && record.saves
+    )
+    assert.deepEqual(
+      savers.map((record) => record.file),
+      ['.github/actions/standalone-app/action.yml']
+    )
+  })
+
+  test('every listed entry is on main and belongs to a listed family', () => {
+    assert.equal(entries.length, 44)
+    assert.deepEqual(
+      entries.filter(
+        (entry) => entry.ref !== 'refs/heads/main' || !classifyKey(entry.key)
+      ),
+      []
+    )
+  })
+
+  test('each superseded entry is older than the entry that replaced it', () => {
+    for (const [id, reason] of SUPERSEDED) {
+      const old = entries.find((entry) => entry.id === id)
+      const next = entries.find((entry) => entry.id === Number(/\d+$/.exec(reason)[0]))
+      assert.ok(old && next, `${id} and its successor are listed`)
+      assert.ok(!SUPERSEDED.has(next.id), `${next.id} stays`)
+      assert.ok(old.created < next.created, `${id} is older than ${next.id}`)
+      assert.equal(classifyKey(old.key).family, classifyKey(next.key).family)
+    }
+  })
+
+  test('main plus seven pull requests fits once the superseded entries are gone', () => {
+    const shells = SHELL_BYTES * (1 + PULL_REQUESTS)
+    assert.ok(total(entries) + shells > BUDGET, 'the listing alone is over the budget')
+    const kept = entries.filter((entry) => !SUPERSEDED.has(entry.id))
+    const planned = total(kept) + shells
+    assert.ok(planned <= BUDGET, `${(planned / 1e9).toFixed(2)} GB`)
   })
 })

@@ -1,0 +1,124 @@
+# Learning path Step 132: Build the standalone app once.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
+# Learning path Step 118: GitHub Actions cache budget.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+name: Standalone app
+description: >-
+  Prepares this commit's standalone Android app for the Mobilewright suite and uploads it as one
+  artifact. The compiled native shell comes from the cache while the native inputs are unchanged,
+  else it is built here. Either way this commit's JavaScript is exported into it, and the signed file
+  is checked and scanned (scripts/ci/standalone-app.mjs). Install the root dependencies first.
+
+inputs:
+  from-scratch:
+    description: 'true builds the native shell even when the cache holds it, and compares the two'
+    required: false
+    default: 'false'
+  artifact-name:
+    description: Name of the uploaded artifact
+    required: false
+    default: mobilewright-android-apk
+
+outputs:
+  sha256:
+    description: SHA-256 of the signed app, which every device job checks
+    value: ${{ steps.prepare.outputs.sha256 }}
+  shell-cache-hit:
+    description: 'true when the cache held the native shell'
+    value: ${{ steps.shell_cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools
+    - name: Install the Android build tools that align and sign the app
+      shell: bash
+      run: bash scripts/ci/android-sdk-install.sh 'build-tools;36.0.0'
+    - name: Build the shared packages the app imports
+      shell: bash
+      run: |
+        npm run build --workspace @couture/utils
+        npm run build --workspace @couture/api-client
+
+    - name: Key the native shell
+      id: shell_key
+      shell: bash
+      run: node scripts/ci/standalone-app.mjs key --platform android >> "$GITHUB_OUTPUT"
+    - name: Restore the native shell
+      id: shell_cache
+      uses: actions/cache/restore@v4
+      with:
+        key: ${{ steps.shell_key.outputs.key }}
+        path: ${{ steps.shell_key.outputs.path }}
+    - name: Decide whether to build the native shell
+      id: build
+      shell: bash
+      env:
+        FROM_SCRATCH: ${{ inputs.from-scratch }}
+        CACHE_HIT: ${{ steps.shell_cache.outputs.cache-hit }}
+        SHELL_DIRECTORY: ${{ steps.shell_key.outputs.path }}
+      run: |
+        if [ "$FROM_SCRATCH" = true ] && [ "$CACHE_HIT" = true ]; then
+          mv "$SHELL_DIRECTORY" "$RUNNER_TEMP/cached-shell"
+        fi
+        if [ "$FROM_SCRATCH" = true ] || [ "$CACHE_HIT" != true ]; then
+          echo 'needed=true' >> "$GITHUB_OUTPUT"
+        else
+          echo 'needed=false' >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Free runner disk for the native build
+      if: steps.build.outputs.needed == 'true'
+      uses: ./.github/actions/free-runner-disk
+    - name: Size the Gradle daemon
+      if: steps.build.outputs.needed == 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle
+        echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+    - name: Install the Android SDK packages Gradle builds with
+      if: steps.build.outputs.needed == 'true'
+      shell: bash
+      run: bash scripts/ci/android-sdk-install.sh --gradle
+    - name: Restore Gradle cache read-only
+      if: steps.build.outputs.needed == 'true'
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: true
+    - name: Build the native shell
+      if: steps.build.outputs.needed == 'true'
+      shell: bash
+      run: node scripts/ci/standalone-app.mjs shell --platform android
+    - name: Put this commit's JavaScript in the app, sign, check and scan it
+      id: prepare
+      shell: bash
+      run: node scripts/ci/standalone-app.mjs prepare --platform android >> "$GITHUB_OUTPUT"
+    - name: Compare the shell built from scratch with the cached one
+      if: inputs.from-scratch == 'true'
+      shell: bash
+      run: node scripts/ci/standalone-app.mjs compare --platform android --cached "$RUNNER_TEMP/cached-shell"
+    # PR-saved (scripts/ci/cache-families.mjs): main holds the entry pull requests restore, and only
+    # a pull request that changes native inputs saves its own. It is saved once
+    # the app built from it has passed its checks.
+    - name: Save the native shell
+      if: steps.build.outputs.needed == 'true' && steps.shell_cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        key: ${{ steps.shell_key.outputs.key }}
+        path: ${{ steps.shell_key.outputs.path }}
+    - name: Upload the standalone Android app
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.prepare.outputs.path }}
+        retention-days: 1
+        if-no-files-found: error
