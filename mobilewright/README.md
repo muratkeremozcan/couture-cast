@@ -45,10 +45,11 @@ Three differences from Playwright on the web:
 | `screens/`              | Steps and checks that belong to one app area                                  |
 | `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
 | `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
+| `support/visual/`       | The small phone, its fixed Today, and the approved pictures                   |
 | `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
 | `ci.sh`                 | What each CI emulator runs: the tests the plan gave it                        |
-| `native/`, `snapshots/` | Empty until the nightly journeys and the pictures arrive                      |
+| `native/`, `snapshots/` | Empty until the nightly journeys arrive; the twelve approved pictures         |
 
 ## Write a spec
 
@@ -135,13 +136,38 @@ phone's own screens. They are in `support/os/system-screens.ts`.
   lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
   A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
 
+## Compare the screen with an approved picture
+
+Specs in `tests/visual/` run on the smallest supported phone, 360 x 640 dp on API 34, in their own
+project. Import `test` from `support/visual/fixtures`. It fixes the status bar at 12:00 until the text
+size changes, and shows the same Today at any hour. When the test ends, passed or failed, it puts back
+the theme, text size, status bar, app data and API address.
+
+- `pictures.take('light-home')` saves the screen once it stands still. `pictures.expectBaselines()`
+  compares all twelve and names each one that differs. A channel may move by 16, and 1% of the pixels
+  may change.
+- `look.setTheme()`, `look.setEnlargedText()` and `look.setToday()` change the phone or Today while the
+  app is open.
+- A small element can move without changing 1% of the pixels. Give a position that matters its own
+  assertion, such as `isAbove`.
+- After a failure the pictures and red `-diff.png` files are in the private folder the run names. CI
+  uploads the ones without private text. When the change is wanted, look at each picture, then copy it
+  to `snapshots/shell-visual/`.
+
+```sh
+node mobilewright/run.mjs emulator-5574 "$APP" "$HASH" --project=visual
+```
+
+A run that was killed can leave the phone 640 pixels wide. Reset it with `adb shell wm size reset`.
+
 ## Run it
 
 Install once with `npm ci` at the repo root and `npm --prefix mobilewright ci`.
 You also need Docker, local Supabase, built packages and API, and `ANDROID_HOME` set, even for iOS.
 For Android, put `platform-tools` and `build-tools/36.0.0` on your `PATH`.
 
-Android needs a booted API 36 Pixel 6 emulator whose name starts with `cc-mw-poc-`.
+Android needs a booted API 36 Pixel 6 emulator whose name starts with `cc-mw-poc-`. The visual project
+needs an API 34 `small_phone` with the same start of its name.
 iOS creates and deletes its own simulator.
 
 ```sh
