@@ -41,7 +41,7 @@ Three differences from Playwright on the web:
 | Path                    | Purpose                                                                       |
 | ----------------------- | ----------------------------------------------------------------------------- |
 | `tests/<area>/`         | One spec per Maestro root flow, with the same base name                       |
-| `fixtures/`             | What a test asks for: `backend`, `member`, a cleared app, `saveScreenshot`    |
+| `fixtures/`             | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
 | `screens/`              | Steps and checks that belong to one app area                                  |
 | `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
 | `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
@@ -84,6 +84,12 @@ test(
   capsule. `scripts/lib/mobile-e2e-identity.mjs` seeds it, and the Maestro runner uses the same
   file.
 - The app starts cleared and signed out. `signIn()` goes through the real email and code screens.
+- A test without an account asks for `guest`. It starts on the signed-out Home of a first launch.
+  `guest.newAddress()` gives an address to sign up with, and `guest.accounts()` the app users that
+  have it. Local Auth mails the code, and `backend.mailedCode()` reads it from Mailpit. Every account
+  is deleted when the test ends.
+- To start over inside a test, call `firstLaunch()`. It also empties the iOS keychain, where the app
+  keeps its session.
 - Everything a test creates is listed in the run's `owned-resources.jsonl` as soon as its id is known.
   When the test ends, the kit deletes what the list names. It then searches the database, Auth and
   storage again, and anything left fails the test with `member_leak` and the name of the spec.
@@ -93,6 +99,13 @@ test(
   before the member is deleted. `signIn()` uses it to prove that the session count did not change.
 - Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
   `apiRequest` never retries here. A call that needs a retry passes `retryConfig` and says why.
+- Never put a code or an address in a step name or a plain `toHaveText`. Use `fillPrivately` and
+  `expectPrivately`. When a run ends, `support/public-text.mjs` reads its reports, the device log and
+  the line it prints. A code, an address or a token fails the run with `private_value_in_report`.
+- The run prints and uploads only the fields that `support/public-report.mjs` names.
+- `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
+  iOS, use `scrollDownTo`.
+- Animations are off on every device. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -141,8 +154,7 @@ Arguments after the hash go to Playwright, so a path, `--grep` or `--shard` pick
 passes only when every test they select ran and passed.
 A run stops after 12 minutes. Set `MW_RUN_TIMEOUT_MS` for a longer burn-in.
 
-For iOS, pass `ios` as the device, the simulator zip as the app, and one spec. The simulator keeps
-its keychain between tests, so a second member would start signed in until CC-10.3 adds the reset.
+For iOS, pass `ios` as the device and the simulator zip as the app.
 
 Two emulators can run at the same time. Each run has its own database, Redis, host ports and driver
 server, and `adb reverse` leads the ports built into the app to them.
@@ -151,6 +163,20 @@ Explore a booted device from this folder with `npx mobilewright inspect`, or rec
 
 `npm run test:mobilewright:unit` runs the checks that need no device.
 In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.
+
+To measure the sign-in, start the workflow by hand with `sign-ins` set to 15. Each of 20 fresh runners
+signs in 15 times, 300 in all, and the last job judges them together: at most one failure, a 95th
+percentile of 25 seconds or less, and a cause for every failure. A runner that had only a sign-in
+failure with a known cause stays green, so the last job decides. The `guests` input runs both guest
+specs on the same 20 runners.
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
+gh workflow run mobilewright.yml --ref <branch> -f guests=1
+```
+
+A run that was killed leaves its members and its database behind. The next run in the same checkout
+removes them and leaves runs that are still going alone.
 
 ## When Android says an app isn't responding
 

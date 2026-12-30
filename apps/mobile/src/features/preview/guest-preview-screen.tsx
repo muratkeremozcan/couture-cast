@@ -151,6 +151,8 @@ export function GuestPreviewScreen() {
       testID={testID}
       style={[previewStyles.screen, { backgroundColor: palette.page }]}
       contentContainerStyle={previewStyles.content}
+      // The gate's button answers the first tap while the birthdate keyboard is open.
+      keyboardShouldPersistTaps="handled"
     >
       <Text
         testID="guest-preview-label"
