@@ -89,6 +89,10 @@ export const PLATFORMS = Object.freeze(['ios', 'android'])
 export const RELEASE_SHELL_BUILD_FILES = Object.freeze([
   ...HARNESS_BUILD_FILES,
   'scripts/ci/standalone-app.mjs',
+  // The Gradle properties and SDK packages CI builds with.
+  '.github/actions/standalone-app/action.yml',
+  'scripts/ci/android-sdk-install.sh',
+  'scripts/ci/android-gradle-sdk-packages.mjs',
 ])
 
 /**
@@ -201,7 +205,7 @@ export async function fingerprintOf(
 }
 
 /** Each generator package's version, resolved through expo first and then the app. */
-export function generatorVersions() {
+export function generatorVersions(readFile = fs.readFileSync) {
   const resolver = createRequire(import.meta.url)
   const expoDirectory = path.dirname(
     resolver.resolve('expo/package.json', { paths: [mobileRoot] })
@@ -210,7 +214,7 @@ export function generatorVersions() {
     PROJECT_GENERATOR_PACKAGES.map((name) => [
       name,
       JSON.parse(
-        fs.readFileSync(
+        readFile(
           resolver.resolve(`${name}/package.json`, {
             paths: [expoDirectory, mobileRoot],
           }),
@@ -221,22 +225,30 @@ export function generatorVersions() {
   )
 }
 
-const fileHashes = (files) =>
-  Object.fromEntries(
-    files.map((file) => [file, sha256(fs.readFileSync(path.join(root, file)))])
-  )
+const fileHashes = (files, readFile = fs.readFileSync) =>
+  Object.fromEntries(files.map((file) => [file, sha256(readFile(path.join(root, file)))]))
 
-/** The key of the standalone app's Release shell for one architecture. */
-export async function resolveReleaseShellKey(platform, arch, read = command) {
+/**
+ * The key of the standalone app's Release shell for one architecture. The tests replace one reader at
+ * a time to change one input: a command's output, a file's content, or the project fingerprint.
+ */
+export async function resolveReleaseShellKey(
+  platform,
+  arch,
+  { read = command, readFile = fs.readFileSync, fingerprintFor = fingerprintOf } = {}
+) {
   if (!PLATFORMS.includes(platform)) throw new Error('native_build_platform_required')
-  const fingerprint = await fingerprintOf(platform, undefined, RELEASE_SHELL_SWITCHES)
-  const tools = { ...toolchain(platform, read), generators: generatorVersions() }
+  const fingerprint = await fingerprintFor(platform, undefined, RELEASE_SHELL_SWITCHES)
+  const tools = {
+    ...toolchain(platform, read),
+    generators: generatorVersions(readFile),
+  }
   return {
     key: cacheKey({
       prefix: `cc68-release-shell-${platform}-`,
       platform,
       fingerprint: fingerprint.hash,
-      harnessFiles: fileHashes(RELEASE_SHELL_BUILD_FILES),
+      harnessFiles: fileHashes(RELEASE_SHELL_BUILD_FILES, readFile),
       tools,
       build: { arch, switches: RELEASE_SHELL_SWITCHES },
     }),

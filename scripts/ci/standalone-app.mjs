@@ -17,6 +17,12 @@
 //   compare --platform android --cached <folder>
 //                            the nightly's check of a shell built from scratch, after prepare: its
 //                            native code matches the cached shell, and its own bundle matches ours
+//   prove   --platform android
+//                            the nightly's check of the reuse itself: a changed screen text reaches
+//                            the signed app, and a repack that keeps the old JavaScript publishes none
+//   timing  --runs <id,id,...>
+//                            the app jobs of ten or more runs with a cached shell, start to finish,
+//                            against the 6 minute limit
 //
 // <p> is android or ios. The iOS app is for the simulator and needs macOS. --arch picks another
 // architecture than this host's.
@@ -78,6 +84,7 @@ const EXPORTED_BUNDLE = Object.freeze({
   android: 'bundles/index.android.bundle',
   ios: 'bundles/main.bundle',
 })
+const EXPORTED_MAP = 'bundles/bundle.map'
 const BUILD_TOOLS = '36.0.0'
 // The test-only key apps/mobile/plugins/with-minified-debuggable.js signs this build with.
 const KEYSTORE = path.join(mobile, 'plugins/test-signing/couturecast-test-only.keystore')
@@ -123,14 +130,58 @@ export function standaloneBuildEnv(hostEnv) {
   }
 }
 
-/** Whether the bundle and config point at the local stack this suite starts. */
+const HERMES_MAGIC = 'c61fbc03c103191f'
+const HERMES_VERSIONS = new Set([98, 99])
+
+/**
+ * The strings of a Hermes bundle, each whole. Hermes stores them end to end, so a search of the
+ * bytes also finds a value that is only the start of a longer one, such as port 4088 in 40880. The
+ * offsets are those of scripts/ci/revenuecat-bundle-scan.mjs, which reads the same table.
+ */
+export function hermesStrings(bundle) {
+  const invalid = () => new Error('standalone_app_hermes_bundle_required')
+  if (
+    bundle.length < 148 ||
+    bundle.subarray(0, 8).toString('hex') !== HERMES_MAGIC ||
+    !HERMES_VERSIONS.has(bundle.readUInt32LE(8)) ||
+    bundle.readUInt32LE(32) !== bundle.length
+  )
+    throw invalid()
+  const [functions, kinds, identifiers, strings, overflows, storageSize] = [
+    40, 44, 48, 52, 56, 60,
+  ].map((at) => bundle.readUInt32LE(at))
+  const entries = 128 + 12 * functions + 4 * (kinds + identifiers)
+  const overflow = entries + 4 * strings
+  const storage = overflow + 8 * overflows
+  if (storage + storageSize > bundle.length - 20) throw invalid()
+  const found = new Set()
+  for (let entry = entries; entry < overflow; entry += 4) {
+    const record = bundle.readUInt32LE(entry)
+    const utf16 = (record & 1) === 1
+    let offset = (record >>> 1) & 0x7fffff
+    let length = record >>> 24
+    if (length === 255) {
+      const long = overflow + 8 * offset
+      offset = bundle.readUInt32LE(long)
+      length = bundle.readUInt32LE(long + 4)
+    }
+    const start = storage + offset
+    const end = start + length * (utf16 ? 2 : 1)
+    if (end > storage + storageSize) throw invalid()
+    found.add(bundle.toString(utf16 ? 'utf16le' : 'latin1', start, end))
+  }
+  return found
+}
+
+/** Whether the bundle and config point at the local stack this suite starts, value for value. */
 function assertLocalValues({ bundle, config }) {
   const env = publicBuildEnv()
+  const strings = hermesStrings(bundle)
   const missing = [
     'EXPO_PUBLIC_API_BASE_URL',
     'EXPO_PUBLIC_SUPABASE_URL',
     'EXPO_PUBLIC_SUPABASE_ANON_KEY',
-  ].find((name) => !bundle.includes(env[name]))
+  ].find((name) => !strings.has(env[name]))
   if (missing) throw new Error(`standalone_app_local_value_missing:${missing}`)
   const extra = config?.extra ?? {}
   if (
@@ -204,33 +255,35 @@ function unpack(file, directory) {
 const readJson = (file) =>
   fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
 
-/** What an app file says about itself. `contents` is its unpacked folder. */
-function readApp(platform, file, contents) {
-  const layout = APP_LAYOUT[platform]
-  let identity
+/** Package and debuggable flag of a signed app, whose signature must hold. */
+function identify(platform, file, contents) {
   if (platform === 'android') {
     run(buildTool('apksigner'), ['verify', file])
-    identity = parseBadging(run(buildTool('aapt2'), ['dump', 'badging', file]))
-  } else {
-    run('codesign', ['--verify', '--deep', '--strict', contents])
-    const info = path.join(contents, 'Info.plist')
-    identity = {
-      packageId: run('plutil', [
-        '-extract',
-        'CFBundleIdentifier',
-        'raw',
-        '-o',
-        '-',
-        info,
-      ]).trim(),
-      // A Debug simulator app keeps its code in <name>.debug.dylib and embeds no bundle.
-      debuggable:
-        fs.readdirSync(contents).some((name) => name.endsWith('.debug.dylib')) ||
-        !fs.existsSync(path.join(contents, layout.bundle)),
-    }
+    return parseBadging(run(buildTool('aapt2'), ['dump', 'badging', file]))
   }
+  run('codesign', ['--verify', '--deep', '--strict', contents])
+  const info = path.join(contents, 'Info.plist')
   return {
-    ...identity,
+    packageId: run('plutil', [
+      '-extract',
+      'CFBundleIdentifier',
+      'raw',
+      '-o',
+      '-',
+      info,
+    ]).trim(),
+    // A Debug simulator app keeps its code in <name>.debug.dylib and embeds no bundle.
+    debuggable:
+      fs.readdirSync(contents).some((name) => name.endsWith('.debug.dylib')) ||
+      !fs.existsSync(path.join(contents, APP_LAYOUT.ios.bundle)),
+  }
+}
+
+/** What an app file says about itself. `contents` is its unpacked folder. */
+function readApp(platform, file, contents, identity = identify) {
+  const layout = APP_LAYOUT[platform]
+  return {
+    ...identity(platform, file, contents),
     sha256: digest(fs.readFileSync(file)),
     record: readJson(path.join(contents, layout.record)),
     config: readJson(path.join(contents, layout.config)),
@@ -419,8 +472,8 @@ function repackTool() {
   return createRequire(path.join(directory, 'package.json'))('@expo/repack-app')
 }
 
-/** Exports this commit's JavaScript and puts it in the shell. Returns the exported bundle's digest. */
-async function repack(platform, workingDirectory, outputPath) {
+/** Exports this commit's JavaScript and puts it in the shell. The export stays in the folder. */
+async function repack(platform, shell, workingDirectory, outputPath) {
   const api = repackTool()
   // The tool reads the Expo config in this process, so the build environment replaces ours.
   const env = standaloneBuildEnv(process.env)
@@ -433,7 +486,7 @@ async function repack(platform, workingDirectory, outputPath) {
     platform,
     logger: { debug: log, info: log, warn: log, error: log },
     projectRoot: mobile,
-    sourceAppPath: shellFile(platform),
+    sourceAppPath: shell,
     workingDirectory,
     outputPath,
     skipWorkingDirCleanup: true,
@@ -454,16 +507,32 @@ async function repack(platform, workingDirectory, outputPath) {
   } finally {
     process.chdir(previous)
   }
-  return digest(fs.readFileSync(path.join(workingDirectory, EXPORTED_BUNDLE[platform])))
 }
 
-/** Adds the build record to a repacked APK, aligns it and signs it with the test-only key. */
-function sealAndroid(apk, record, directory, target) {
-  const staging = path.join(directory, 'record')
-  const { record: name } = APP_LAYOUT.android
-  fs.mkdirSync(path.dirname(path.join(staging, name)), { recursive: true })
-  fs.writeFileSync(path.join(staging, name), JSON.stringify(record))
-  run('zip', ['-q', '-X', apk, name], { cwd: staging })
+/**
+ * Whether an export read the files of this checkout. Its source map holds the text of every module it
+ * bundled, and each one of ours must match the file on disk. An exporter that answers from an old
+ * cache returns a bundle and a digest that agree with each other, so nothing else would notice.
+ */
+export function assertExportedSources(map, checkout) {
+  const contents = map.sourcesContent ?? []
+  const ours = (map.sources ?? []).flatMap((source, at) =>
+    /^\/(?:apps\/mobile|packages)\/(?!.*node_modules)[^?\0]+$/.test(source)
+      ? [{ source, text: contents[at] }]
+      : []
+  )
+  if (!ours.some(({ source }) => source.startsWith('/apps/mobile/')))
+    throw new Error('standalone_app_export_has_no_app_source')
+  for (const { source, text } of ours) {
+    const file = path.join(checkout, source)
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
+      throw new Error(`standalone_app_export_is_stale:${source}`)
+  }
+  return ours.length
+}
+
+/** Aligns an APK and signs it with the test-only key. */
+function signAndroid(apk, target) {
   run(buildTool('zipalign'), ['-f', '-P', '16', '4', apk, target])
   run(buildTool('apksigner'), [
     'sign',
@@ -476,6 +545,16 @@ function sealAndroid(apk, record, directory, target) {
     target,
   ])
   fs.rmSync(`${target}.idsig`, { force: true })
+}
+
+/** Adds the build record to a repacked APK and signs it. */
+function sealAndroid(apk, record, directory, target, sign) {
+  const staging = path.join(directory, 'record')
+  const { record: name } = APP_LAYOUT.android
+  fs.mkdirSync(path.dirname(path.join(staging, name)), { recursive: true })
+  fs.writeFileSync(path.join(staging, name), JSON.stringify(record))
+  run('zip', ['-q', '-X', apk, name], { cwd: staging })
+  sign(apk, target)
 }
 
 /** Adds the build record to a repacked simulator app and signs what the repack changed, ad hoc. */
@@ -499,49 +578,176 @@ function sealIos(app, record, target) {
 
 const headCommit = () => run('git', ['rev-parse', 'HEAD'], { cwd: root }).trim()
 
-/** Builds this commit's app from the shell, then checks and scans the signed file. */
-async function prepare(platform) {
-  if (!fs.existsSync(shellFile(platform)))
-    throw new Error('standalone_app_shell_required')
-  const started = Date.now()
-  const commit = headCommit()
-  const target = path.join(output, 'app')
+/**
+ * Builds `commit`'s app from `shell`, then checks and scans the signed file. `target` receives the
+ * app only after both passed. `tools` are the steps that need an SDK, and the tests replace them.
+ */
+export async function prepareApp(platform, { commit, shell, target, checkout, tools }) {
   fs.rmSync(target, { recursive: true, force: true })
-  fs.mkdirSync(target, { recursive: true })
-  const file = path.join(target, APP_FILES[platform])
-  await withTemporary(async (directory) => {
+  return withTemporary(async (directory) => {
     const repacked = path.join(
       directory,
       platform === 'android' ? 'repacked.apk' : 'CoutureCastStory68.app'
     )
     const working = path.join(directory, 'work')
-    const bundleSha256 = await repack(platform, working, repacked)
-    const record = { platform, commit, bundleSha256 }
-    if (platform === 'android') sealAndroid(repacked, record, directory, file)
+    await tools.repack(platform, shell, working, repacked)
+    const map = path.join(working, EXPORTED_MAP)
+    const sources = assertExportedSources(
+      JSON.parse(fs.readFileSync(map, 'utf8')),
+      checkout
+    )
+    const bundle = fs.readFileSync(path.join(working, EXPORTED_BUNDLE[platform]))
+    const record = { platform, commit, bundleSha256: digest(bundle) }
+    const built = path.join(directory, 'app')
+    fs.mkdirSync(built)
+    const file = path.join(built, APP_FILES[platform])
+    if (platform === 'android') sealAndroid(repacked, record, directory, file, tools.sign)
     else sealIos(repacked, record, file)
     const contents = unpack(file, path.join(directory, 'check'))
-    const facts = readApp(platform, file, contents)
-    assertStandaloneApp(facts, { platform, commit, bundleSha256 })
+    const facts = readApp(platform, file, contents, tools.identify)
+    assertStandaloneApp(facts, record)
     const scanned = scanStandaloneApp(contents)
-    fs.writeFileSync(path.join(target, 'artifact.sha256'), `${facts.sha256}\n`)
-    fs.writeFileSync(path.join(target, 'commit.txt'), `${commit}\n`)
-    console.error(
-      JSON.stringify({
-        standaloneApp: {
-          platform,
-          commit,
-          sha256: facts.sha256,
-          bundleSha256,
-          architectures: facts.architectures,
-          bytes: fs.statSync(file).size,
-          seconds: Math.round((Date.now() - started) / 1000),
-          scan: scanned,
-        },
-      })
-    )
-    console.log(`sha256=${facts.sha256}`)
-    console.log(`path=${target}`)
+    fs.writeFileSync(path.join(built, 'artifact.sha256'), `${facts.sha256}\n`)
+    fs.writeFileSync(path.join(built, 'commit.txt'), `${commit}\n`)
+    fs.cpSync(built, target, { recursive: true })
+    return {
+      ...record,
+      sha256: facts.sha256,
+      architectures: facts.architectures,
+      bytes: fs.statSync(file).size,
+      sources,
+      scan: scanned,
+    }
   })
+}
+
+const sdkTools = Object.freeze({ repack, sign: signAndroid, identify })
+
+async function prepare(platform) {
+  const shell = shellFile(platform)
+  if (!fs.existsSync(shell)) throw new Error('standalone_app_shell_required')
+  const started = Date.now()
+  const target = path.join(output, 'app')
+  const app = await prepareApp(platform, {
+    commit: headCommit(),
+    shell,
+    target,
+    checkout: root,
+    tools: sdkTools,
+  })
+  const seconds = Math.round((Date.now() - started) / 1000)
+  console.error(JSON.stringify({ standaloneApp: { ...app, seconds } }))
+  console.log(`sha256=${app.sha256}`)
+  console.log(`path=${target}`)
+}
+
+/** The screen the proof changes: the heading a signed-out member sees first. */
+const PROOF_SCREEN = path.join(mobile, 'src/features/preview/signed-out-welcome.tsx')
+const PROOF_ANCHOR = '{strings.firstRun.teaser}'
+
+/** Whether the signed app at `directory` holds `text` in one of its strings. */
+const appHolds = (platform, directory, text) =>
+  withTemporary((temporary) => {
+    const contents = unpack(path.join(directory, APP_FILES[platform]), temporary)
+    const bundle = fs.readFileSync(path.join(contents, APP_LAYOUT[platform].bundle))
+    return [...hermesStrings(bundle)].some((value) => value.includes(text))
+  })
+
+/**
+ * The reuse itself, on the real tools. It changes one screen text in the checkout and prepares the app
+ * from the same shell: the signed app must hold the text. Then it prepares again with a repack that
+ * exports the new JavaScript and keeps the shell's, which must fail and publish nothing.
+ */
+async function prove(platform) {
+  const text = `Reused shell proof ${headCommit().slice(0, 12)}`
+  const target = path.join(output, 'proof')
+  const original = fs.readFileSync(PROOF_SCREEN, 'utf8')
+  if (original.split(PROOF_ANCHOR).length !== 2)
+    throw new Error('standalone_app_proof_screen_changed')
+  if (await appHolds(platform, path.join(output, 'app'), text))
+    throw new Error('standalone_app_proof_text_not_new')
+  await withTemporary(async (kept) => {
+    const options = {
+      commit: headCommit(),
+      shell: shellFile(platform),
+      target,
+      checkout: root,
+    }
+    const keepExport = async (...step) => {
+      await repack(...step)
+      fs.cpSync(path.join(step[2], 'bundles'), kept, { recursive: true })
+    }
+    const keepShell = async (_, shell, working, repacked) => {
+      fs.cpSync(kept, path.join(working, 'bundles'), { recursive: true })
+      fs.copyFileSync(shell, repacked)
+    }
+    fs.writeFileSync(
+      PROOF_SCREEN,
+      original.replace(PROOF_ANCHOR, () => `{\`${text} \${strings.firstRun.teaser}\`}`)
+    )
+    try {
+      await prepareApp(platform, {
+        ...options,
+        tools: { ...sdkTools, repack: keepExport },
+      })
+      if (!(await appHolds(platform, target, text)))
+        throw new Error('standalone_app_proof_text_missing')
+      console.log('A changed screen text reached the app built from the reused shell.')
+      const failure = await prepareApp(platform, {
+        ...options,
+        tools: { ...sdkTools, repack: keepShell },
+      }).then(
+        () => 'none',
+        (error) => error.message
+      )
+      if (failure !== 'standalone_app_stale_javascript' || fs.existsSync(target))
+        throw new Error(`standalone_app_proof_stale_shell_accepted:${failure}`)
+      console.log('A shell that kept its JavaScript failed, and nothing was published.')
+    } finally {
+      fs.writeFileSync(PROOF_SCREEN, original)
+      fs.rmSync(target, { recursive: true, force: true })
+    }
+  })
+}
+
+/** Criterion 1 of story CC-10.2: ten runs with a cached shell, p95 within six minutes. */
+export const APP_JOB_LIMIT_SECONDS = 360
+export const APP_JOB_RUNS = 10
+/** The step of the app job that runs only when the shell came from the cache. */
+export const REUSED_SHELL_STEP = 'Report the time with a reused shell'
+
+/**
+ * The p95 of the app jobs that reused a shell, from the Actions API's job records: the whole job, from
+ * its first setup step through the upload. Jobs that built the shell do not count.
+ */
+export function appJobTiming(jobs) {
+  const seconds = jobs
+    .filter((job) =>
+      job.steps?.some(
+        (step) => step.name === REUSED_SHELL_STEP && step.conclusion === 'success'
+      )
+    )
+    .map((job) => (Date.parse(job.completed_at) - Date.parse(job.started_at)) / 1000)
+    .sort((a, b) => a - b)
+  if (seconds.length < APP_JOB_RUNS)
+    throw new Error(`standalone_app_timing_runs_required:${seconds.length}`)
+  const p95 = seconds[Math.ceil(seconds.length * 0.95) - 1]
+  if (!(p95 <= APP_JOB_LIMIT_SECONDS))
+    throw new Error(`standalone_app_timing_over_limit:${p95}`)
+  return { runs: seconds.length, p95, seconds }
+}
+
+function timing(runs) {
+  const ids = (runs ?? '').split(',')
+  if (ids.some((id) => !/^\d+$/.test(id)))
+    throw new Error('standalone_app_usage: timing --runs <id,id,...>')
+  const jobs = ids.flatMap((id) => {
+    const reply = run('gh', ['api', `repos/{owner}/{repo}/actions/runs/${id}/jobs`], {
+      cwd: root,
+    })
+    return JSON.parse(reply).jobs
+  })
+  console.log(JSON.stringify({ appJobTiming: appJobTiming(jobs) }))
 }
 
 /** The device job's check of the file it downloaded. */
@@ -558,7 +764,6 @@ async function verify(platform, { sha256, commit, directory }) {
   })
 }
 
-const HERMES_MAGIC = 'c61fbc03c103191f'
 /**
  * A Hermes bundle without its two checksums: 20 bytes of the source's hash after the magic and
  * version, and the file's own hash in the last 20. Gradle and `expo export:embed` give the same
@@ -584,25 +789,26 @@ function digests(directory, keep) {
 }
 
 /**
- * The native files in which two unpacked Android shells differ. The libraries and the manifest
- * always count. The Dalvik code counts while the resource tables are equal: R8 writes resource ids
- * into it, and an image added in JavaScript moves those ids.
+ * The native files in which two unpacked Android shells differ. A file only one of them has always
+ * counts, and so do the libraries and the manifest. R8 writes resource ids into the Dalvik code, and
+ * an image added in JavaScript moves those ids: with other resource tables, unequal Dalvik files are
+ * inconclusive and listed apart.
  */
 export function nativeDifferences(fresh, cached) {
   const all = /^(?:lib\/|AndroidManifest\.xml$|classes\d*\.dex$|resources\.arsc$)/
   const [left, right] = [digests(fresh, all), digests(cached, all)]
   if (!left.size || !right.size) throw new Error('standalone_app_shell_empty')
   const sameResources = left.get('resources.arsc') === right.get('resources.arsc')
-  const names = [...new Set([...left.keys(), ...right.keys()])].sort()
-  return {
-    sameResources,
-    different: names.filter(
-      (name) =>
-        left.get(name) !== right.get(name) &&
-        name !== 'resources.arsc' &&
-        (sameResources || !name.startsWith('classes'))
-    ),
+  const result = { different: [], inconclusive: [] }
+  for (const name of [...new Set([...left.keys(), ...right.keys()])].sort()) {
+    if (left.get(name) === right.get(name)) continue
+    const inBoth = left.has(name) && right.has(name)
+    const movesWithResources = name === 'resources.arsc' || name.startsWith('classes')
+    const list =
+      inBoth && !sameResources && movesWithResources ? 'inconclusive' : 'different'
+    result[list].push(name)
   }
+  return result
 }
 
 /** Compares the shell built in this job with the cached one, and its bundle with the app's. */
@@ -627,26 +833,35 @@ async function compare(platform, cached) {
       )
       return
     }
-    const { different, sameResources } = nativeDifferences(fresh, at('cached', older))
+    const { different, inconclusive } = nativeDifferences(fresh, at('cached', older))
     if (different.length)
       throw new Error(`standalone_app_cached_shell_differs:${different.join(',')}`)
+    if (inconclusive.length)
+      console.log(
+        `::notice::The resource tables differ, so these files say nothing: ${inconclusive.join(', ')}.`
+      )
     console.log(
-      `The cached shell matches a build from scratch${sameResources ? '' : ' (resources moved, so classes.dex was left out)'}.`
+      'The libraries, manifest and file list of the cached shell match this build.'
     )
   })
 }
+
+const COMMANDS = ['key', 'shell', 'prepare', 'verify', 'compare', 'prove', 'timing']
 
 export function parseArguments(argv) {
   const [command, ...rest] = argv
   const options = {}
   for (let at = 0; at < rest.length; at += 2) {
-    const name = /^--(platform|arch|sha256|commit|directory|cached)$/.exec(rest[at])?.[1]
+    const name = /^--(platform|arch|sha256|commit|directory|cached|runs)$/.exec(
+      rest[at]
+    )?.[1]
     if (!name || rest[at + 1] === undefined || name in options)
       throw new Error(`standalone_app_usage: unexpected ${rest[at]}`)
     options[name] = rest[at + 1]
   }
-  if (!['key', 'shell', 'prepare', 'verify', 'compare'].includes(command))
-    throw new Error('standalone_app_usage: key | shell | prepare | verify | compare')
+  if (!COMMANDS.includes(command))
+    throw new Error(`standalone_app_usage: ${COMMANDS.join(' | ')}`)
+  if (command === 'timing') return { command, ...options }
   if (!(options.platform in APP_FILES))
     throw new Error('standalone_app_usage: --platform android|ios')
   return { command, ...options }
@@ -659,7 +874,8 @@ if (
   try {
     const { command, platform, ...options } = parseArguments(process.argv.slice(2))
     const arch = options.arch ?? hostNativeArch(platform)
-    if (command === 'key') {
+    if (command === 'timing') timing(options.runs)
+    else if (command === 'key') {
       const resolved = await resolveReleaseShellKey(platform, arch)
       console.error(JSON.stringify({ releaseShell: { platform, arch, ...resolved } }))
       console.log(`key=${resolved.key}`)
@@ -667,7 +883,8 @@ if (
     } else if (command === 'shell') await buildShell(platform, arch)
     else if (command === 'prepare') await prepare(platform)
     else if (command === 'verify') await verify(platform, options)
-    else await compare(platform, options.cached)
+    else if (command === 'compare') await compare(platform, options.cached)
+    else await prove(platform)
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1

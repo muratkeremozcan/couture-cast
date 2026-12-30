@@ -7,20 +7,29 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import {
   APP_FILES,
+  APP_JOB_LIMIT_SECONDS,
+  APP_JOB_RUNS,
+  APP_LAYOUT,
   PACKAGE_ID,
+  REUSED_SHELL_STEP,
+  appJobTiming,
+  assertExportedSources,
   assertStandaloneApp,
   digest,
   hermesCode,
+  hermesStrings,
   localSupabaseKey,
   nativeDifferences,
   parseArguments,
   parseBadging,
+  prepareApp,
   scanStandaloneApp,
   standaloneBuildEnv,
 } from './standalone-app.mjs'
@@ -35,8 +44,41 @@ const commit = 'a'.repeat(40)
 const earlierCommit = 'b'.repeat(40)
 const anonKey = localSupabaseKey('anon')
 
-const bundleOf = (text) =>
-  Buffer.from([STORY68_API_ORIGIN, STORY68_AUTH_ORIGIN, anonKey, text].join('\n'))
+/**
+ * A Hermes bundle that holds `strings`, laid out as the real ones: a 128 byte header, one entry per
+ * string, the strings end to end, and a 20 byte footer. `source` and `footer` fill the two checksums.
+ */
+function hermesBundle(strings, { source = 1, footer = 2 } = {}) {
+  const storage = Buffer.from(strings.join(''), 'latin1')
+  const long = strings.filter((text) => text.length >= 255)
+  const header = Buffer.alloc(128)
+  Buffer.from('c61fbc03c103191f', 'hex').copy(header)
+  header.fill(source, 12, 32)
+  const entries = Buffer.alloc(4 * strings.length)
+  const overflow = Buffer.alloc(8 * long.length)
+  let offset = 0
+  strings.forEach((text, at) => {
+    const index = long.indexOf(text)
+    if (index >= 0) {
+      overflow.writeUInt32LE(offset, 8 * index)
+      overflow.writeUInt32LE(text.length, 8 * index + 4)
+    }
+    const [place, length] = index >= 0 ? [index, 255] : [offset, text.length]
+    entries.writeUInt32LE(((length << 24) | (place << 1)) >>> 0, 4 * at)
+    offset += text.length
+  })
+  for (const [at, value] of [
+    [8, 99],
+    [32, 128 + entries.length + overflow.length + storage.length + 20],
+    [52, strings.length],
+    [56, long.length],
+    [60, storage.length],
+  ])
+    header.writeUInt32LE(value, at)
+  return Buffer.concat([header, entries, overflow, storage, Buffer.alloc(20, footer)])
+}
+const bundleOf = (...texts) =>
+  hermesBundle([STORY68_API_ORIGIN, STORY68_AUTH_ORIGIN, anonKey, ...texts])
 
 /** What readApp returns for the right app of `commit`, with `changes` applied. */
 function appFacts(changes = {}) {
@@ -125,18 +167,33 @@ describe('an app is accepted only when it is this commit, local and not debuggab
     ],
     [
       'a bundle without the local API address',
-      { bundle: Buffer.from([STORY68_AUTH_ORIGIN, anonKey].join('\n')) },
+      { bundle: hermesBundle([STORY68_AUTH_ORIGIN, anonKey]) },
       'standalone_app_local_value_missing:EXPO_PUBLIC_API_BASE_URL',
     ],
     [
       'a bundle without the local auth address',
-      { bundle: Buffer.from([STORY68_API_ORIGIN, anonKey].join('\n')) },
+      { bundle: hermesBundle([STORY68_API_ORIGIN, anonKey]) },
       'standalone_app_local_value_missing:EXPO_PUBLIC_SUPABASE_URL',
     ],
     [
       'a bundle without the local anon key',
-      { bundle: Buffer.from([STORY68_API_ORIGIN, STORY68_AUTH_ORIGIN].join('\n')) },
+      { bundle: hermesBundle([STORY68_API_ORIGIN, STORY68_AUTH_ORIGIN]) },
       'standalone_app_local_value_missing:EXPO_PUBLIC_SUPABASE_ANON_KEY',
+    ],
+    [
+      'an API port that only starts with the right one',
+      { bundle: hermesBundle([`${STORY68_API_ORIGIN}0`, STORY68_AUTH_ORIGIN, anonKey]) },
+      'standalone_app_local_value_missing:EXPO_PUBLIC_API_BASE_URL',
+    ],
+    [
+      'an auth address that only starts with the right one',
+      { bundle: hermesBundle([STORY68_API_ORIGIN, `${STORY68_AUTH_ORIGIN}0`, anonKey]) },
+      'standalone_app_local_value_missing:EXPO_PUBLIC_SUPABASE_URL',
+    ],
+    [
+      'a bundle that is no Hermes bundle',
+      { bundle: Buffer.from([STORY68_API_ORIGIN, STORY68_AUTH_ORIGIN, anonKey].join()) },
+      'standalone_app_hermes_bundle_required',
     ],
     [
       'a config that names a hosted project',
@@ -160,6 +217,144 @@ describe('an app is accepted only when it is this commit, local and not debuggab
         () => assertStandaloneApp(appFacts(), { ...expected, commit: missing }),
         { message: 'standalone_app_commit_required' }
       )
+  })
+})
+
+describe('preparing the app from a reused shell', () => {
+  const earlierText = 'screen text of an earlier commit'
+  const thisText = 'screen text of this commit'
+  const screen = 'apps/mobile/src/home.tsx'
+  const { bundle: bundlePath, config: configPath } = APP_LAYOUT.android
+
+  function apk(file, contents, directory) {
+    const zipped = spawnSync('zip', ['-q', '-r', file, '.'], { cwd: contents })
+    assert.equal(zipped.status, 0, `zip into ${directory}`)
+  }
+  /** A checkout whose screen says `thisText`, and a cached shell that says `earlierText`. */
+  function setUp(t) {
+    const checkout = folder(t, { [screen]: thisText })
+    const place = folder(t, { 'published/left-over.apk': 'an app of an earlier run' })
+    const shell = path.join(place, 'shell.apk')
+    apk(
+      shell,
+      folder(t, {
+        [bundlePath]: bundleOf(earlierText),
+        [configPath]: JSON.stringify(appFacts().config),
+      }),
+      'the shell'
+    )
+    return { commit, checkout, shell, target: path.join(place, 'published') }
+  }
+  /**
+   * Stands in for the SDK steps. `exported` is what the exporter says and `source` the module text
+   * in its source map. `embedded` is what the repacker leaves in the app, and `extra` a file it adds.
+   */
+  const fakeTools = (
+    t,
+    { exported = thisText, source = thisText, embedded = exported, extra = {} } = {}
+  ) => ({
+    async repack(_platform, _shell, working, repacked) {
+      fs.mkdirSync(path.join(working, 'bundles'), { recursive: true })
+      const bundles = path.join(working, 'bundles')
+      fs.writeFileSync(path.join(bundles, 'index.android.bundle'), bundleOf(exported))
+      fs.writeFileSync(
+        path.join(bundles, 'bundle.map'),
+        JSON.stringify({ sources: [`/${screen}`], sourcesContent: [source] })
+      )
+      const contents = {
+        [bundlePath]: bundleOf(embedded),
+        [configPath]: JSON.stringify(appFacts().config),
+        ...extra,
+      }
+      apk(repacked, folder(t, contents), 'the repacked app')
+    },
+    sign: (from, to) => fs.copyFileSync(from, to),
+    identify: () => ({ packageId: PACKAGE_ID, debuggable: false, architectures: [] }),
+  })
+  /** The strings of the published file, read without the code under test. */
+  function publishedText(t, target) {
+    const file = path.join(target, APP_FILES.android)
+    const read = spawnSync('unzip', ['-p', file, bundlePath], { maxBuffer: 1e7 })
+    assert.equal(read.status, 0, 'the published app opens')
+    return read.stdout.toString('latin1')
+  }
+
+  test('the published app says what this commit says, from a shell that said otherwise', async (t) => {
+    const options = setUp(t)
+    const app = await prepareApp('android', { ...options, tools: fakeTools(t) })
+    const text = publishedText(t, options.target)
+    assert.ok(text.includes(thisText), 'the new text is in the app')
+    assert.ok(!text.includes(earlierText), "the shell's text is gone")
+    const file = fs.readFileSync(path.join(options.target, APP_FILES.android))
+    assert.equal(app.sha256, digest(file))
+    assert.deepEqual(fs.readdirSync(options.target).sort(), [
+      'artifact.sha256',
+      'commit.txt',
+      APP_FILES.android,
+    ])
+  })
+
+  for (const [title, changes, message] of [
+    [
+      "a repack that keeps the shell's JavaScript",
+      { embedded: earlierText },
+      'standalone_app_stale_javascript',
+    ],
+    [
+      'an exporter that answers with an earlier commit, embedded as it came',
+      { exported: earlierText, source: earlierText },
+      `standalone_app_export_is_stale:/${screen}`,
+    ],
+    [
+      'a Test Store key that only the final package holds',
+      { extra: { 'assets/late.txt': `${'test'}_${'AbCdEfGhIjKlMnOpQr'}` } },
+      'standalone_app_test_store_key_or_member_token:assets/late.txt',
+    ],
+  ])
+    test(`${title} fails by name and publishes nothing`, async (t) => {
+      const options = setUp(t)
+      await assert.rejects(
+        prepareApp('android', { ...options, tools: fakeTools(t, changes) }),
+        { message }
+      )
+      assert.ok(!fs.existsSync(options.target), 'nothing is left to publish')
+    })
+
+  test('an export whose map names no app module proves nothing', (t) => {
+    const checkout = folder(t, { [screen]: thisText })
+    const map = { sources: ['/node_modules/react/index.js'], sourcesContent: ['x'] }
+    assert.throws(() => assertExportedSources(map, checkout), {
+      message: 'standalone_app_export_has_no_app_source',
+    })
+  })
+
+  test('dependencies and generated modules are left out of the source check', (t) => {
+    const checkout = folder(t, { [screen]: thisText })
+    const map = {
+      sources: [
+        `/${screen}`,
+        '/apps/mobile/node_modules/posthog/index.js',
+        '/apps/mobile/app?ctx=abc',
+      ],
+      sourcesContent: [thisText, 'other', 'generated'],
+    }
+    assert.equal(assertExportedSources(map, checkout), 1)
+  })
+})
+
+describe('reading the strings of a Hermes bundle', () => {
+  test('gives each string whole, a long one included', () => {
+    const long = 'x'.repeat(300)
+    assert.deepEqual(
+      [...hermesStrings(hermesBundle(['one', long, 'two']))],
+      ['one', long, 'two']
+    )
+  })
+
+  test('refuses a truncated bundle', () => {
+    assert.throws(() => hermesStrings(bundleOf('text').subarray(0, 200)), {
+      message: 'standalone_app_hermes_bundle_required',
+    })
   })
 })
 
@@ -294,22 +489,18 @@ describe('reading an APK', () => {
 })
 
 describe('the nightly comparison with a build from scratch', () => {
-  /** A Hermes file: magic, version, source hash, bytecode, footer hash. */
-  const hermes = ({ source = 1, code = 'bytecode', footer = 2 } = {}) =>
-    Buffer.concat([
-      Buffer.from('c61fbc03c103191f', 'hex'),
-      Buffer.from([99, 0, 0, 0]),
-      Buffer.alloc(20, source),
-      Buffer.from(code),
-      Buffer.alloc(20, footer),
-    ])
-
   test('two bundles of one source match whatever hash their exporter wrote', () => {
-    assert.deepEqual(hermesCode(hermes()), hermesCode(hermes({ source: 8, footer: 9 })))
+    assert.deepEqual(
+      hermesCode(hermesBundle(['text'])),
+      hermesCode(hermesBundle(['text'], { source: 8, footer: 9 }))
+    )
   })
 
   test('other bytecode does not match, and plain JavaScript is refused', () => {
-    assert.notDeepEqual(hermesCode(hermes()), hermesCode(hermes({ code: 'bytecodf' })))
+    assert.notDeepEqual(
+      hermesCode(hermesBundle(['text'])),
+      hermesCode(hermesBundle(['texu']))
+    )
     assert.throws(() => hermesCode(Buffer.from('var a = 1; '.repeat(10))), {
       message: 'standalone_app_hermes_bundle_required',
     })
@@ -328,8 +519,8 @@ describe('the nightly comparison with a build from scratch', () => {
   test('shells that differ only in JavaScript match', (t) => {
     const cached = shell(t, { 'assets/index.android.bundle': 'older javascript' })
     assert.deepEqual(nativeDifferences(shell(t), cached), {
-      sameResources: true,
       different: [],
+      inconclusive: [],
     })
   })
 
@@ -354,16 +545,25 @@ describe('the nightly comparison with a build from scratch', () => {
       )
     })
 
-  test('a moved resource table leaves the Dalvik code out and keeps the libraries', (t) => {
+  test('with other resource tables, changed Dalvik code is inconclusive and libraries count', (t) => {
     const cached = shell(t, {
       'resources.arsc': 'older table',
       'classes.dex': 'older ids',
       'lib/x86_64/libreactnative.so': 'older library',
     })
     assert.deepEqual(nativeDifferences(shell(t), cached), {
-      sameResources: false,
       different: ['lib/x86_64/libreactnative.so'],
+      inconclusive: ['classes.dex', 'resources.arsc'],
     })
+  })
+
+  test('a Dalvik file that only one shell has counts, whatever the resource tables say', (t) => {
+    const cached = shell(t, { 'resources.arsc': 'older table', 'classes2.dex': null })
+    assert.deepEqual(nativeDifferences(shell(t), cached), {
+      different: ['classes2.dex'],
+      inconclusive: ['resources.arsc'],
+    })
+    assert.deepEqual(nativeDifferences(cached, shell(t)).different, ['classes2.dex'])
   })
 
   test('an empty folder is no match', (t) => {
@@ -381,6 +581,13 @@ describe('the command line', () => {
     )
   })
 
+  test('reads the runs of a timing check, which has no platform', () => {
+    assert.deepEqual(parseArguments(['timing', '--runs', '1,2']), {
+      command: 'timing',
+      runs: '1,2',
+    })
+  })
+
   for (const argv of [
     [],
     ['publish', '--platform', 'android'],
@@ -395,68 +602,334 @@ describe('the command line', () => {
     })
 })
 
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
+const workflowText = read('.github/workflows/mobilewright.yml')
+const actionSteps = parse(read('.github/actions/standalone-app/action.yml')).runs.steps
+const stepNamed = (name) => {
+  const step = actionSteps.find((candidate) => candidate.name === name)
+  assert.ok(step, `the action has a step "${name}"`)
+  return step
+}
+
 describe('every device job tests the one file the app job signed', () => {
-  const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
-  const workflow = parse(read('.github/workflows/mobilewright.yml'))
-  const action = parse(read('.github/actions/standalone-app/action.yml'))
-  const steps = action.runs.steps
-  const at = (list, test) => {
-    const index = list.findIndex(test)
-    assert.notEqual(index, -1, `no step matches ${test}`)
-    return index
-  }
-  const runs = (text) => (step) => String(step.run ?? '').includes(text)
+  const ARTIFACT = 'mobilewright-android-apk'
+  const DIRECTORY = '${{ runner.temp }}/mw-artifact'
+  const VERIFY = [
+    'node scripts/ci/standalone-app.mjs verify --platform android',
+    '--sha256 "$APP_SHA256" --commit "$GITHUB_SHA"',
+    '--directory "$RUNNER_TEMP/mw-artifact"',
+  ].join(' ')
+  const startsDevice = (step) =>
+    /android-emulator-runner/.test(step.uses ?? '') ||
+    /mobilewright\/(?:ci\.sh|run\.mjs)|\bmobilewright test\b/.test(step.run ?? '')
+  const unconditional = (step) =>
+    step.if === undefined && step['continue-on-error'] === undefined
 
-  test('the app job passes on the digest that prepare printed', () => {
-    assert.equal(workflow.jobs.app.outputs.sha256, '${{ steps.app.outputs.sha256 }}')
-    assert.equal(action.outputs.sha256.value, '${{ steps.prepare.outputs.sha256 }}')
-    const prepare = steps[at(steps, runs('standalone-app.mjs prepare'))]
-    assert.equal(prepare.id, 'prepare')
-    const upload = steps[at(steps, (step) => /upload-artifact/.test(step.uses))]
-    assert.equal(upload.with.path, '${{ steps.prepare.outputs.path }}')
-  })
-
-  test('each job that downloads the app checks that digest and commit before its tests', () => {
-    const name = action.inputs['artifact-name'].default
-    const devices = Object.entries(workflow.jobs).filter(([, job]) =>
-      (job.steps ?? []).some((step) => step.with?.name === name)
-    )
-    assert.ok(devices.length > 0, 'a device job downloads the app')
-    for (const [id, job] of devices) {
-      assert.ok([job.needs].flat().includes('app'), `${id} waits for the app job`)
-      const download = at(job.steps, (step) => step.with?.name === name)
-      const verify = at(job.steps, runs('standalone-app.mjs verify'))
-      const specs = at(job.steps, (step) => /android-emulator-runner/.test(step.uses))
-      assert.ok(
-        download < verify && verify < specs,
-        `${id}: ${download}, ${verify}, ${specs}`
+  /** Every way a job that starts a device could test something else, as `job: problem`. */
+  function deviceJobProblems(workflow) {
+    const problems = []
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      const steps = job.steps ?? []
+      const device = steps.findIndex(startsDevice)
+      if (device === -1) continue
+      const before = steps.slice(0, device)
+      const download = before.findIndex((step) =>
+        /download-artifact/.test(step.uses ?? '')
       )
-      assert.equal(job.steps[verify].env.APP_SHA256, '${{ needs.app.outputs.sha256 }}')
-      assert.equal(job.steps[verify]['continue-on-error'], undefined)
-      assert.match(
-        job.steps[verify].run,
-        /--sha256 "\$APP_SHA256" --commit "\$GITHUB_SHA"/
+      const verify = before.findIndex((step) =>
+        /standalone-app\.mjs/.test(step.run ?? '')
+      )
+      const check = (ok, problem) => ok || problems.push(`${id}: ${problem}`)
+      check([job.needs].flat().includes('app'), 'does not wait for the app job')
+      check(
+        before.filter((step) => /download-artifact/.test(step.uses ?? '')).length === 1 &&
+          before[download].with?.name === ARTIFACT &&
+          before[download].with?.path === DIRECTORY &&
+          unconditional(before[download]),
+        'does not download the published app'
+      )
+      check(
+        verify > download &&
+          before[verify].run?.trim() === VERIFY &&
+          before[verify].env?.APP_SHA256 === '${{ needs.app.outputs.sha256 }}' &&
+          unconditional(before[verify]),
+        'does not verify the app it downloaded'
+      )
+      check(
+        steps[device].with?.script === 'bash mobilewright/ci.sh' &&
+          steps[device].env?.MW_ARTIFACT_DIR === DIRECTORY,
+        'does not install from the verified folder'
       )
     }
+    return problems
+  }
+
+  test('the workflow has a device job, and none of them has a problem', () => {
+    const workflow = parse(workflowText)
+    assert.ok(Object.values(workflow.jobs).some((job) => job.steps?.some(startsDevice)))
+    assert.deepEqual(deviceJobProblems(workflow), [])
   })
 
-  test('the device script installs the file name the app job publishes', () => {
-    assert.ok(read('mobilewright/ci.sh').includes(APP_FILES.android))
+  const stepOf = (workflow, pattern) =>
+    workflow.jobs['run-android'].steps.find((step) =>
+      pattern.test(`${step.uses ?? ''} ${step.run ?? ''}`)
+    )
+  for (const [title, plant, problem] of [
+    [
+      'a verify step that is switched off',
+      (workflow) => (stepOf(workflow, /mjs verify/).if = false),
+      'run-android: does not verify the app it downloaded',
+    ],
+    [
+      'a verify step that may fail',
+      (workflow) => (stepOf(workflow, /mjs verify/)['continue-on-error'] = true),
+      'run-android: does not verify the app it downloaded',
+    ],
+    [
+      'a digest from the downloaded folder',
+      (workflow) => (stepOf(workflow, /mjs verify/).env.APP_SHA256 = '$(cat x)'),
+      'run-android: does not verify the app it downloaded',
+    ],
+    [
+      'another artifact',
+      (workflow) => (stepOf(workflow, /download-artifact/).with.name = 'other-apk'),
+      'run-android: does not download the published app',
+    ],
+    [
+      'a device script that reads another folder',
+      (workflow) =>
+        (stepOf(workflow, /emulator-runner/).env.MW_ARTIFACT_DIR = '/tmp/other'),
+      'run-android: does not install from the verified folder',
+    ],
+    [
+      'a second device job with its own app and no check',
+      (workflow) =>
+        (workflow.jobs.second = {
+          needs: 'app',
+          steps: [
+            {
+              uses: 'actions/download-artifact@v4',
+              with: { name: 'other-apk', path: DIRECTORY },
+            },
+            {
+              uses: 'reactivecircus/android-emulator-runner@v2',
+              env: { MW_ARTIFACT_DIR: DIRECTORY },
+              with: { script: 'bash mobilewright/ci.sh' },
+            },
+          ],
+        }),
+      'second: does not verify the app it downloaded',
+    ],
+  ])
+    test(`${title} is named`, () => {
+      const workflow = parse(workflowText)
+      plant(workflow)
+      assert.ok(deviceJobProblems(workflow).includes(problem), problem)
+    })
+
+  test('the device script hands the runner the verified file and its digest', (t) => {
+    const hash = 'e'.repeat(64)
+    const place = folder(t, {
+      'app/artifact.sha256': `${hash}\n`,
+      'bin/adb':
+        "#!/bin/sh\nprintf 'List of devices attached\\nemulator-5554\\tdevice\\n'\n",
+      'bin/node': '#!/bin/sh\necho "node $*" >> "$CALLS"\n',
+      'bin/npm': '#!/bin/sh\nexit 0\n',
+    })
+    for (const name of ['adb', 'node', 'npm'])
+      fs.chmodSync(path.join(place, 'bin', name), 0o755)
+    const calls = path.join(place, 'calls.log')
+    // ci.sh puts the SDK folders first on the PATH, so its SDK here is the empty test folder.
+    const result = spawnSync('bash', ['mobilewright/ci.sh'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        PATH: `${path.join(place, 'bin')}:/usr/bin:/bin`,
+        ANDROID_HOME: place,
+        MW_ARTIFACT_DIR: path.join(place, 'app'),
+        CALLS: calls,
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const runs = fs
+      .readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('node mobilewright/run.mjs emulator-5554 '))
+    assert.ok(runs.length > 0, 'the script starts the runner')
+    const app = path.join(place, 'app', APP_FILES.android)
+    assert.deepEqual(
+      runs.filter((line) => !line.includes(` ${app} ${hash}`)),
+      []
+    )
   })
 
-  test('a cache miss builds the shell, and it is saved only after its app passed', () => {
-    const build = steps[at(steps, runs('standalone-app.mjs shell'))]
-    assert.equal(build.if, "steps.build.outputs.needed == 'true'")
-    const prepare = at(steps, runs('standalone-app.mjs prepare'))
-    const compare = at(steps, runs('standalone-app.mjs compare'))
-    const save = at(steps, (step) => /cache\/save/.test(step.uses))
-    assert.ok(prepare < compare && compare < save, `${prepare}, ${compare}, ${save}`)
-    assert.match(steps[save].if, /steps\.shell_cache\.outputs\.cache-hit != 'true'/)
+  test('the app job passes on the digest that prepare printed', () => {
+    const action = parse(read('.github/actions/standalone-app/action.yml'))
+    const { app } = parse(workflowText).jobs
+    assert.equal(app.outputs.sha256, '${{ steps.app.outputs.sha256 }}')
+    assert.equal(action.outputs.sha256.value, '${{ steps.prepare.outputs.sha256 }}')
+    assert.equal(action.inputs['artifact-name'].default, ARTIFACT)
+    const upload = actionSteps.find((step) => /upload-artifact/.test(step.uses))
+    assert.equal(upload.with.path, '${{ steps.prepare.outputs.path }}')
+  })
+})
+
+describe('when the native shell is built', () => {
+  /** Runs the action's own decision script on a folder that holds what the restore left. */
+  function decide(t, { hit, fromScratch }) {
+    const place = folder(t, {
+      'output.txt': '',
+      'checkout/shell/shell.apk': hit === 'true' ? 'cached shell' : null,
+      'checkout/.keep': '',
+    })
+    const result = spawnSync(
+      'bash',
+      [
+        '-eo',
+        'pipefail',
+        '-c',
+        stepNamed('Decide whether to build the native shell').run,
+      ],
+      {
+        cwd: path.join(place, 'checkout'),
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          FROM_SCRATCH: fromScratch,
+          CACHE_HIT: hit,
+          SHELL_DIRECTORY: 'shell',
+          RUNNER_TEMP: place,
+          GITHUB_OUTPUT: path.join(place, 'output.txt'),
+        },
+      }
+    )
+    assert.equal(result.status, 0, result.stderr)
+    return {
+      output: fs.readFileSync(path.join(place, 'output.txt'), 'utf8').trim(),
+      inPlace: fs.existsSync(path.join(place, 'checkout/shell/shell.apk')),
+      keptAside: fs.existsSync(path.join(place, 'cached-shell/shell.apk')),
+    }
+  }
+
+  for (const [title, input, expectedResult] of [
+    [
+      'an exact hit is used as it is',
+      { hit: 'true', fromScratch: 'false' },
+      { output: 'needed=false', inPlace: true, keptAside: false },
+    ],
+    [
+      'a miss, which GitHub reports as an empty value, builds',
+      { hit: '', fromScratch: 'false' },
+      { output: 'needed=true', inPlace: false, keptAside: false },
+    ],
+    [
+      'a partial match builds',
+      { hit: 'false', fromScratch: 'false' },
+      { output: 'needed=true', inPlace: false, keptAside: false },
+    ],
+    [
+      'a forced build keeps the cached copy aside to compare with',
+      { hit: 'true', fromScratch: 'true' },
+      { output: 'needed=true', inPlace: false, keptAside: true },
+    ],
+    [
+      'a forced build with no cached copy builds',
+      { hit: '', fromScratch: 'true' },
+      { output: 'needed=true', inPlace: false, keptAside: false },
+    ],
+  ])
+    test(title, (t) => {
+      assert.deepEqual(decide(t, input), expectedResult)
+    })
+
+  test('the decision reads the cache and the input, and every build step follows it', () => {
+    const decision = stepNamed('Decide whether to build the native shell')
+    assert.equal(decision.id, 'build')
+    assert.deepEqual(decision.env, {
+      FROM_SCRATCH: '${{ inputs.from-scratch }}',
+      CACHE_HIT: '${{ steps.shell_cache.outputs.cache-hit }}',
+      SHELL_DIRECTORY: '${{ steps.shell_key.outputs.path }}',
+    })
+    for (const name of [
+      'Free runner disk for the native build',
+      'Size the Gradle daemon',
+      'Install the Android SDK packages Gradle builds with',
+      'Restore Gradle cache read-only',
+      'Build the native shell',
+    ])
+      assert.equal(stepNamed(name).if, "steps.build.outputs.needed == 'true'", name)
   })
 
-  test('the nightly builds from scratch', () => {
-    assert.equal(workflow.on.schedule.length, 1)
-    const app = workflow.jobs.app.steps.find((step) => step.id === 'app')
-    assert.match(app.with['from-scratch'], /github\.event_name == 'schedule'/)
+  test('a built shell is saved only after its app passed every check', () => {
+    const order = [
+      'Restore the native shell',
+      'Decide whether to build the native shell',
+      'Build the native shell',
+      "Put this commit's JavaScript in the app, sign, check and scan it",
+      'Compare the shell built from scratch with the cached one',
+      'Save the native shell',
+      'Upload the standalone Android app',
+    ].map((name) => actionSteps.indexOf(stepNamed(name)))
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b)
+    )
+    assert.equal(
+      stepNamed('Save the native shell').if,
+      "steps.build.outputs.needed == 'true' && steps.shell_cache.outputs.cache-hit != 'true'"
+    )
+  })
+
+  test('the nightly builds from scratch and proves the reuse on the real tools', () => {
+    const { on, jobs } = parse(workflowText)
+    assert.equal(on.schedule.length, 1)
+    const nightly = "github.event_name == 'schedule' || inputs.from-scratch == true"
+    const app = jobs.app.steps.find((step) => step.id === 'app')
+    assert.equal(app.with['from-scratch'], `\${{ ${nightly} }}`)
+    assert.equal(jobs['prove-reuse'].if, `\${{ ${nightly} }}`)
+    assert.equal(
+      jobs['prove-reuse'].steps.at(-1).run,
+      'node scripts/ci/standalone-app.mjs prove --platform android'
+    )
+  })
+})
+
+describe('the six minute limit of a reused shell', () => {
+  const job = (seconds, conclusion = 'success') => ({
+    started_at: '2026-12-30T00:00:00Z',
+    completed_at: new Date(Date.UTC(2026, 11, 30) + seconds * 1000).toISOString(),
+    steps: [{ name: REUSED_SHELL_STEP, conclusion }],
+  })
+  const jobs = (seconds) => Array.from({ length: APP_JOB_RUNS }, () => job(seconds))
+
+  test('ten jobs at the limit pass, and the slowest one is the p95', () => {
+    const measured = [...jobs(200).slice(1), job(APP_JOB_LIMIT_SECONDS)]
+    const { runs, p95 } = appJobTiming(measured)
+    assert.deepEqual({ runs, p95 }, { runs: 10, p95: 360 })
+  })
+
+  test('ten seven minute jobs fail, and so does one slow job in ten', () => {
+    for (const slow of [jobs(420), [...jobs(200).slice(1), job(361)]])
+      assert.throws(() => appJobTiming(slow), /^Error: standalone_app_timing_over_limit:/)
+  })
+
+  test('a job that built the shell does not count, so nine reuses are too few', () => {
+    const mixed = [...jobs(200).slice(1), job(200, 'skipped')]
+    assert.throws(() => appJobTiming(mixed), {
+      message: 'standalone_app_timing_runs_required:9',
+    })
+  })
+
+  test('the app job times itself from its first step to its last', () => {
+    const { steps } = parse(workflowText).jobs.app
+    assert.match(steps[0].run, /APP_JOB_STARTED=\$\(date \+%s\)/)
+    const report = steps.findIndex((step) => step.name === REUSED_SHELL_STEP)
+    assert.ok(report > steps.findIndex((step) => step.id === 'app'))
+    assert.equal(steps[report].if, "steps.app.outputs.reused-shell == 'true'")
+    const { outputs } = parse(read('.github/actions/standalone-app/action.yml'))
+    assert.equal(
+      outputs['reused-shell'].value,
+      "${{ steps.build.outputs.needed == 'false' }}"
+    )
   })
 })

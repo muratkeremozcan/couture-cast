@@ -23,9 +23,9 @@ outputs:
   sha256:
     description: SHA-256 of the signed app, which every device job checks
     value: ${{ steps.prepare.outputs.sha256 }}
-  shell-cache-hit:
-    description: 'true when the cache held the native shell'
-    value: ${{ steps.shell_cache.outputs.cache-hit }}
+  reused-shell:
+    description: 'true when the native shell came from the cache and was not built'
+    value: ${{ steps.build.outputs.needed == 'false' }}
 
 runs:
   using: composite
