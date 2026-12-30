@@ -1,6 +1,7 @@
 // Learning path Step 137: Pictures of the smallest phone.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-137-pictures-of-the-smallest-phone
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import http from 'node:http'
 import { afterEach, describe, test } from 'node:test'
 import { startTodayVisualFixtures } from './today-visual-fixtures.mjs'
@@ -20,7 +21,7 @@ async function startApi(hourly = [{ temperature: 6, condition: 'snow' }, RAIN]) 
   const requests = []
   const server = http.createServer((request, response) => {
     const { url, headers } = request
-    requests.push({ url, authorization: headers.authorization })
+    requests.push({ method: request.method, url, authorization: headers.authorization })
     const body = url.startsWith(RITUAL)
       ? {
           data: {
@@ -140,6 +141,44 @@ describe('the variants', () => {
     assert.equal(photo, `${proxy.mobileOrigin}/__today_visual/missing.png`)
     assert.equal((await fetch(photo)).status, 404)
     assert.equal((await fetch(`${proxy.controlUrl}missing-requested`)).status, 204)
+  })
+
+  test('missing again: only a new request for the photo counts', async () => {
+    const { proxy, show } = await startProxy(options)
+    const probe = () =>
+      fetch(`${proxy.controlUrl}missing-requested`, { signal: AbortSignal.timeout(300) })
+    await show('missing')
+    await fetch(`${proxy.controlUrl}missing.png`)
+    assert.equal((await probe()).status, 204)
+    await show('missing')
+    await assert.rejects(probe(), { name: 'TimeoutError' })
+  })
+
+  test('full: the photo is the picture of the top', async () => {
+    const { get } = await startProxy(options)
+    const { pathname } = new URL(await photoOf(await get(RITUAL, 'Bearer token')))
+    const photo = await get(pathname)
+    assert.equal(photo.status, 200)
+    assert.equal(photo.headers.get('content-type'), 'image/png')
+    const top = '../../apps/api/test/fixtures/garment-tagging/neutral-top.png'
+    assert.deepEqual(
+      Buffer.from(await photo.arrayBuffer()),
+      readFileSync(new URL(top, import.meta.url))
+    )
+  })
+
+  test('a write of the member reaches the API', async () => {
+    const { api, proxy, show } = await startProxy(options)
+    await show('empty')
+    for (const path of [RITUAL, GARMENTS]) {
+      const answer = await fetch(`http://127.0.0.1:${proxy.port}${path}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer token', 'x-couture-today-wardrobe': '1' },
+      })
+      await answer.arrayBuffer()
+      const { method, url } = api.requests.at(-1)
+      assert.deepEqual([method, url], ['POST', path])
+    }
   })
 
   test('empty: Today has no garment, and only its own read finds an empty closet', async () => {
