@@ -1,0 +1,105 @@
+import type { Screen } from '@mobilewright/core'
+import { expect } from '@mobilewright/test'
+import { log } from '@seontechnologies/playwright-utils/log'
+import type { Backend } from '../../fixtures/backend'
+import type { Member } from '../../fixtures/member'
+import { chooseLocale } from './locale'
+import { openTab } from './navigation'
+import { fillPrivately, type Recurse } from './text'
+
+/** The first read of a new member's notification settings can outlast the usual 15 s. */
+const SETTINGS_LOAD_MS = 60_000
+/** How long the auth proxy may take to issue a code after the app asks for one. */
+const CODE_ISSUE_MS = 30_000
+
+export interface SignInContext {
+  screen: Screen
+  recurse: Recurse
+  backend: Backend
+  member: Member
+  platform: string
+}
+
+/**
+ * Signs the member in through the real email and code screens, from the signed-out Home. Ends on
+ * Profile's tab bar, once the member's own settings have loaded and the backend holds one new
+ * session for exactly this member.
+ */
+export async function signIn({
+  screen,
+  recurse,
+  backend,
+  member,
+  platform,
+}: SignInContext) {
+  const id = (name: string) => screen.getByTestId(name)
+  const started = Date.now()
+
+  await log.step('Confirm the signed-out Home and the en-US language')
+  await expect(id('home-signed-out-welcome')).toBeVisible()
+  await expect(id('tab-home')).toBeVisible()
+  await openTab(screen, 'settings')
+  await chooseLocale(screen, 'en-US')
+
+  await log.step('Open notification settings and request an emailed sign-in code')
+  await id('profile-notifications-row').scrollIntoViewIfNeeded({
+    maxSwipes: 5,
+    direction: 'down',
+  })
+  await id('profile-notifications-row').tap()
+  await expect(id('notification-settings-screen')).toBeVisible()
+  const openSignIn =
+    platform === 'ios'
+      ? screen.getByText('Sign in', { exact: true })
+      : screen.getByType('android.widget.TextView').filter({ hasText: /^Sign in$/ })
+  await expect(openSignIn).toHaveCount(1)
+  await openSignIn.tap()
+  await expect(id('signin-screen')).toBeVisible()
+
+  const submit = id('signin-submit')
+  await expect(submit).toHaveText('Send sign-in code')
+  await expect(submit).toBeDisabled()
+  await expect(id('signin-email-input')).toHaveCount(1)
+  await fillPrivately({ screen, recurse, platform }, 'signin-email-input', member.email)
+  await expect(submit).toBeEnabled()
+  const requested = Date.now()
+  await submit.tap()
+  await expect(id('signin-status')).toHaveText('Check your email for the sign-in code.')
+  await expect(submit).toHaveText('Verify code')
+
+  await log.step('Read the code from the local auth proxy and verify it')
+  await recurse(
+    () => Promise.resolve(backend.signInCode(member.email, requested) !== undefined),
+    (issued) => issued,
+    {
+      timeout: CODE_ISSUE_MS,
+      interval: 500,
+      log: 'Waiting for the sign-in code',
+      error: 'The local auth proxy issued no sign-in code',
+    }
+  )
+  const code = backend.signInCode(member.email, requested)
+  if (!code) throw new Error('sign_in_code_missing')
+  await expect(id('signin-code-input')).toHaveCount(1)
+  await fillPrivately({ screen, recurse, platform }, 'signin-code-input', code)
+  await expect(submit).toBeEnabled()
+  await submit.tap()
+
+  await expect(id('notification-settings-screen')).toBeVisible()
+  const controls = screen.getByText('Engagement notifications', { exact: true })
+  const retry = id('notification-settings-retry')
+  await expect(controls.or(retry)).toBeVisible({ timeout: SETTINGS_LOAD_MS })
+  await expect(retry).not.toBeVisible()
+  await expect(controls).toBeVisible()
+  await id('app-top-bar-back').tap()
+  await expect(id('tab-home')).toBeVisible()
+
+  await log.step('Confirm one new session for exactly this member')
+  const newSessions = (await backend.sessions(member.authUserId)).filter(
+    (createdAt) => createdAt >= started
+  )
+  expect(newSessions).toHaveLength(1)
+  const requests = backend.authRequests(started)
+  expect(requests).toContain('/auth/v1/otp owned-admin-generateLink')
+  expect(requests).toContain('/auth/v1/verify real-local-auth')
+}

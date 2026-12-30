@@ -1,5 +1,5 @@
 import { mergeTests, test as base } from '@playwright/test'
-import { expect, test as mobilewrightTest } from '@mobilewright/test'
+import { expect } from '@mobilewright/test'
 import {
   apiRequest as rawApiRequest,
   type ApiRequestParams,
@@ -8,25 +8,26 @@ import {
 import { captureTestContext, log } from '@seontechnologies/playwright-utils/log'
 import { test as logFixture } from '@seontechnologies/playwright-utils/log/fixtures'
 import { test as recurseFixture } from '@seontechnologies/playwright-utils/recurse/fixtures'
-import { test as mobileRuntimeFixture } from './mobile-runtime-fixture'
+import { test as appFixture } from '../fixtures/app'
+import { test as evidenceFixture } from '../fixtures/evidence'
+import { test as memberFixture } from '../fixtures/member'
+import { signIn } from './actions/sign-in'
 
 type NativeApiRequestParams = Omit<ApiRequestParams, 'request' | 'page' | 'uiMode'>
-type NativeApiRequestFn = <T = unknown>(
-  params: NativeApiRequestParams
-) => Promise<ApiRequestResponse<T>>
 
-// playwright-utils deviation: @seontechnologies/playwright-utils/api-request/fixtures requests
-// Playwright's browser `page` fixture for UI Mode rendering, which launches a browser context
-// and collides with @mobilewright/test's native `screen` fixture (`browser.newContext: screen.width`).
-// Wrapping the pure `apiRequest` function over `{ request, baseURL }` preserves full retry,
-// status/body parsing, and schema-validation capabilities with zero browser dependency.
-const nativeApiRequestFixture = base.extend<{ apiRequest: NativeApiRequestFn }>({
-  apiRequest: async ({ request, baseURL }, use) => {
+// playwright-utils deviation: its apiRequest fixture asks for Playwright's browser `page`, which
+// collides with Mobilewright's `screen`. This passes the same function the run's API address.
+const apiRequestFixture = memberFixture.extend<{
+  apiRequest: <T = unknown>(
+    params: NativeApiRequestParams
+  ) => Promise<ApiRequestResponse<T>>
+}>({
+  apiRequest: async ({ request, backend }, use) => {
     await use((params) =>
       rawApiRequest({
         ...params,
         request,
-        configBaseUrl: params.configBaseUrl ?? baseURL,
+        baseUrl: params.baseUrl ?? backend.apiBaseUrl,
         body: params.body ?? null,
         uiMode: false,
       })
@@ -34,25 +35,28 @@ const nativeApiRequestFixture = base.extend<{ apiRequest: NativeApiRequestFn }>(
   },
 })
 
-// Single composed Mobilewright + playwright-utils test entry point.
-// playwright-utils deviation: browser-only fixtures (interceptNetworkCall, networkErrorMonitor,
-// networkRecorder, fileUtils downloads) are omitted because native mobile drivers have no browser
-// page/route context; runner-compatible utilities (apiRequest, recurse, log) are merged directly.
+/**
+ * The one `test` every spec imports: Mobilewright's screen and device, playwright-utils, and this
+ * suite's member. The library's browser-only fixtures (network interception, error monitor and
+ * recorder, downloads) are left out, because native screens have no page.
+ */
 export const test = mergeTests(
-  mobilewrightTest,
-  nativeApiRequestFixture,
+  base,
+  appFixture,
+  apiRequestFixture,
   recurseFixture,
   logFixture,
-  mobileRuntimeFixture
-)
+  evidenceFixture
+).extend<{ signIn: () => Promise<void> }>({
+  signIn: async ({ screen, recurse, backend, member, platform }, use) => {
+    await use(() =>
+      signIn({ screen, recurse, backend, member, platform: platform ?? 'android' })
+    )
+  },
+})
 
 test.beforeEach(({}, testInfo) => {
   captureTestContext(testInfo)
 })
 
 export { expect, log }
-export type {
-  GarmentMaterial,
-  MobilePlatform,
-  MobileRuntime,
-} from './mobile-runtime-fixture'

@@ -38,13 +38,46 @@ Three differences from Playwright on the web:
 
 ## What is in here
 
-| Path                     | Purpose                                              |
-| ------------------------ | ---------------------------------------------------- |
-| `mobilewright.config.ts` | Device, app and timeouts                             |
-| `tests/`                 | The specs                                            |
-| `support/`               | Fixtures, screen helpers and the local test database |
-| `run.mjs`                | Starts the backend and app, runs a spec, cleans up   |
-| `ci.sh`                  | What CI runs on the emulator                         |
+| Path                    | Purpose                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `tests/<area>/`         | One spec per Maestro root flow, with the same base name                       |
+| `fixtures/`             | What a test asks for: `backend`, `member`, a cleared app, `saveScreenshot`    |
+| `screens/`              | Steps and checks that belong to one app area                                  |
+| `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
+| `support/os/`           | What the kit adds to Mobilewright's driver                                    |
+| `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
+| `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
+| `ci.sh`                 | What CI runs on the emulator                                                  |
+| `native/`, `snapshots/` | Empty until the nightly journeys and the pictures arrive                      |
+
+## Write a spec
+
+```ts
+import { openTab } from '../../support/actions/navigation'
+import { expect, test } from '../../support/merged-fixtures'
+
+test(
+  '[P1] a member opens a seeded garment',
+  { annotation: { type: 'replaces', description: 'maestro/some-flow.yaml' } },
+  async ({ screen, member, signIn }) => {
+    await signIn()
+    await openTab(screen, 'wardrobe')
+    await screen.getByTestId(`garment-open-${member.garments.top}`).tap()
+    await expect(screen.getByTestId('garment-detail-category')).toHaveText('Top')
+  }
+)
+```
+
+- `member` is new for every test. It has a Chicago location, a ritual, a weather alert, one top,
+  bottom, outerwear and shoes, and one capsule. `scripts/lib/mobile-e2e-identity.mjs` seeds it, and
+  the Maestro runner uses the same file.
+- The app starts cleared and signed out. `signIn()` goes through the real email and code screens.
+- When the test ends, the member's rows, Auth user and files are deleted. Anything left behind fails
+  the run with `member_leak` and the name of the spec.
+- Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
+- Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
+  lists, that two files claim, or that does not exist.
+- Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
 
 ## Run it
 
@@ -58,12 +91,28 @@ iOS creates and deletes its own simulator.
 ```sh
 APP=test-results/mobilewright-artifacts/story68-android-release.apk
 HASH=$(shasum -a 256 "$APP" | cut -d' ' -f1)
-node mobilewright/run.mjs emulator-5574 member "$APP" "$HASH"
+node mobilewright/run.mjs emulator-5574 "$APP" "$HASH"
+node mobilewright/run.mjs emulator-5574 "$APP" "$HASH" wardrobe --repeat-each=10
 ```
 
-`member` signs in and edits a garment; `signin` stops after sign-in.
-For iOS, pass `ios` as the device and the simulator zip as the app.
+Arguments after the hash go to Playwright, so a path or `--grep` picks the specs.
+A run stops after 12 minutes. Set `MW_RUN_TIMEOUT_MS` for a longer burn-in.
+
+For iOS, pass `ios` as the device, the simulator zip as the app, and one spec. The simulator keeps
+its keychain between tests, so a second member would start signed in until CC-10.3 adds the reset.
+
+Two emulators can run at the same time. Each run has its own database, Redis, host ports and driver
+server, and `adb reverse` leads the ports built into the app to them.
 
 Explore a booted device from this folder with `npx mobilewright inspect`, or record a test with `npx mobilewright codegen`.
 
+`npm run test:mobilewright:unit` runs the checks that need no device.
 In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.
+
+## When Android says an app isn't responding
+
+- Before the first test, setup taps Wait until the screen stays clear for five seconds. If the dialog
+  keeps coming back, the run fails with `device_not_responding`.
+- During a test, the driver in `support/os/` taps Wait on a dialog about another app, such as System
+  UI, and the run report lists it under `answeredDialogs`.
+- A dialog about our own app is never answered. It stays on screen and fails the test.

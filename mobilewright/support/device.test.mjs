@@ -60,7 +60,7 @@ describe('verifyArtifact fail-closed negative controls', () => {
           js: validJs,
           env: validEnv,
         }),
-      /invalid_release/
+      /app_hash_mismatch/
     )
     assert.throws(
       () =>
