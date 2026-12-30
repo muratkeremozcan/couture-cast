@@ -1,5 +1,6 @@
 // Learning path Step 130: Native tests with Mobilewright.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
+import { firstLaunch } from '../../support/actions/first-launch'
 import { SIGNED_IN_HOME_MS } from '../../support/actions/navigation'
 import { expect, log, test } from '../../support/merged-fixtures'
 
@@ -22,5 +23,25 @@ test(
       timeout: SIGNED_IN_HOME_MS,
     })
     await expect(screen.getByTestId('home-signed-out-welcome')).not.toBeVisible()
+  }
+)
+
+test(
+  'a cleared app starts signed out while its last member still has a session',
+  { tag: '@P0' },
+  async ({ screen, device, bundleId, platform, signIn }) => {
+    const id = (name: string) => screen.getByTestId(name)
+    await signIn()
+    await id('tab-home').tap()
+    await expect(id('outfit-recommendation-card')).toBeVisible({
+      timeout: SIGNED_IN_HOME_MS,
+    })
+    await expect(id('home-signed-out-welcome')).not.toBeVisible()
+
+    await log.step('Clear the app and open it for the first time again')
+    await firstLaunch(device, bundleId!, platform)
+    await expect(id('home-signed-out-welcome')).toBeVisible()
+    await expect(id('outfit-recommendation-card')).not.toBeVisible()
+    // `signIn` checks after the test that the backend still holds the session.
   }
 )
