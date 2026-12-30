@@ -105,7 +105,11 @@ test(
 - The run prints and uploads only the fields that `support/public-report.mjs` names.
 - `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
   iOS, use `scrollDownTo`.
-- Animations are off on every device. Wait for a state.
+- `scrollIntoViewIfNeeded()` also accepts one line of an element at the edge of its page, and a tap on
+  that line hits nothing. Before a tap at the top or end of a page, use `scrollWhole`.
+- `fill()` types into whatever has the focus. When another field has it, use `fillFocused`.
+- Animations are off on every device, and Android's spell checker is off, because it crashes Google's
+  keyboard on the emulator. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
