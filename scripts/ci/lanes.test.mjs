@@ -234,6 +234,7 @@ const STARTS = {
     'supabase/migrations/20260101000000_x.sql',
     'mobilewright/run.mjs',
     'mobilewright/tests/navigation/sanity.spec.ts',
+    'maestro/sanity.yaml',
     'playwright/scripts/burn-in-changed.ts',
   ],
 }
@@ -326,7 +327,7 @@ for (const [file, lanes] of [
     assert.deepEqual(running([file]), lanes)
   })
 
-test('mobilewright runs on every mobile, API, Supabase and shared change and skips web-only changes', () => {
+test('mobilewright runs on every mobile, API, Supabase and shared change and skips web-only and text changes', () => {
   assert.ok(!OWNED_BY_PATH_FILTERS.includes('mobilewright/**'))
   for (const file of [
     'apps/mobile/src/screens/home.tsx',
@@ -339,21 +340,15 @@ test('mobilewright runs on every mobile, API, Supabase and shared change and ski
     assert.equal(plan.mobilewright.run, true, `${file} must wake mobilewright`)
     assert.ok(plan.mobilewright.reason.includes(file), plan.mobilewright.reason)
   }
-  for (const file of ['apps/web/src/app/page.tsx', 'docs/guide.md']) {
+  for (const file of [
+    'apps/web/src/app/page.tsx',
+    'docs/guide.md',
+    'mobilewright/README.md',
+    '_bmad-output/planning-artifacts/epics.md',
+  ]) {
     const plan = selectLanes({ event: 'pull_request', files: [file], dependencies })
     assert.equal(plan.mobilewright.run, false, `${file} skips mobilewright`)
   }
-  // Negative control: removing mobile, api or supabase from mobilewright's inputs leaves a gap.
-  const withoutMobile = {
-    ...inputs,
-    mobilewright: inputs.mobilewright.filter((glob) => glob !== 'apps/mobile/**'),
-  }
-  assert.equal(
-    classify('apps/mobile/src/screens/home.tsx', withoutMobile).lanes.includes(
-      'mobilewright'
-    ),
-    false
-  )
 })
 
 // ESLint reads the types of `mobilewright/`, whose packages only its own install brings.

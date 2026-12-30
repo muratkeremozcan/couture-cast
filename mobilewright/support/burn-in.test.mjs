@@ -136,6 +136,7 @@ function runAll(repo, groups) {
   return {
     results,
     problems: planProblems(groups, results, {
+      appResult: 'success',
       planResult: 'success',
       deviceResult: red ? 'failure' : 'success',
       exactlyOnce: 'ok',

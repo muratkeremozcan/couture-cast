@@ -103,7 +103,6 @@ jobs:
     timeout-minutes: 20
     outputs:
       sha256: ${{ steps.app.outputs.sha256 }}
-      seconds: ${{ steps.app_time.outputs.seconds }}
     steps:
       - name: Note the start
         run: echo "APP_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -123,10 +122,6 @@ jobs:
       - name: Report the time with a full native build
         if: steps.app.outputs.reused-shell != 'true'
         run: echo "::notice title=App job with a full native build::$(( $(date +%s) - APP_JOB_STARTED )) s"
-      - name: Record the app job duration
-        id: app_time
-        if: ${{ !cancelled() }}
-        run: echo "seconds=$(( $(date +%s) - APP_JOB_STARTED ))" >> "$GITHUB_OUTPUT"
 
   plan:
     name: Plan the emulators
@@ -337,7 +332,7 @@ jobs:
   finish:
     name: Every Mobilewright test ran once
     needs: [lanes, app, plan, run-android]
-    if: ${{ !cancelled() && fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}
+    if: ${{ !cancelled() && needs.lanes.result == 'success' && fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -368,7 +363,7 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           DEVICE_RESULT: ${{ needs.run-android.result }}
           EXACTLY_ONCE: ${{ steps.balance.outputs.exactly-once }}
-          APP_SECONDS: ${{ needs.app.outputs.seconds }}
+          GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/ci/mobilewright-lane.mjs finish
       # At most one failure in 300, a 95th percentile of 25 s, and a cause for every failure.

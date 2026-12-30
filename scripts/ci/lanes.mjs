@@ -339,7 +339,13 @@ export const LANES = {
     workflow: 'mobilewright.yml',
     jobs: ['app', 'plan', 'run-android', 'finish'],
     workspaces: ['mobile', 'api'],
-    inputs: [SUPABASE, 'mobilewright/**', 'playwright/scripts/burn-in-changed.ts'],
+    // The plan job's coverage check reads every Maestro flow, so a new one cannot stay unmapped.
+    inputs: [
+      SUPABASE,
+      'mobilewright/**',
+      'maestro/**',
+      'playwright/scripts/burn-in-changed.ts',
+    ],
   },
 }
 

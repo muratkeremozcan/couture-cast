@@ -25,7 +25,7 @@ import { outputFile } from './mobilewright-lane.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const defaultInputs = laneInputs(readWorkspaceDependencies(root))
 
-/** Emulators for the whole suite. The nightly times decide whether this changes (`timing`). */
+/** The fewest emulators for the whole suite. It takes more by itself as the ports add tests. */
 export const SUITE_SHARDS = 6
 /**
  * Test runs one emulator takes. On 2026-12-30 a hosted runner took 500 s for 13 tests, so ten runs
@@ -37,7 +37,7 @@ const BURN_IN_REPEATS = 5
 const MAX_SHARDS = 200
 const SIGN_IN_RUNNERS = 20
 
-/** Each Playwright project with its phone, its timing history and its share of the whole suite. */
+/** Each Playwright project with its phone, its timing history and its fewest emulators for the whole suite. */
 const PROJECTS = [
   {
     project: 'android',
@@ -182,7 +182,15 @@ export function planGroups(
         )
       )
     if (suite)
-      groups.push(...groupsOf('specs', 'specs', [], (_, { shards }) => shards, list))
+      groups.push(
+        ...groupsOf(
+          'specs',
+          'specs',
+          [],
+          (runs, { shards }) => Math.max(shards, bySize(runs)),
+          list
+        )
+      )
   }
   if (!groups.length) throw new Error('mobilewright_plan: no test to run')
   return groups

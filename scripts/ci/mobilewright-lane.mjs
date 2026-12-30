@@ -7,7 +7,8 @@
 //
 //   finish  compares the plan with what every job reported, writes the report and fails on any gap.
 //   comment puts the report on the pull request, in one comment that each run replaces.
-//   timing  the slowest shard of the last ten nightly runs, against the 17 minute limit.
+//   timing  the slowest shard and the app job of the last ten nightly runs, against the 17 minute
+//           limit, and the job minutes of each run.
 //
 // scripts/ci/mobilewright-plan.mjs writes the plan. This file uses Node alone, because its CI job
 // installs no packages.
@@ -57,11 +58,11 @@ const named = (tests) =>
 export function planProblems(
   groups,
   results,
-  { appResult = 'success', planResult, deviceResult, exactlyOnce }
+  { appResult, planResult, deviceResult, exactlyOnce }
 ) {
   const problems = []
   const check = (ok, problem) => ok || problems.push(problem)
-  check(appResult === 'success', `the app job ended with ${appResult}`)
+  check(appResult === 'success', `the app job ended with ${appResult || 'nothing'}`)
   check(planResult === 'success', `the plan job ended with ${planResult}`)
   check(deviceResult === 'success', `the emulator jobs ended with ${deviceResult}`)
   check(
@@ -165,11 +166,19 @@ export function readPendingCoverage(repository = root) {
   return { total, byStory }
 }
 
-const minutesLine = (deviceMinutes, appSeconds) => {
-  if (!Number.isFinite(appSeconds) || appSeconds < 0)
-    return `- Total measured job minutes: ${deviceMinutes.toFixed(1)} min`
-  const appMinutes = appSeconds / 60
-  return `- Total measured job minutes: ${(deviceMinutes + appMinutes).toFixed(1)} min (app ${appMinutes.toFixed(1)} min, emulators ${deviceMinutes.toFixed(1)} min)`
+const minutesOfJob = ({ started_at: start, completed_at: end, conclusion }) =>
+  conclusion === 'skipped' || start == null || end == null
+    ? 0
+    : Math.max(0, new Date(end) - new Date(start)) / 60_000
+
+/** The minutes of all finished jobs of a run together. */
+export const totalJobMinutes = (jobs) =>
+  Number(jobs.reduce((sum, job) => sum + minutesOfJob(job), 0).toFixed(1))
+
+function minutesLine(jobs) {
+  if (!jobs) return '- Job minutes: GitHub did not give the job times'
+  const slowest = Math.max(0, ...jobs.map(minutesOfJob)).toFixed(1)
+  return `- Job minutes: ${totalJobMinutes(jobs).toFixed(1)}, slowest job ${slowest}`
 }
 
 const pendingLine = (pending) => {
@@ -182,13 +191,7 @@ const pendingLine = (pending) => {
 }
 
 /** The report for the job summary and the pull request. */
-export function reportOf(
-  groups,
-  results,
-  problems,
-  runUrl,
-  { pending, appSeconds } = {}
-) {
+export function reportOf(groups, results, problems, runUrl, { pending, jobs: ran } = {}) {
   const rows = failureRows(groups, results)
   const runs = groups.reduce((sum, { tests }) => sum + tests.length, 0)
   const lines = [
@@ -216,19 +219,37 @@ export function reportOf(
     : problems
   if (others.length)
     lines.push(...others.map((problem) => `- ${cell(problem).slice(0, 400)}`), '')
-  let deviceMinutes = 0
   for (const { label, tests, jobs } of groups) {
     const minutes = jobs.map(({ id }) => (results.get(id)?.seconds ?? 0) / 60)
-    deviceMinutes += minutes.reduce((sum, value) => sum + value, 0)
     const slowest = minutes.length ? Math.max(...minutes) : 0
     lines.push(
       `- ${label}: ${count(tests.length, 'test run')} on ${count(jobs.length, 'emulator')}, slowest ${slowest.toFixed(1)} min`
     )
   }
-  lines.push(minutesLine(deviceMinutes, appSeconds))
+  lines.push(minutesLine(ran))
   if (pending) lines.push(pendingLine(pending))
   lines.push('', `[Workflow run](${runUrl})`)
   return lines.join('\n') + '\n'
+}
+
+const gh = (...args) =>
+  JSON.parse(execFileSync('gh', args, { cwd: root, encoding: 'utf8' }))
+
+const jobsOf = (run, filter) =>
+  gh(
+    'api',
+    '--paginate',
+    '--slurp',
+    `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=${filter}&per_page=100`
+  ).flatMap((page) => page.jobs)
+
+/** The jobs of this run. Their times are for the report alone, so a failed read fails nothing. */
+function jobsSoFar(run) {
+  try {
+    return jobsOf(run, 'latest')
+  } catch {
+    return undefined
+  }
 }
 
 function finish(env) {
@@ -236,18 +257,14 @@ function finish(env) {
   const groups = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
   const results = readResults(env.RESULTS)
   const problems = planProblems(groups, results, {
-    appResult: env.APP_RESULT || 'success',
+    appResult: env.APP_RESULT,
     planResult: env.PLAN_RESULT,
     deviceResult: env.DEVICE_RESULT,
     exactlyOnce: env.EXACTLY_ONCE,
   })
-  const parsedApp =
-    env.APP_SECONDS !== undefined && env.APP_SECONDS !== ''
-      ? Number(env.APP_SECONDS)
-      : undefined
   const report = reportOf(groups, results, problems, env.RUN_URL, {
     pending: readPendingCoverage(root),
-    appSeconds: Number.isFinite(parsedApp) && parsedApp >= 0 ? parsedApp : undefined,
+    jobs: jobsSoFar(env.GITHUB_RUN_ID),
   })
   fs.mkdirSync(path.dirname(outputFile('report.md')), { recursive: true })
   fs.writeFileSync(outputFile('report.md'), report)
@@ -325,40 +342,31 @@ export function shardTiming(runs) {
   return { runs: minutes.length, p95: slowest, ok: slowest <= P95_LIMIT_MINUTES }
 }
 
-/** Total measured job minutes across all non-skipped jobs of a workflow run. */
-export function totalJobMinutes(jobs) {
-  let totalMs = 0
-  for (const job of jobs) {
-    if (job.conclusion === 'skipped') continue
-    if (job.started_at == null || job.completed_at == null) continue
-    const elapsed = new Date(job.completed_at) - new Date(job.started_at)
-    if (elapsed > 0) totalMs += elapsed
-  }
-  return Number((totalMs / 60_000).toFixed(1))
+const APP_JOB = 'Prepare the standalone Android app'
+/** The slowest app job of each run in minutes, against the same limit. */
+export function appTiming(runs) {
+  const minutes = runs.map((jobs) =>
+    Math.max(0, ...jobs.filter(({ name }) => name === APP_JOB).map(minutesOfJob))
+  )
+  if (minutes.length < NIGHTLY_RUNS || !minutes.every((value) => value > 0))
+    throw new Error(`mobilewright_timing_app_runs_required:${minutes.length}`)
+  const slowest = p95(minutes)
+  return { p95: slowest, ok: slowest <= P95_LIMIT_MINUTES }
 }
 
 function timing() {
-  const gh = (...args) =>
-    JSON.parse(execFileSync('gh', args, { cwd: root, encoding: 'utf8' }))
   const nightly = gh(
     ...'run list --workflow mobilewright.yml --event schedule --status completed'.split(
       ' '
     ),
     ...['--limit', String(NIGHTLY_RUNS), '--json', 'databaseId']
   )
-  const runs = nightly.map(({ databaseId }) =>
-    // Keep the original shard times even when a rerun replaced a timed-out job.
-    gh(
-      'api',
-      '--paginate',
-      '--slurp',
-      `repos/{owner}/{repo}/actions/runs/${databaseId}/jobs?filter=all&per_page=100`
-    ).flatMap((page) => page.jobs)
-  )
-  const result = shardTiming(runs)
-  const jobMinutes = runs.map(totalJobMinutes)
-  console.log(JSON.stringify({ shardTiming: result, jobMinutes }))
-  if (!result.ok) process.exitCode = 1
+  // Keep the original shard times even when a rerun replaced a timed-out job.
+  const runs = nightly.map(({ databaseId }) => jobsOf(databaseId, 'all'))
+  const shards = shardTiming(runs)
+  const app = appTiming(runs)
+  console.log(JSON.stringify({ shards, app, jobMinutes: runs.map(totalJobMinutes) }))
+  if (!shards.ok || !app.ok) process.exitCode = 1
 }
 
 const COMMANDS = {
