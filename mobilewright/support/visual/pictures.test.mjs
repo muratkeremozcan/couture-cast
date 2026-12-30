@@ -50,6 +50,11 @@ async function shiftDown(name, [left, top, width, height]) {
 }
 
 describe('the approved pictures', () => {
+  test('are the twelve compared screens and nothing else', () => {
+    const pictures = fs.readdirSync(baselineDir).filter((file) => file.endsWith('.png'))
+    assert.deepEqual(pictures.sort(), NATIVE_SCREENS.map((name) => `${name}.png`).sort())
+  })
+
   test('are the whole small phone', async () => {
     for (const name of NATIVE_SCREENS) {
       const { width, height } = await sharp(baseline(name)).metadata()
@@ -76,6 +81,17 @@ describe('the approved pictures', () => {
       assert.deepEqual(await changedScreens(), [name])
     })
 
+  // The photo covers 0.15% of the screen.
+  for (const [name, other] of [
+    ['light-home', 'light-home-missing-photo'],
+    ['light-home-missing-photo', 'light-home'],
+    ['light-home-empty-closet', 'light-home'],
+  ])
+    test(`fail when ${name} shows ${other}`, async () => {
+      fs.copyFileSync(baseline(other), actual(name))
+      assert.deepEqual(await changedScreens(), [name])
+    })
+
   for (const name of NATIVE_SCREENS.filter((screen) => /^(light|dark)-\w+$/.test(screen)))
     test(`fail when ${name} shows the other theme`, async () => {
       const other = name.startsWith('light')
@@ -84,4 +100,24 @@ describe('the approved pictures', () => {
       fs.copyFileSync(baseline(other), actual(name))
       assert.deepEqual(await changedScreens(), [name])
     })
+})
+
+describe('the theme of a picture', () => {
+  /** Grey pixels: a corner of the first, then the rest. */
+  const picture = (corner, rest, width, height) => {
+    const pixels = Buffer.alloc(width * height, rest)
+    pixels.fill(corner, 0, 2)
+    return sharp(pixels, { raw: { width, height, channels: 1 } })
+      .png()
+      .toBuffer()
+  }
+
+  test('is that of most of the screen, whatever a corner shows', async () => {
+    assert.equal(await themeOf(await picture(255, 20, 8, 8)), 'dark')
+    assert.equal(await themeOf(await picture(0, 240, 8, 8)), 'light')
+  })
+
+  test('is known for an odd number of pixels', async () => {
+    assert.equal(await themeOf(await picture(0, 240, 3, 3)), 'light')
+  })
 })

@@ -34,12 +34,15 @@ export const MAX_CHANGED_RATIO = 0.01
  * The committed masks (`maestro/snapshots/shell-visual/masks.json`): per tab, the rectangles whose
  * text changes every run by design (a generated email or alias). Both schemes use them.
  */
-export function readMasks(baselineDir) {
-  const file = path.join(baselineDir, 'masks.json')
+export const readMasks = (baselineDir) => readRects(baselineDir, 'masks.json')
+
+/** Rectangles per tab, each with its reason. A folder without the file has none. */
+function readRects(baselineDir, fileName) {
+  const file = path.join(baselineDir, fileName)
   if (!fs.existsSync(file)) return {}
-  const masks = JSON.parse(fs.readFileSync(file, 'utf8'))
-  delete masks._comment
-  return masks
+  const rects = JSON.parse(fs.readFileSync(file, 'utf8'))
+  delete rects._comment
+  return rects
 }
 
 /** The masks of one screen (`dark-profile` uses the `profile` entry). */
@@ -87,6 +90,33 @@ export function compareRaw(baseline, actual, { width, height }, rects = []) {
 const rgba = (file) =>
   sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
 
+const percent = (ratio) => `${(ratio * 100).toFixed(2)}%`
+
+/** The pixels of one rectangle of a picture. */
+const crop = ({ data, info }, [left, top, width, height]) =>
+  Buffer.concat(
+    Array.from({ length: height }, (_, row) => {
+      const start = ((top + row) * info.width + left) * 4
+      return data.subarray(start, start + width * 4)
+    })
+  )
+
+/**
+ * The first close-up that changed, in words. A close-up (`close-ups.json`) is a small part of a
+ * screen with the same budget of its own, because the budget of the whole screen can hide it.
+ */
+function changedCloseUp(name, baseline, actual, closeUps) {
+  for (const rect of masksFor(name, closeUps)) {
+    const [, , width, height] = rect
+    const { ratio } = compareRaw(crop(baseline, rect), crop(actual, rect), {
+      width,
+      height,
+    })
+    if (ratio > MAX_CHANGED_RATIO)
+      return `${percent(ratio)} of the close-up at ${rect.join(', ')} changed`
+  }
+}
+
 /** One screen's verdict: null when it matches, else the problem in words. */
 export async function compareScreen(name, { actualDir, baselineDir }) {
   const actualFile = path.join(actualDir, `${name}.png`)
@@ -105,20 +135,43 @@ export async function compareScreen(name, { actualDir, baselineDir }) {
     { width, height },
     masksFor(name, readMasks(baselineDir))
   )
-  if (ratio <= MAX_CHANGED_RATIO) return null
+  const change =
+    ratio > MAX_CHANGED_RATIO
+      ? `${percent(ratio)} of pixels changed`
+      : changedCloseUp(name, baseline, actual, readRects(baselineDir, 'close-ups.json'))
+  if (!change) return null
   const diffFile = path.join(actualDir, `${name}-diff.png`)
   await sharp(diff, { raw: { width, height, channels: 4 } })
     .png()
     .toFile(diffFile)
-  return `${name}: ${(ratio * 100).toFixed(2)}% of pixels changed (budget ${MAX_CHANGED_RATIO * 100}%), diff ${path.relative(root, diffFile)}`
+  return `${name}: ${change} (budget ${MAX_CHANGED_RATIO * 100}%), diff ${path.relative(root, diffFile)}`
 }
 
+/** Every problem at once: a screen that differs, and a picture no screen is compared with. */
 export async function compareAll(dirs) {
   const verdicts = await Promise.all(
     NATIVE_SCREENS.map((name) => compareScreen(name, dirs))
   )
-  return verdicts.filter(Boolean)
+  return [
+    ...verdicts.filter(Boolean),
+    ...unknownPictures(dirs.actualDir).map(
+      (name) => `${name}: captured, ${NOT_COMPARED}`
+    ),
+    ...unknownPictures(dirs.baselineDir).map(
+      (name) => `${name}: a baseline, ${NOT_COMPARED}`
+    ),
+  ]
 }
+
+const NOT_COMPARED = `but not one of the ${NATIVE_SCREENS.length} compared screens`
+
+/** The pictures in a folder that are neither a compared screen nor its diff. */
+const unknownPictures = (dir) =>
+  (fs.existsSync(dir) ? fs.readdirSync(dir) : [])
+    .filter((file) => file.endsWith('.png'))
+    .map((file) => file.slice(0, -'.png'.length))
+    .filter((name) => !NATIVE_SCREENS.includes(name.replace(/-diff$/, '')))
+    .sort()
 
 /**
  * The folder holding this run's captures: the newest `takeScreenshot/maestro/artifacts/shell-visual`

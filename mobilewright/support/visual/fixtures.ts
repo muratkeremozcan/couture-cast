@@ -31,7 +31,7 @@ interface Look
 }
 
 interface Pictures {
-  /** Saves the whole screen once two pictures in a row are the same. */
+  /** Saves the whole screen once two pictures in a row are the same. A name works once. */
   take: (name: string) => Promise<void>
   /** Waits until most of the screen has the brightness of this theme. */
   expectTheme: (scheme: 'light' | 'dark') => Promise<void>
@@ -94,6 +94,7 @@ export const test = kit.extend<{ look: Look; pictures: Pictures }>({
 
     await use({
       async take(name) {
+        if (taken.has(name)) throw new Error(`picture_taken_twice: ${name}`)
         const shows = async () => JSON.stringify(await screen.viewTree())
         const before = await shows()
         let last: Buffer | undefined
