@@ -30,6 +30,39 @@ export async function scrollDownTo(device: Device, recurse: Recurse, element: Lo
 }
 
 /**
+ * Scrolls a page until an element is all there, and looks above first. The tree cuts an element off at
+ * the edge of its page, and `scrollIntoViewIfNeeded()` accepts one of which a single line is left. A
+ * tap on that line hits nothing.
+ */
+export async function scrollWhole(
+  { screen, recurse }: Pick<ScreenContext, 'screen' | 'recurse'>,
+  page: Locator,
+  element: Locator
+) {
+  await recurse(
+    async () => {
+      const { y, height } = await page.boundingBox()
+      const box = (await element.isVisible()) ? await element.boundingBox() : undefined
+      const pastEnd = box !== undefined && box.y + box.height >= y + height
+      if (box && box.y > y && !pastEnd) return true
+      await screen.swipe(pastEnd ? 'up' : 'down', {
+        startY: y + height / 2,
+        distance: height * 0.3,
+        duration: 600,
+      })
+      return false
+    },
+    (reached) => reached,
+    {
+      timeout: 20_000,
+      interval: 250,
+      log: 'Scrolling the page to the whole element',
+      error: 'Scrolling the page did not reach the whole element',
+    }
+  )
+}
+
+/**
  * Scrolls a form until an element is clear of its end, with the keyboard still open. The form has to
  * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
  * reads as visible. An element past the end of the form is not in the tree at all. Tap it next.
