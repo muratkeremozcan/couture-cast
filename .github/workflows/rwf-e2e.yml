@@ -232,8 +232,8 @@ jobs:
           GITHUB_SHA: ${{ steps.expected_sha.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           # Preview only: production is not behind Vercel protection, and the
-          # preview config turns traces off whenever this is set because the
-          # bypass cookie it mints would be recorded in them.
+          # preview config turns traces off whenever this or the Supabase
+          # service-role key is set, since a trace would record them.
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ inputs.test_env == 'preview' && secrets.VERCEL_AUTOMATION_BYPASS_SECRET || '' }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           # O1 probe run only (opt-in for community-engagement-preview.spec.ts). The ids are
@@ -337,7 +337,7 @@ jobs:
         run: >-
           node scripts/check-artifact-secrets.mjs
           --names VERCEL_AUTOMATION_BYPASS_SECRET,VERCEL_TOKEN,DATABASE_URL_PROD,PROD_SYNTHETIC_MEMBER_PASSWORD,GH_TOKEN${{ inputs.test_env == 'preview' && ',SUPABASE_SERVICE_ROLE_KEY' || '' }}
-          ${{ inputs.test_env == 'prod' && '--reject-jwt' || '' }}
+          ${{ (inputs.test_env == 'prod' || inputs.test_env == 'preview') && '--reject-jwt' || '' }}
           --storage-state playwright/.auth/vercel-bypass.json
           playwright/artifacts playwright/playwright-report
 

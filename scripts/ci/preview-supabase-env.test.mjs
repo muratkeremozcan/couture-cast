@@ -232,7 +232,7 @@ test('the command fails with the reason when an input is missing', () => {
   assert.equal(result.stdout, '')
 })
 
-test('the preview E2E run gets the keys from this step and scans its artifacts for one', () => {
+test('the preview E2E run gets the keys from this step and scans its artifacts for them', () => {
   const workflow = parse(
     fs.readFileSync(
       new URL('../../.github/workflows/rwf-e2e.yml', import.meta.url),
@@ -260,5 +260,12 @@ test('the preview E2E run gets the keys from this step and scans its artifacts f
   assert.match(
     scan.run,
     /,GH_TOKEN\$\{\{ inputs\.test_env == 'preview' && ',SUPABASE_SERVICE_ROLE_KEY' \|\| '' \}\} /
+  )
+  // Preview runs mint real session tokens, which no secret name holds.
+  assert.ok(
+    scan.run.includes(
+      " ${{ (inputs.test_env == 'prod' || inputs.test_env == 'preview') && '--reject-jwt' || '' }} "
+    ),
+    'preview and prod refuse a JWT in an artifact'
   )
 })
