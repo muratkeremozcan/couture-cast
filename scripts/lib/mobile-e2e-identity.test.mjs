@@ -61,14 +61,13 @@ describe('the shared mobile end-to-end member', () => {
     assert.equal(requests.at(-1), 'DELETE /auth/v1/admin/users/auth-1')
   })
 
-  test('the Maestro runner and the Mobilewright fixture seed through this module', () => {
-    for (const file of ['../run-maestro.mjs', '../../mobilewright/fixtures/member.ts']) {
-      const source = readFileSync(new URL(file, import.meta.url), 'utf8')
-      const [, names, from] = source.match(
-        /import \{([^}]*createMobileE2EMember[^}]*)\} from '([^']+)'/
-      )
-      assert.match(from, /\/mobile-e2e-identity\.mjs$/, file)
-      assert.match(names, /removeMobileE2EMember/, file)
-    }
+  // mobilewright/fixtures/member.test.mjs holds the Mobilewright fixture to the same rule.
+  test('the Maestro runner seeds and removes its member through this module', () => {
+    const source = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const [, names] = source.match(
+      /import \{([^}]*)\} from '\.\/lib\/mobile-e2e-identity\.mjs'/
+    )
+    assert.match(names, /\bcreateMobileE2EMember\b/)
+    assert.match(names, /\bremoveMobileE2EMember\b/)
   })
 })
