@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   androidReversePorts,
   restoreAndroidReverse,
@@ -36,6 +37,15 @@ export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
   ]) {
     if (!env[key] || !js.includes(env[key])) throw new Error('local_bundle_required')
   }
+}
+
+/** Centre of the Wait button in a uiautomator dump, or null when there is no such dialog. */
+export function waitButton(xml) {
+  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0]
+  const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  if (!bounds) return null
+  const [left, top, right, bottom] = bounds.slice(1).map(Number)
+  return [Math.round((left + right) / 2), Math.round((top + bottom) / 2)].map(String)
 }
 
 export function androidDevice(serial, apk, hash, env) {
@@ -82,6 +92,14 @@ export function androidDevice(serial, apk, hash, env) {
           socket === 'localabstract:mobilecli-server'
       )
   if (servers().length || forwards().length) throw new Error('occupied_device')
+  const uiDump = () => {
+    try {
+      shell('uiautomator', 'dump', '/sdcard/mw-ui.xml')
+      return shell('cat', '/sdcard/mw-ui.xml')
+    } catch {
+      return '' // The dialog can close or redraw during the read; the loop reads again.
+    }
+  }
   const ports = androidReversePorts([4088, 8089, STORY68_AUTH_PROXY_PORT])
   return {
     id,
@@ -104,8 +122,53 @@ export function androidDevice(serial, apk, hash, env) {
       )
         throw new Error('apk_install_failed')
     },
-    launch() {
-      shell('am', 'start', '-W', '-n', bundle + '/.MainActivity')
+    /**
+     * A slow emulator boot leaves "System UI isn't responding" over every app until someone answers
+     * it. Taps Wait, as the Maestro flows do, until the screen has stayed clear for five seconds.
+     */
+    async settle(timeoutMs = 120_000) {
+      const deadline = Date.now() + timeoutMs
+      let answered = 0
+      let clearSince = null
+      while (Date.now() < deadline) {
+        if (
+          /mCurrentFocus=.*Application Not Responding/.test(shell('dumpsys', 'window'))
+        ) {
+          clearSince = null
+          const point = waitButton(uiDump())
+          if (point) {
+            shell('input', 'tap', ...point)
+            answered++
+          }
+        } else {
+          clearSince ??= Date.now()
+          if (Date.now() - clearSince >= 5000) return answered
+        }
+        await delay(1000)
+      }
+      throw new Error('device_not_responding')
+    },
+    /** What the device itself says about the front window and recent crashes. */
+    diagnose() {
+      const read = (...args) => {
+        try {
+          return shell(...args)
+        } catch (error) {
+          return `unavailable: ${error instanceof Error ? error.message : error}`
+        }
+      }
+      return [
+        read('dumpsys', 'window')
+          .split('\n')
+          .filter((line) => /mCurrentFocus|mFocusedApp/.test(line))
+          .join('\n'),
+        read('logcat', '-d', '-b', 'crash', '-t', '60'),
+        read('logcat', '-d', '-b', 'events', '-t', '4000')
+          .split('\n')
+          .filter((line) => /am_anr|am_crash|am_kill|am_proc_died/.test(line))
+          .slice(-30)
+          .join('\n'),
+      ].join('\n--\n')
     },
     close() {
       const errors = []
@@ -182,9 +245,6 @@ export function iosDevice(archive, hash, env, directory) {
         digest(fs.readFileSync(path.join(app, 'main.jsbundle')))
       )
         throw new Error('bundle_mismatch')
-    },
-    launch() {
-      sim('launch', id, bundle)
     },
     close() {
       try {

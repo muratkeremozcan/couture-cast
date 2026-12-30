@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { bundle, digest, verifyArtifact } from './device.mjs'
+import { bundle, digest, verifyArtifact, waitButton } from './device.mjs'
 
 const validEnv = {
   EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:4088',
@@ -75,4 +75,15 @@ describe('verifyArtifact fail-closed negative controls', () => {
       /local_bundle_required/
     )
   })
+})
+
+test('finds Wait on a not-responding dialog and leaves other dialogs alone', () => {
+  const button = (id, bounds) =>
+    `<node index="1" text="x" resource-id="android:id/${id}" class="android.widget.Button" bounds="${bounds}" />`
+  const dialog =
+    button('aerr_close', '[90,1200][990,1330]') +
+    button('aerr_wait', '[90,1330][990,1460]')
+  assert.deepEqual(waitButton(dialog), ['540', '1395'])
+  assert.equal(waitButton(button('button1', '[90,1330][990,1460]')), null)
+  assert.equal(waitButton(''), null)
 })

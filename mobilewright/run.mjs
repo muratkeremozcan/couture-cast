@@ -152,6 +152,8 @@ async function exercise() {
   )
   report.stage = 'health'
   await ready()
+  report.stage = 'settle'
+  report.notRespondingDialogs = (await device.settle?.()) ?? 0
   mark('ready')
   const since = Date.now()
   report.setupMs = since - started
@@ -234,6 +236,19 @@ function redact(raw) {
 
 const sanitizePublicError = (raw) => redact(raw).slice(0, 200)
 
+/** The element tree Mobilewright attached to its JSON report when the test failed. */
+function screenAtFailure() {
+  const file = join(directory, 'results', 'report.json')
+  if (!fs.existsSync(file)) return 'no report'
+  const trees = []
+  JSON.parse(fs.readFileSync(file, 'utf8'), (key, value) => {
+    if (value?.name === 'view-tree-on-failure' && value.body)
+      trees.push(Buffer.from(value.body, 'base64').toString('utf8'))
+    return value
+  })
+  return trees.join('\n') || 'no element tree'
+}
+
 /** Saves redacted driver log tails for CI. The auth and API service logs stay private. */
 function saveFailureLogs() {
   const destination = process.env.MW_FAILURE_DIR
@@ -248,9 +263,12 @@ function saveFailureLogs() {
     const text = fs.readFileSync(join(directory, name), 'utf8')
     return `===== ${name} =====\n${redact(text).split('\n').slice(-120).join('\n')}`
   })
+  body.push(`===== screen at failure =====\n${redact(screenAtFailure())}`)
+  if (platform === 'android')
+    body.push(`===== device at failure =====\n${redact(device?.diagnose?.() ?? '')}`)
   fs.mkdirSync(destination, { recursive: true })
   fs.writeFileSync(
-    join(destination, `${platform}-${scope}.log`),
+    join(destination, `${platform}-${scope}-${started}.log`),
     [`stage=${report.stage} error=${report.error}`, ...body].join('\n\n') + '\n'
   )
 }

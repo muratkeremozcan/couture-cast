@@ -1,7 +1,7 @@
 # Move native UI tests from Maestro to Mobilewright
 
 Decided 2026-12-29 by Murat, on the condition that Mobilewright proved stable in CI.
-It did, so the migration goes ahead.
+It did after three fixes, described below, so the migration goes ahead.
 
 ## Results
 
@@ -21,9 +21,29 @@ Maestro's one failure was a lost driver connection in `signin-request.yaml`, the
 been failing the nightly. The report files it as `unknown`; the diagnostics carry the
 `driver-connection` signature.
 
-Before the scored runs, one unscored iOS sign-in failed in Mobilewright with
-`keyboard hide failed: inject agent: lldb timed out after 30s`.
-It did not recur in the 10 runs above.
+## Runs without Maestro
+
+In the table above both tools shared one emulator, so a Maestro run often came first and warmed
+it up. Alone on a fresh emulator, Mobilewright 1.5.0 did worse:
+
+- The first run of its own CI job failed both tests. The signed-out welcome never appeared.
+- On 12 fresh emulators, 23 of 24 runs passed. `keyboard.hide()` timed out in the driver once. The
+  same call had failed once on iOS with `lldb timed out after 30s`.
+- On [18 more](https://github.com/muratkeremozcan/couture-cast/actions/runs/52633773629), 16
+  emulators passed all 96 runs and two failed all 12 of theirs. Android's "System UI isn't
+  responding" dialog covered the app. A slow boot had raised it before our app was installed.
+
+Three changes followed:
+
+- Device setup taps Wait on that dialog, as the Maestro flows already did. If the dialog keeps
+  coming back, setup fails by name.
+- The tests no longer call `keyboard.hide()`.
+- Mobilewright is now 1.6.0, which stopped using `lldb` on Apple silicon simulators.
+
+After them, Mobilewright alone passed
+[108 of 108](https://github.com/muratkeremozcan/couture-cast/actions/runs/52640972006) on 18 fresh
+emulators, and one of those had the dialog. iOS sign-in passed 15 of 15 on a local Mac.
+A failed run now saves the screen contents and the device's crash log.
 
 A planted bug that kept a garment on Cotton failed both tools at the same assertion. That check
 ran on a local Android emulator.
@@ -31,8 +51,8 @@ ran on a local Android emulator.
 ## What this does not show
 
 - **Reliability gap.** One failure against none is too few to say Mobilewright is more reliable.
-  100 clean sign-ins still allow a failure rate of up to 3.7%.
-- **iOS in CI.** The iOS runs were local, and 10 passes allow a failure rate of up to 28%.
+  108 clean runs still allow a failure rate of up to 3.4%.
+- **iOS in CI.** The iOS runs were local, and few.
 - **The nightly's debug build.** The comparison used the release build only.
 - **CI cost against today's PR suite.** The protocol asked for a comparison with Maestro on Expo
   Go. It was not run. Mobilewright needs a standalone build, which took 13 to 17 minutes.

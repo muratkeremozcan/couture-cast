@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@mobilewright/cli": "1.5.0",
-    "@mobilewright/mcp": "1.5.0",
-    "@mobilewright/test": "1.5.0",
+    "@mobilewright/cli": "1.6.0",
+    "@mobilewright/mcp": "1.6.0",
+    "@mobilewright/test": "1.6.0",
     "@playwright/test": "1.64.1",
     "@seontechnologies/playwright-utils": "4.7.0",
-    "mobilewright": "1.5.0",
+    "mobilewright": "1.6.0",
     "playwright": "1.64.1"
   }
 }

@@ -31,9 +31,10 @@ export interface FillFieldOptions {
 }
 
 /**
- * Pure UI action helper: fills a masked native input, records non-sensitive timing/focus
- * telemetry, polls via playwright-utils recurse without ever exposing raw field values, and
- * dismisses the software keyboard.
+ * Pure UI action helper: fills a masked native input, records how long that took,
+ * polls via playwright-utils recurse without ever exposing raw field values.
+ * The keyboard stays open: `keyboard.hide()` timed out in the driver on both platforms, and the
+ * button below the field can be tapped without it.
  */
 export async function fillMaskedField({
   screen,
@@ -46,11 +47,7 @@ export async function fillMaskedField({
   const start = Date.now()
   await input.fill(value, { mask: true })
   const fillMs = Date.now() - start
-  mobileRuntime.mark(`${testId}-filled`, {
-    fillMs,
-    focused: await input.isFocused(),
-    keyboard: await screen.keyboard.isVisible(),
-  })
+  mobileRuntime.mark(`${testId}-filled`, { fillMs })
   await recurse(
     async () => {
       const actual =
@@ -65,7 +62,6 @@ export async function fillMaskedField({
       error: `Masked field ${testId} did not match expected value within ${FIELD_SYNC_TIMEOUT_MS}ms`,
     }
   )
-  await screen.keyboard.hide()
   mobileRuntime.mark(`${testId}-checked`)
 }
 

@@ -50,6 +50,7 @@ Three differences from Playwright on the web:
 
 Install once with `npm ci` at the repo root and `npm --prefix mobilewright ci`.
 You also need Docker, local Supabase, built packages and API, and `ANDROID_HOME` set, even for iOS.
+For Android, put `platform-tools` and `build-tools/36.0.0` on your `PATH`.
 
 Android needs a booted API 36 Pixel 6 emulator whose name starts with `cc-mw-poc-`.
 iOS creates and deletes its own simulator.
