@@ -145,7 +145,7 @@ test('withdraws a log that holds something private, with its pictures', (t) => {
   save('ios-11.log', 'clean')
   save('ios-11-1.png', 'PNG')
   assert.throws(() => withdrawPrivate(published, directory), {
-    message: 'private_value_in_report: ios-10.log (email)',
+    message: 'private_value_in_report: ios-10.log (email) at line 1',
   })
   assert.deepEqual(fs.readdirSync(published).sort(), ['ios-11-1.png', 'ios-11.log'])
   withdrawPrivate(published, directory)
