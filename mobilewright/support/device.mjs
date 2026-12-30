@@ -1,0 +1,257 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  androidReversePorts,
+  restoreAndroidReverse,
+} from '../../scripts/lib/story68-native-safety.mjs'
+import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
+import { STORY68_AUTH_PROXY_PORT } from '../../scripts/lib/story68-public-build-env.mjs'
+
+export const bundle = 'com.couturecast.story68'
+export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const exec = (command, ...args) =>
+  execFileSync(command, args, {
+    encoding: 'utf8',
+    timeout: 120_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 8 * 1024 * 1024,
+  }).trim()
+const sim = (...args) => exec('xcrun', 'simctl', ...args)
+const plist = (file, key) => exec('/usr/libexec/PlistBuddy', '-c', 'Print :' + key, file)
+
+export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
+  if (
+    appId !== bundle ||
+    debuggable ||
+    !/^[a-f0-9]{64}$/.test(hash) ||
+    digest(bytes) !== hash
+  )
+    throw new Error('invalid_release')
+  for (const key of [
+    'EXPO_PUBLIC_API_BASE_URL',
+    'EXPO_PUBLIC_SUPABASE_URL',
+    'EXPO_PUBLIC_SUPABASE_ANON_KEY',
+  ]) {
+    if (!env[key] || !js.includes(env[key])) throw new Error('local_bundle_required')
+  }
+}
+
+/** Centre of the Wait button in a uiautomator dump, or null when there is no such dialog. */
+export function waitButton(xml) {
+  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0]
+  const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  if (!bounds) return null
+  const [left, top, right, bottom] = bounds.slice(1).map(Number)
+  return [Math.round((left + right) / 2), Math.round((top + bottom) / 2)].map(String)
+}
+
+export function androidDevice(serial, apk, hash, env) {
+  if (!/^emulator-\d{4}$/.test(serial)) throw new Error('emulator_required')
+  const adb = (...args) => exec('adb', '-s', serial, ...args)
+  const shell = (...args) => adb('shell', ...args)
+  const id = adb('emu', 'avd', 'name').split(/\r?\n/)[0]
+  if (
+    !/^cc-mw-poc-[a-zA-Z0-9_-]+$/.test(id) ||
+    shell('getprop', 'sys.boot_completed') !== '1' ||
+    shell('getprop', 'ro.build.version.sdk') !== '36' ||
+    !shell('wm', 'size').endsWith('1080x2400')
+  )
+    throw new Error('dedicated_api36_pixel_required')
+  const abi = shell('getprop', 'ro.product.cpu.abi')
+  const badging = exec('aapt', 'dump', 'badging', apk)
+  if (!badging.includes("native-code: '" + abi + "'")) throw new Error('abi_mismatch')
+  verifyArtifact({
+    bytes: fs.readFileSync(apk),
+    hash,
+    env,
+    appId: badging.match(/^package: name='([^']+)'/m)?.[1],
+    debuggable: badging.includes('application-debuggable'),
+    js: execFileSync('unzip', ['-p', apk, 'assets/index.android.bundle'], {
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  })
+  // mobilecli 1.0.30 keeps an accessibility session alive after its host exits.
+  // Only reap a server created on this dedicated emulator during this run.
+  const servers = () =>
+    [
+      ...shell('ps', '-A', '-o', 'PID,ARGS').matchAll(
+        /^ *([0-9]+) app_process \/ com\.mobilenext\.mobilecli\.DeviceServer(?: |$)/gm
+      ),
+    ].map((match) => match[1])
+  const forwards = () =>
+    adb('forward', '--list')
+      .split('\n')
+      .map((line) => line.split(' '))
+      .filter(
+        ([device, port, socket]) =>
+          device === serial &&
+          /^tcp:\d+$/.test(port) &&
+          socket === 'localabstract:mobilecli-server'
+      )
+  if (servers().length || forwards().length) throw new Error('occupied_device')
+  const uiDump = () => {
+    try {
+      shell('uiautomator', 'dump', '/sdcard/mw-ui.xml')
+      return shell('cat', '/sdcard/mw-ui.xml')
+    } catch {
+      return '' // The dialog can close or redraw during the read; the loop reads again.
+    }
+  }
+  const ports = androidReversePorts([4088, 8089, STORY68_AUTH_PROXY_PORT])
+  return {
+    id,
+    serial,
+    abi,
+    install() {
+      for (const key of [
+        'window_animation_scale',
+        'transition_animation_scale',
+        'animator_duration_scale',
+      ])
+        shell('settings', 'put', 'global', key, '0')
+      restoreAndroidReverse({ adb: 'adb', device: serial, ports })
+      adb('install', '-r', apk)
+      const installed = shell('pm', 'path', bundle).replace(/^package:/, '')
+      if (
+        !/^\/data\/app\/[\w=~./+-]+\/base\.apk$/.test(installed) ||
+        shell('sha256sum', installed).split(' ')[0] !== hash ||
+        shell('pm', 'clear', bundle) !== 'Success'
+      )
+        throw new Error('apk_install_failed')
+    },
+    /**
+     * A slow emulator boot leaves "System UI isn't responding" over every app until someone answers
+     * it. Taps Wait, as the Maestro flows do, until the screen has stayed clear for five seconds.
+     */
+    async settle(timeoutMs = 120_000) {
+      const deadline = Date.now() + timeoutMs
+      let answered = 0
+      let clearSince = null
+      while (Date.now() < deadline) {
+        if (
+          /mCurrentFocus=.*Application Not Responding/.test(shell('dumpsys', 'window'))
+        ) {
+          clearSince = null
+          const point = waitButton(uiDump())
+          if (point) {
+            shell('input', 'tap', ...point)
+            answered++
+          }
+        } else {
+          clearSince ??= Date.now()
+          if (Date.now() - clearSince >= 5000) return answered
+        }
+        await delay(1000)
+      }
+      throw new Error('device_not_responding')
+    },
+    /** What the device itself says about the front window and recent crashes. */
+    diagnose() {
+      const read = (...args) => {
+        try {
+          return shell(...args)
+        } catch (error) {
+          return `unavailable: ${error instanceof Error ? error.message : error}`
+        }
+      }
+      return [
+        read('dumpsys', 'window')
+          .split('\n')
+          .filter((line) => /mCurrentFocus|mFocusedApp/.test(line))
+          .join('\n'),
+        read('logcat', '-d', '-b', 'crash', '-t', '60'),
+        read('logcat', '-d', '-b', 'events', '-t', '4000')
+          .split('\n')
+          .filter((line) => /am_anr|am_crash|am_kill|am_proc_died/.test(line))
+          .slice(-30)
+          .join('\n'),
+      ].join('\n--\n')
+    },
+    close() {
+      const errors = []
+      const bestEffort = (fn) => {
+        try {
+          fn()
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : String(error))
+        }
+      }
+      for (const pid of servers()) bestEffort(() => shell('kill', pid))
+      for (const [, port] of forwards())
+        bestEffort(() => adb('forward', '--remove', port))
+      const hasPackage = () => {
+        try {
+          return Boolean(shell('pm', 'path', bundle))
+        } catch {
+          return false
+        }
+      }
+      if (hasPackage()) {
+        bestEffort(() => {
+          if (adb('uninstall', bundle) !== 'Success') throw new Error('uninstall_failed')
+        })
+      }
+      for (const port of ports)
+        bestEffort(() => adb('reverse', '--remove', 'tcp:' + port))
+      if (hasPackage()) errors.push('uninstall_failed')
+      if (servers().length || forwards().length) errors.push('device_server_leak')
+      if (errors.length) throw new Error(errors.join('; '))
+    },
+  }
+}
+
+export function iosDevice(archive, hash, env, directory) {
+  if (digest(fs.readFileSync(archive)) !== hash) throw new Error('archive_hash_mismatch')
+  const unpacked = fs.mkdtempSync(path.join(directory, 'app-'))
+  const app = path.join(unpacked, 'CoutureCastStory68.app')
+  exec('ditto', '-x', '-k', archive, unpacked)
+  const info = path.join(app, 'Info.plist')
+  if (plist(info, 'DTPlatformName') !== 'iphonesimulator')
+    throw new Error('simulator_required')
+  verifyArtifact({
+    bytes: fs.readFileSync(archive),
+    hash,
+    env,
+    appId: plist(info, 'CFBundleIdentifier'),
+    debuggable: !fs.existsSync(path.join(app, 'main.jsbundle')),
+    js: fs.readFileSync(path.join(app, 'main.jsbundle')),
+  })
+  const runtime =
+    process.env.MW_IOS_RUNTIME ||
+    process.env.CC68_IOS_RUNTIME ||
+    'com.apple.CoreSimulator.SimRuntime.iOS-27-3'
+  if (!/^com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(?:-\d+)+$/.test(runtime))
+    throw new Error('invalid_ios_runtime')
+  const id = sim(
+    'create',
+    'cc-mw-poc-' + randomUUID(),
+    'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+    runtime
+  )
+  return {
+    id,
+    serial: id,
+    abi: process.arch,
+    install() {
+      sim('boot', id)
+      sim('bootstatus', id, '-b')
+      sim('install', id, app)
+      const installed = sim('get_app_container', id, bundle, 'app')
+      if (
+        digest(fs.readFileSync(path.join(installed, 'main.jsbundle'))) !==
+        digest(fs.readFileSync(path.join(app, 'main.jsbundle')))
+      )
+        throw new Error('bundle_mismatch')
+    },
+    close() {
+      try {
+        stopIosDriver(id)
+      } finally {
+        sim('delete', id)
+      }
+    },
+  }
+}
