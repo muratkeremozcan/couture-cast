@@ -57,6 +57,7 @@ on:
       - '!mobilewright/**/*.md'
       - .github/workflows/mobilewright.yml
       - scripts/ci/mobilewright-lane.mjs
+      - scripts/ci/mobilewright-lane.test.mjs
       - scripts/ci/mobilewright-plan.mjs
       - playwright/scripts/burn-in-changed.ts
       - .github/actions/standalone-app/**
@@ -211,10 +212,10 @@ jobs:
           sudo udevadm settle --timeout=30
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Install Android API 36 system image and build-tools
+      - name: Install Android API ${{ matrix.job.api }} system image and build-tools
         timeout-minutes: 8
         env:
-          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64 build-tools;36.0.0
+          SDK_PACKAGES: system-images;android-${{ matrix.job.api }};${{ matrix.job.target }};x86_64 build-tools;36.0.0
         run: bash scripts/ci/android-sdk-install.sh
       - name: Start local Supabase
         id: supabase
@@ -272,9 +273,9 @@ jobs:
           MW_SIGN_INS: ${{ inputs.sign-ins }}
           MW_TEST_ARGS: ${{ matrix.job.args }}
         with:
-          api-level: 36
+          api-level: ${{ matrix.job.api }}
           avd-name: cc-mw-poc-ci
-          target: google_apis_playstore
+          target: ${{ matrix.job.target }}
           arch: x86_64
           profile: ${{ matrix.job.profile }}
           ram-size: 4096M

@@ -20,8 +20,14 @@ const report = (...tests) => ({
         tests: [
           {
             status,
+            expectedStatus: 'passed',
             annotations: [],
-            results: [{ errors: error ? [{ message: error }] : [] }],
+            results: [
+              {
+                status: status === 'expected' ? 'passed' : 'failed',
+                errors: error ? [{ message: error }] : [],
+              },
+            ],
           },
         ],
       })),
@@ -34,6 +40,18 @@ describe('the result of a run', () => {
   test('passes when every selected test ran and passed', () => {
     verifyReport(report({ id: 'auth' }, { id: 'sanity' }), selected('auth', 'sanity'))
   })
+
+  for (const [name, attempts] of [
+    ['no attempt', []],
+    ['a failed attempt', ['failed']],
+    ['an interrupted attempt', ['interrupted']],
+    ['two passes', ['passed', 'passed']],
+  ])
+    test(`rejects an expected outcome with ${name}`, () => {
+      const parsed = report({ id: 'save' })
+      parsed.suites[0].specs[0].tests[0].results = attempts.map((status) => ({ status }))
+      assert.throws(() => verifyReport(parsed, selected('save')), /tests_failed/)
+    })
 
   for (const [name, actual, wanted, error] of [
     ['a run without tests', report(), selected('auth'), /^Error: no_tests_ran$/],

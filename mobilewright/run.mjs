@@ -189,7 +189,7 @@ async function exercise() {
   const publicEnv = read('public-build-env')
   device =
     platform === 'android'
-      ? androidDevice(target, artifact, hash, publicEnv, ports)
+      ? androidDevice(target, artifact, hash, publicEnv, ports, testArgs)
       : iosDevice(artifact, hash, publicEnv, directory)
   report.abi = device.abi
   report.device = digest(device.id)

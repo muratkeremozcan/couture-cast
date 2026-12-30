@@ -20,10 +20,27 @@ export function selection(args) {
 
 const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ').trim()
 
-/** The innermost step that failed, by its title. */
-function failedStep({ steps = [] }) {
-  const step = steps.findLast(({ error }) => error)
+/** log.step writes a heading and a completed step beside the actions it names. */
+function failedStep({ steps = [], stdout = [], errors = [] }) {
+  const index = steps.findLastIndex(({ error }) => error)
+  if (index < 0 && !errors.length) return
+  const output = oneLine(stdout.map(({ text }) => text).join(''))
+  const heading = steps
+    .slice(0, index < 0 ? steps.length : index)
+    .findLast(({ title }) => output.includes(`==== ${oneLine(title)} ====`))
+  if (heading) return oneLine(heading.title)
+  const step = steps[index]
   return step && (failedStep(step) ?? oneLine(step.title))
+}
+
+/** Playwright calls a failed assertion under test.fail() an expected outcome. */
+function outcome({ status, expectedStatus, results = [] }) {
+  if (status !== 'expected') return status
+  return expectedStatus === 'passed' &&
+    results.length === 1 &&
+    results[0].status === 'passed'
+    ? 'expected'
+    : 'unexpected'
 }
 
 /** Every test in a Playwright JSON report. Each repeat of a test has its own id. */
@@ -36,7 +53,12 @@ export const testsIn = (report) => {
         line: spec.line,
         title: spec.title,
         annotations: test.annotations ?? [],
-        status: test.status,
+        status: outcome(test),
+        failedOnce:
+          test.status === 'unexpected' &&
+          test.expectedStatus === 'passed' &&
+          test.results?.length === 1 &&
+          test.results[0].status === 'failed',
         errors: (test.results ?? []).flatMap((result) =>
           [result.error, ...(result.errors ?? [])].filter(Boolean)
         ),
@@ -94,12 +116,12 @@ export function listTests(framework, args = []) {
   }
 }
 
-const failedIn = (report) =>
-  testsIn(report).filter((test) => ['unexpected', 'flaky'].includes(test.status))
+const failedIn = (tests) =>
+  tests.filter((test) => ['unexpected', 'flaky'].includes(test.status))
 
 /** Each failed test with the step it failed at and its errors. */
 export const failuresIn = (report) =>
-  failedIn(report).map(({ id, file, line, title, step, causes }) => ({
+  failedIn(testsIn(report)).map(({ id, file, line, title, step, causes }) => ({
     id,
     test: `${file}:${line} ${title}`,
     step,
@@ -130,7 +152,8 @@ export function selectTests(framework, args) {
 export function verifyReport(report, selected, allowed = new Set()) {
   const ran = testsIn(report)
   if (selected.length && !ran.length) throw new Error('no_tests_ran')
-  const failed = failedIn(report).filter((test) => !allowed.has(test.id))
+  const diagnosed = (test) => test.failedOnce && allowed.has(test.id)
+  const failed = failedIn(ran).filter((test) => !diagnosed(test))
   if (failed.length)
     throw new Error(
       `tests_failed: ${failed.flatMap((test) => test.causes)[0] || 'unknown'}`
@@ -138,10 +161,11 @@ export function verifyReport(report, selected, allowed = new Set()) {
   // An error outside any test, such as a run that took too long.
   if (report.errors?.length)
     throw new Error(`run_failed: ${oneLine(report.errors[0].message ?? 'unknown')}`)
-  const done = new Set([
-    ...ran.filter((test) => test.status === 'expected').map((test) => test.id),
-    ...allowed,
-  ])
+  const done = new Set(
+    ran
+      .filter((test) => test.status === 'expected' || diagnosed(test))
+      .map((test) => test.id)
+  )
   const missing = selected.filter((test) => !done.has(test.id))
   if (missing.length)
     throw new Error(

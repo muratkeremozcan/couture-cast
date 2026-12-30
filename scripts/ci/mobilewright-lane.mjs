@@ -224,16 +224,36 @@ export async function postComment(body, { repository, pullRequest, token, api, f
   }
 }
 
+/** A rerun adds a time but cannot stand in for a missing shard. A single job has no suffix. */
+function slowestShard(jobs) {
+  const groups = new Map()
+  let slowest = 0
+  for (const job of jobs) {
+    const match = /^((?:Android|Visual) specs)(?:, shard (\d+) of (\d+))?$/.exec(job.name)
+    if (!match) continue
+    const [, label, index = '1', count = '1'] = match
+    const total = Number(count)
+    const shard = Number(index)
+    const group = groups.get(label) ?? { total, seen: new Set() }
+    if (group.total !== total || shard < 1 || shard > total)
+      throw new Error(`mobilewright_timing_invalid_shard:${job.name}`)
+    groups.set(label, group)
+    if (job.conclusion === 'skipped') continue
+    const elapsed = new Date(job.completed_at) - new Date(job.started_at)
+    if (job.started_at == null || !(elapsed > 0))
+      throw new Error(`mobilewright_timing_invalid_time:${job.name}`)
+    group.seen.add(shard)
+    slowest = Math.max(slowest, elapsed)
+  }
+  for (const [label, { total, seen }] of groups)
+    if (seen.size !== total)
+      throw new Error(`mobilewright_timing_incomplete:${label}:${seen.size} of ${total}`)
+  return groups.has('Android specs') ? slowest / 60_000 : 0
+}
+
 /** The slowest suite shard of each run in minutes, against the limit for its 95th percentile. */
 export function shardTiming(runs) {
-  const minutes = runs.map(
-    (jobs) =>
-      Math.max(
-        ...jobs
-          .filter(({ name }) => name.startsWith('Android specs, shard'))
-          .map((job) => new Date(job.completed_at) - new Date(job.started_at))
-      ) / 60_000
-  )
+  const minutes = runs.map(slowestShard)
   if (minutes.length < NIGHTLY_RUNS || !minutes.every((value) => value > 0))
     throw new Error(`mobilewright_timing_runs_required:${minutes.length}`)
   const slowest = p95(minutes)
@@ -244,16 +264,20 @@ function timing() {
   const gh = (...args) =>
     JSON.parse(execFileSync('gh', args, { cwd: root, encoding: 'utf8' }))
   const nightly = gh(
-    ...'run list --workflow mobilewright.yml --event schedule --status success'.split(
+    ...'run list --workflow mobilewright.yml --event schedule --status completed'.split(
       ' '
     ),
     ...['--limit', String(NIGHTLY_RUNS), '--json', 'databaseId']
   )
   const result = shardTiming(
-    nightly.map(
-      ({ databaseId }) =>
-        gh('api', `repos/{owner}/{repo}/actions/runs/${databaseId}/jobs?per_page=100`)
-          .jobs
+    // Keep the original shard times even when a rerun replaced a timed-out job.
+    nightly.map(({ databaseId }) =>
+      gh(
+        'api',
+        '--paginate',
+        '--slurp',
+        `repos/{owner}/{repo}/actions/runs/${databaseId}/jobs?filter=all&per_page=100`
+      ).flatMap((page) => page.jobs)
     )
   )
   console.log(JSON.stringify({ shardTiming: result }))

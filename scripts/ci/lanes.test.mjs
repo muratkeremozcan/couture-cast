@@ -326,6 +326,10 @@ test('the Mobilewright workflow runs for its whole folder, through ci.sh', () =>
     readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
   )
   assert.ok(on.pull_request.paths.includes('mobilewright/**'))
+  assert.ok(
+    matchesAny(mobilewrightLaneTest, on.pull_request.paths),
+    `${mobilewrightLaneTest} alone must wake Mobilewright`
+  )
   const scripts = Object.values(jobs)
     .flatMap((job) => job.steps)
     .map((step) => step.with?.script)
@@ -338,13 +342,18 @@ test('the Mobilewright workflow runs for its whole folder, through ci.sh', () =>
   assert.ok(jobs.plan.steps.some(({ run }) => run === 'npm run test:mobilewright:unit'))
   assert.ok(jobs['run-android'].needs.includes('plan'))
   assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
-  for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
+  const checks = npm['test:mobilewright:unit'].split(' && ')
+  for (const [test, input, command] of READ_IN_ITS_OWN_WORKFLOW) {
+    assert.ok(matchesAny(input, on.pull_request.paths), `${input} must wake Mobilewright`)
     assert.ok(
-      [`node ${test.replace('.test.', '.')} `, ` ${test} `].some((run) =>
-        npm['test:mobilewright:unit'].includes(run)
-      ),
+      command
+        ? checks.includes(command)
+        : checks.some(
+            (run) => run.startsWith('node --test ') && run.split(/\s+/).includes(test)
+          ),
       test
     )
+  }
 })
 
 test('any mobile source wakes the RevenueCat bundle scan', () => {
@@ -620,6 +629,8 @@ test('the read guard follows imports to the files an imported module reads', () 
   )
 })
 
+const mobilewrightLaneTest = 'scripts/ci/mobilewright-lane.test.mjs'
+
 // Paths a test names only as sample input to the code it tests.
 const NOT_READ = [
   ['apps/api/integration/vercel-storage.spec.ts', 'apps/web/src/app/page.tsx'],
@@ -629,14 +640,27 @@ const NOT_READ = [
     'scripts/ci/share-card-paths.test.mjs',
     '_bmad-output/test-artifacts/ci-cd-pipeline.md',
   ],
+  // needsSuite matches these example changes against the workflow's path filters.
+  [mobilewrightLaneTest, 'mobilewright/tests/guest/guest-preview.spec.ts'],
+  [mobilewrightLaneTest, 'mobilewright/coverage/pending/CC-10.9.json'],
+  [mobilewrightLaneTest, 'mobilewright/support/tests.test.mjs'],
+  [mobilewrightLaneTest, 'mobilewright/README.md'],
+  [mobilewrightLaneTest, 'mobilewright/fixtures/evidence.ts'],
+  [mobilewrightLaneTest, 'mobilewright/package-lock.json'],
 ]
 
-// Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
-// them: `test:mobilewright:unit`, in its plan job, runs the Maestro dispatch rule and the
-// standalone app's tests.
+// The Mobilewright workflow test above checks that each input triggers the plan job
+// and that test:mobilewright:unit runs the corresponding check.
 const READ_IN_ITS_OWN_WORKFLOW = [
-  ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],
+  [
+    'scripts/ci/maestro-dispatch-only.test.mjs',
+    'mobilewright/package.json',
+    'node scripts/ci/maestro-dispatch-only.mjs',
+  ],
   ['scripts/ci/standalone-app.test.mjs', 'mobilewright/ci.sh'],
+  [mobilewrightLaneTest, 'mobilewright/support/sign-in-result.mjs'],
+  [mobilewrightLaneTest, 'mobilewright/support/tests.mjs'],
+  [mobilewrightLaneTest, 'playwright/scripts/burn-in-changed.ts'],
 ]
 
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {

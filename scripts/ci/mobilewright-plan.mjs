@@ -41,6 +41,8 @@ const PROJECTS = [
     project: 'android',
     label: 'Android',
     profile: 'pixel_6',
+    api: 36,
+    target: 'google_apis_playstore',
     history: 'mobilewright-android',
     shards: SUITE_SHARDS,
   },
@@ -49,6 +51,8 @@ const PROJECTS = [
     project: 'visual',
     label: 'Visual',
     profile: 'small_phone',
+    api: 34,
+    target: 'google_apis',
     history: 'mobilewright-visual',
     shards: 1,
   },
@@ -87,7 +91,7 @@ export const needsSuite = (changed, paths) =>
  */
 function groupsOf(id, kind, args, shards, list) {
   return PROJECTS.flatMap((entry) => {
-    const { project, profile, history } = entry
+    const { project, profile, api, target, history } = entry
     const chosen = [`--project=${project}`, ...args]
     const tests = list(chosen).map(({ id: test, file, title }) => ({
       id: test,
@@ -101,6 +105,8 @@ function groupsOf(id, kind, args, shards, list) {
       id: `${project}-${id}-${index + 1}`,
       name: total > 1 ? `${label}, shard ${index + 1} of ${total}` : label,
       profile,
+      api,
+      target,
       history,
       // One argument a line, so none of them passes through a shell.
       args: shardCommand(['test', ...chosen], `${index + 1}/${total}`)

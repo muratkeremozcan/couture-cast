@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { testsIn } from './tests.mjs'
+import { failuresIn, testsIn, verifyReport } from './tests.mjs'
 
 const framework = path.resolve(import.meta.dirname, '..')
 const ROUTES = {
@@ -69,23 +69,30 @@ export default defineConfig({
   ],
 })`
 
-const SPECS = `
+const specs = (markFailure) => `
 import { expect, test } from '@mobilewright/test'
+import { captureTestContext, log } from '@seontechnologies/playwright-utils/log'
 test('passes', async ({ device, screen, bundleId, platform }) => {
   expect([device.id, bundleId, platform]).toEqual(['phone', 'app.under.test', 'android'])
   await screen.getByTestId('save').tap()
 })
 test('fails', async ({ screen }) => {
+  ${markFailure ? 'test.fail()' : ''}
+  captureTestContext(test.info())
+  await log.step('Open the form')
+  await screen.getByTestId('save').tap()
+  await log.step('Save the change')
+  await expect(screen.getByTestId('save')).toBeVisible()
   await expect(screen.getByTestId('save')).toHaveText('Saved')
 })`
 
 /** Runs both commands with the same arguments and returns what each one left behind. */
-function runBoth(t, args) {
+function runBoth(t, args, { markFailure = false } = {}) {
   const folder = fs.mkdtempSync(path.join(framework, 'test-route-'))
   t.after(() => fs.rmSync(folder, { recursive: true }))
   fs.writeFileSync(path.join(folder, 'driver.mjs'), DRIVER)
   fs.writeFileSync(path.join(folder, 'mobilewright.config.ts'), CONFIG)
-  fs.writeFileSync(path.join(folder, 'app.spec.ts'), SPECS)
+  fs.writeFileSync(path.join(folder, 'app.spec.ts'), specs(markFailure))
   return Object.entries(ROUTES).map(([name, [bin, ...command]]) => {
     const report = path.join(folder, `${name}.json`)
     const calls = path.join(folder, `${name}.jsonl`)
@@ -109,6 +116,7 @@ function runBoth(t, args) {
     const parsed = JSON.parse(read(report) || '{}')
     return {
       name,
+      parsed,
       status,
       output: stdout + stderr,
       calls: read(calls)
@@ -181,7 +189,7 @@ describe("Playwright's command does what Mobilewright's does", () => {
     })
 
   test('and the runs use the device, the screen and the failure evidence', (t) => {
-    const [, { calls, report }] = runBoth(t, ['--project=android'])
+    const [, { calls, report, parsed }] = runBoth(t, ['--project=android'])
     const names = calls.map(([call]) => call)
     for (const call of ['allocate', 'connect', 'settings', 'launch', 'tap', 'release'])
       assert.ok(names.includes(call), call)
@@ -189,6 +197,21 @@ describe("Playwright's command does what Mobilewright's does", () => {
       [],
       ['error-context', 'screenshot-on-failure', 'view-tree-on-failure'],
     ])
+    assert.equal(failuresIn(parsed)[0].step, 'Save the change')
+  })
+
+  test('a failing assertion marked test.fail() still fails the lane', (t) => {
+    const [, { status, parsed, report, output }] = runBoth(
+      t,
+      ['--project=android', '--grep=fails'],
+      { markFailure: true }
+    )
+    assert.equal(status, 0, output)
+    assert.equal(report.stats.expected, 1)
+    const [{ id, status: outcome }] = report.tests
+    assert.throws(() => verifyReport(parsed, [{ id }]), /tests_failed: .*Saved/)
+    assert.equal(outcome, 'unexpected')
+    assert.equal(failuresIn(parsed)[0].step, 'Save the change')
   })
 
   test('and adds the reporter that only Playwright takes', (t) => {

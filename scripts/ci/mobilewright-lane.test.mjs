@@ -3,6 +3,7 @@
 // The rules of the lane without a device or a browser. mobilewright/support/burn-in.test.mjs runs
 // real Playwright shards through them.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -49,18 +50,22 @@ describe('the plan', () => {
       id: 'android-specs-2',
       name: 'Android specs, shard 2 of 6',
       profile: 'pixel_6',
+      api: 36,
+      target: 'google_apis_playstore',
       history: 'mobilewright-android',
       args: '--project=android\n--shard=2/6',
     })
   })
 
-  test('gives the visual specs one small phone and a history of their own', () => {
+  test('runs visual specs on the API 34 small phone with their own history', () => {
     const [, visual] = planGroups({}, listing(13, { visual: 12 }))
     assert.deepEqual(visual.jobs, [
       {
         id: 'visual-specs-1',
         name: 'Visual specs',
         profile: 'small_phone',
+        api: 34,
+        target: 'google_apis',
         history: 'mobilewright-visual',
         args: '--project=visual\n--shard=1/1',
       },
@@ -374,6 +379,93 @@ describe('the shard count', () => {
     assert.deepEqual(shardTiming(nights(17.1)), { runs: 10, p95: 17.1, ok: false })
   })
 
+  test('counts the visual phone even when its job has no shard number', () => {
+    const runs = nights(10)
+    runs[0].push({ name: 'Visual specs', started_at: 0, completed_at: 19 * 60_000 })
+    assert.deepEqual(shardTiming(runs), { runs: 10, p95: 19, ok: false })
+  })
+
+  test('a partial matrix cannot prove the slowest time, even after a rerun', () => {
+    const partial = nights(9)
+    const first = { ...partial[0][1], name: 'Android specs, shard 1 of 6' }
+    partial[0] = Array(6).fill(first)
+    assert.throws(() => shardTiming(partial), /incomplete.*Android specs.*1 of 6/)
+  })
+
+  test('requires Android and all the numbered visual shards when present', () => {
+    const visual = {
+      name: 'Visual specs, shard 2 of 2',
+      started_at: 0,
+      completed_at: 5000,
+    }
+    const partial = nights(9)
+    partial[0].push(visual)
+    assert.throws(() => shardTiming(partial), /incomplete.*Visual specs.*1 of 2/)
+    partial[0] = [{ ...visual, name: 'Visual specs' }]
+    assert.throws(() => shardTiming(partial), /runs_required:10/)
+  })
+
+  test('takes the slowest attempt and counts each shard once', () => {
+    const runs = nights(9)
+    runs[0].push(jobs(20)[1])
+    assert.deepEqual(shardTiming(runs), { runs: 10, p95: 20, ok: false })
+  })
+
+  for (const [change, problem] of [
+    [{ name: 'Android specs, shard 3 of 2' }, /invalid_shard/],
+    [{ name: 'Android specs, shard 2 of 3' }, /invalid_shard/],
+    [{ conclusion: 'skipped' }, /incomplete.*1 of 2/],
+    [{ started_at: null }, /invalid_time/],
+    [{ completed_at: null }, /invalid_time/],
+  ])
+    test(`refuses a shard with ${JSON.stringify(change)}`, () => {
+      const runs = nights(9)
+      Object.assign(runs[0][2], change)
+      assert.throws(() => shardTiming(runs), problem)
+    })
+
+  test('timing includes a failed night and the first attempt of a rerun', (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-timing-'))
+    t.after(() => fs.rmSync(directory, { recursive: true }))
+    const runs = Array.from({ length: 11 }, (_, databaseId) => ({ databaseId }))
+    // Night 0 can time out. Night 1 passed on its second attempt after a 19 minute failure.
+    fs.writeFileSync(
+      path.join(directory, 'gh'),
+      `#!/bin/sh
+case "$*" in
+  "run list "*"--event schedule"*"--status completed"*"--limit 10"*) echo '${JSON.stringify(runs.slice(0, 10))}' ;;
+  "run list "*) echo '${JSON.stringify(runs.slice(1))}' ;;
+  *"/runs/0/jobs?"*) echo "$NIGHT_ZERO" ;;
+  *"--paginate"*"/runs/1/jobs?"*"filter=all"*) echo '${JSON.stringify([{ jobs: jobs(9, 10) }, { jobs: jobs(19, 9) }])}' ;;
+  *"--slurp"*) echo '${JSON.stringify([{ jobs: jobs(9, 10) }])}' ;;
+  *) echo '${JSON.stringify({ jobs: jobs(9, 10) })}' ;;
+esac
+`,
+      { mode: 0o755 }
+    )
+    const timing = (first) => {
+      const result = spawnSync(
+        process.execPath,
+        [path.join(root, 'scripts/ci/mobilewright-lane.mjs'), 'timing'],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: directory,
+            NIGHT_ZERO: JSON.stringify([{ jobs: first }]),
+          },
+        }
+      )
+      assert.equal(result.status, 1, result.stderr)
+      assert.equal(result.stderr, '')
+      return JSON.parse(result.stdout).shardTiming
+    }
+    const failed = jobs(20, 10)
+    failed[1].conclusion = 'timed_out'
+    assert.deepEqual(timing(failed), { runs: 10, p95: 20, ok: false })
+    assert.deepEqual(timing(jobs(9, 10)), { runs: 10, p95: 19, ok: false })
+  })
+
   test('is not judged from nine nights or from a night without shards', () => {
     assert.throws(() => shardTiming(nights(9).slice(1)), /runs_required:9/)
     assert.throws(() => shardTiming([...nights(9).slice(1), jobs()]), /runs_required:10/)
@@ -388,6 +480,21 @@ describe('the workflow', () => {
   test('lets no job run longer than 20 minutes', () => {
     for (const [id, job] of Object.entries(jobs))
       assert.ok(job['timeout-minutes'] <= 20, id)
+  })
+
+  test('installs and boots the same system image for each planned phone', () => {
+    const install = device.steps.find(
+      (step) => step.run === 'bash scripts/ci/android-sdk-install.sh'
+    )
+    const [boot] = uses(device, 'reactivecircus/android-emulator-runner')
+    assert.equal(boot.with['api-level'], '${{ matrix.job.api }}')
+    assert.equal(boot.with.target, '${{ matrix.job.target }}')
+    assert.equal(boot.with.profile, '${{ matrix.job.profile }}')
+    assert.equal(boot.with.arch, 'x86_64')
+    assert.equal(
+      install.env.SDK_PACKAGES,
+      `system-images;android-${boot.with['api-level']};${boot.with.target};${boot.with.arch} build-tools;36.0.0`
+    )
   })
 
   test('balances every emulator job by duration, right before its tests', () => {

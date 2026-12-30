@@ -46,18 +46,40 @@ export function waitButton(xml) {
   return [Math.round((left + right) / 2), Math.round((top + bottom) / 2)].map(String)
 }
 
-export function androidDevice(serial, apk, hash, env, host) {
+/** Each emulator fits one project. Playwright also accepts a list after --project. */
+function androidProject(args) {
+  const projects = []
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('--project='))
+      projects.push(args[i].slice('--project='.length))
+    if (args[i] === '--project') {
+      projects.push(args[++i])
+      while (args[i + 1] && !args[i + 1].startsWith('-')) projects.push(args[++i])
+    }
+  }
+  if (!projects.length) return 'android'
+  if (projects.length !== 1 || !['android', 'visual'].includes(projects[0]))
+    throw new Error('one_android_project_required')
+  return projects[0]
+}
+
+export function androidDevice(serial, apk, hash, env, host, args = []) {
   if (!/^emulator-\d{4}$/.test(serial)) throw new Error('emulator_required')
+  const visual = androidProject(args) === 'visual'
   const adb = (...args) => exec('adb', '-s', serial, ...args)
   const shell = (...args) => adb('shell', ...args)
   const id = adb('emu', 'avd', 'name').split(/\r?\n/)[0]
   if (
     !/^cc-mw-poc-[a-zA-Z0-9_-]+$/.test(id) ||
     shell('getprop', 'sys.boot_completed') !== '1' ||
-    shell('getprop', 'ro.build.version.sdk') !== '36' ||
-    !shell('wm', 'size').endsWith('1080x2400')
+    shell('getprop', 'ro.build.version.sdk') !== (visual ? '34' : '36') ||
+    !shell('wm', 'size').endsWith(visual ? ': 720x1280' : ': 1080x2400') ||
+    // The visual baselines are 360 x 640 dp at two pixels per dp.
+    (visual && !shell('wm', 'density').endsWith(': 320'))
   )
-    throw new Error('dedicated_api36_pixel_required')
+    throw new Error(
+      visual ? 'dedicated_api34_small_phone_required' : 'dedicated_api36_pixel_required'
+    )
   const abi = shell('getprop', 'ro.product.cpu.abi')
   const badging = exec('aapt', 'dump', 'badging', apk)
   if (!badging.includes("native-code: '" + abi + "'")) throw new Error('abi_mismatch')
