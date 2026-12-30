@@ -238,6 +238,8 @@ async function sampleUntilEnd(running, started) {
 /** Writes summary.json and shows it, without the single samples, in the log and the job page. */
 function publish(out, summary, samples) {
   const text = JSON.stringify(summary, null, 2)
+  // The launcher may delete the folder when its evidence holds something private.
+  fs.mkdirSync(out, { recursive: true })
   fs.writeFileSync(
     path.join(out, 'summary.json'),
     JSON.stringify({ ...summary, samples }, null, 2) + '\n'
@@ -248,6 +250,7 @@ function publish(out, summary, samples) {
 }
 
 function readEvidence(out) {
+  if (!fs.existsSync(out)) return ''
   return fs
     .readdirSync(out)
     .filter((name) => name.endsWith('.log'))
