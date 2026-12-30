@@ -86,6 +86,12 @@ test('fails', async ({ screen }) => {
   await expect(screen.getByTestId('save')).toHaveText('Saved')
 })`
 
+const withoutTiming = (steps = []) =>
+  steps.map(({ duration: _duration, steps: nested, ...step }) => ({
+    ...step,
+    ...(nested ? { steps: withoutTiming(nested) } : {}),
+  }))
+
 /** Runs both commands with the same arguments and returns what each one left behind. */
 function runBoth(t, args, { markFailure = false } = {}) {
   const folder = fs.mkdtempSync(path.join(framework, 'test-route-'))
@@ -124,7 +130,10 @@ function runBoth(t, args, { markFailure = false } = {}) {
         .filter(Boolean)
         .map((line) => JSON.parse(line)),
       report: {
-        tests: testsIn(parsed),
+        tests: testsIn(parsed).map((entry) => ({
+          ...entry,
+          steps: withoutTiming(entry.steps),
+        })),
         attachments: testAttachments(parsed),
         stats: { ...parsed.stats, startTime: undefined, duration: undefined },
         // Mobilewright's own frame ends the stack of an error outside a test.

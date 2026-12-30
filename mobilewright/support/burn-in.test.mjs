@@ -65,8 +65,9 @@ function repository(t, files) {
        outputDir: '../results',
        workers: 1,
        projects: [
-         { name: 'android', testIgnore: 'visual/**' },
+         { name: 'android', testIgnore: ['visual/**', 'ios/**'] },
          { name: 'visual', testMatch: 'visual/**/*.spec.ts' },
+         { name: 'ios', testIgnore: 'visual/**' },
        ],
      }`
   )
@@ -210,4 +211,20 @@ test('a changed visual spec burns in with the visual project', async (t) => {
     groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
     [['Visual burn-in', Array(5).fill('home')]]
   )
+})
+
+test('a changed iOS-only spec falls back to the Android suite', async (t) => {
+  const repo = repository(t, {
+    'mobilewright/tests/ios/fill.spec.ts': spec("test('fill', () => {})").replace(
+      '../support',
+      '../../support'
+    ),
+  })
+  const { wanted, groups } = await planOf(repo)
+  assert.deepEqual(wanted, { suite: true })
+  assert.deepEqual(
+    groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
+    [['Android specs', ['other', 'steady']]]
+  )
+  assert.deepEqual(runAll(repo, groups).problems, [])
 })

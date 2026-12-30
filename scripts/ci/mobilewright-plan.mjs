@@ -204,8 +204,13 @@ export async function planChange(base, repository = root) {
   const selection = await select({ config: BURN_IN, baseBranch: base }).finally(() =>
     process.chdir(before)
   )
+  const projects = PROJECTS.map(({ project }) => `--project=${project}`)
   const files = selection
-    ? new Set(listTests(framework, selection.command.slice(1)).map(({ file }) => file))
+    ? new Set(
+        listTests(framework, [...projects, ...selection.command.slice(1)]).map(
+          ({ file }) => file
+        )
+      )
     : new Set()
   // A change that selects nothing, such as a deleted spec, still runs the suite.
   if (!files.size) return { suite: true }
