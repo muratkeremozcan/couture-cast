@@ -1,5 +1,7 @@
 import type { Device, Locator } from '@mobilewright/core'
-import type { Recurse } from './text'
+import { expect } from '@mobilewright/test'
+import type { Phone } from '../os/phone'
+import type { Recurse, ScreenContext } from './text'
 
 /**
  * Scrolls down in short, slow swipes until an element is clear of the bottom edge, where a tap can
@@ -25,4 +27,59 @@ export async function scrollDownTo(device: Device, recurse: Recurse, element: Lo
       error: 'Scrolling down did not reach the element',
     }
   )
+}
+
+/**
+ * Scrolls a form until an element is clear of its end, with the keyboard still open. The form has to
+ * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
+ * reads as visible. An element past the end of the form is not in the tree at all. Tap it next.
+ */
+export async function scrollAboveKeyboard(
+  { screen, recurse, platform, phone }: ScreenContext & { phone: Phone },
+  form: Locator,
+  element: Locator
+) {
+  const endOf = async (locator: Locator) => {
+    const { y, height } = await locator.boundingBox()
+    return y + height
+  }
+  const aboveKeyboard = async (locator: Locator) => {
+    const top = phone.keyboardTop()
+    return top !== undefined && (await endOf(locator)) <= top
+  }
+  // The simulator types through a hardware keyboard, so iOS has nothing to clear.
+  const keyboard = platform !== 'ios'
+  if (keyboard)
+    await recurse(
+      () => aboveKeyboard(form),
+      (clear) => clear,
+      {
+        timeout: 15_000,
+        interval: 250,
+        log: 'Waiting for the form to end above the open keyboard',
+        error: 'The form does not end above an open keyboard',
+      }
+    )
+  await recurse(
+    async () => {
+      const { y, height } = await form.boundingBox()
+      // The tree cuts an element off at the end of the form, so one that touches it is not all there.
+      if ((await element.isVisible()) && (await endOf(element)) < y + height) return true
+      await screen.swipe('up', {
+        startY: y + height / 2,
+        distance: height * 0.4,
+        duration: 600,
+      })
+      return false
+    },
+    (reached) => reached,
+    {
+      timeout: 20_000,
+      interval: 250,
+      log: 'Scrolling the form to the element',
+      error: 'Scrolling the form did not reach the element',
+    }
+  )
+  if (keyboard)
+    expect(await aboveKeyboard(element), 'it is above the open keyboard').toBe(true)
 }

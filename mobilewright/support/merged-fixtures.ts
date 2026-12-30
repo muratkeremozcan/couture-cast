@@ -9,6 +9,7 @@ import { test as guestFixture } from '../fixtures/guest'
 import { test as memberFixture } from '../fixtures/member'
 import { signIn } from './actions/sign-in'
 import { nativeApiRequest, type NativeApiRequest } from './api-request'
+import { test as phoneFixture } from './os/phone'
 import { startSignIn } from './sign-ins.mjs'
 
 interface Fixtures {
@@ -33,7 +34,8 @@ export const test = mergeTests(
   guestFixture,
   recurseFixture,
   logFixture,
-  evidenceFixture
+  evidenceFixture,
+  phoneFixture
 ).extend<Fixtures>({
   apiRequest: async ({ request, backend }, use) => {
     await use(nativeApiRequest(request, backend.apiBaseUrl))

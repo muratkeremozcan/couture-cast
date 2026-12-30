@@ -1,0 +1,161 @@
+// The commands behind the `phone` fixture, one set per platform. Each command that changes the phone
+// first adds the step that undoes it, on its own, so one failed step never holds back another.
+// Learning path Step 134: Permissions, location, photos and links on a real phone screen.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
+
+/**
+ * @typedef {{ latitude: number, longitude: number }} Position
+ * @typedef {(() => unknown)[]} Undo the steps that put the phone back, last one first
+ */
+
+const CHROME = 'com.android.chrome'
+/** Chrome reads its switches here when it is the debug app. */
+const CHROME_SWITCHES = '/data/local/tmp/chrome-command-line'
+
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * @param {(...args: string[]) => string} adb
+ * @param {Undo} undo
+ */
+export function androidPhone(adb, undo) {
+  const shell = (command) => adb('shell', command)
+  const scan = () =>
+    shell(
+      'content call --uri content://media --method scan_volume --arg external_primary'
+    )
+  const known = (name) =>
+    shell(
+      `content query --uri content://media/external/images/media --projection _id --where "_display_name='${name}'"`
+    ).includes('_id=')
+  /** Android's stand-ins for these two answer the app only when both are there. */
+  const providers = ['gps', 'network']
+  const provider = (command, name, value = '') =>
+    shell(`cmd location providers ${command} ${name} ${value}`.trim())
+  const locationOff = () => shell('cmd location set-location-enabled false')
+  const locationOn = () => shell('cmd location set-location-enabled true')
+  let placed = false
+  return {
+    /** @param {Position} position */
+    setLocation({ latitude, longitude }) {
+      if (placed) {
+        // Google Play services keeps the last position until location goes off.
+        locationOff()
+        locationOn()
+      } else {
+        placed = true
+        undo.push(() => {
+          if (/last location=.* mock\]/.test(shell('dumpsys location')))
+            throw new Error('position_not_removed')
+        })
+        undo.push(locationOn)
+        undo.push(locationOff)
+        undo.push(() =>
+          shell('appops set com.android.shell android:mock_location default')
+        )
+        shell('appops set com.android.shell android:mock_location allow')
+      }
+      for (const name of providers) {
+        undo.push(() => provider('remove-test-provider', name))
+        provider('add-test-provider', name)
+        provider('set-test-provider-enabled', name, 'true')
+        provider(
+          'set-test-provider-location',
+          name,
+          `--location ${latitude},${longitude} --accuracy 100`
+        )
+      }
+      return Promise.resolve()
+    },
+    allowLocationInSettings() {
+      throw new Error('Android asks again after a refusal: use answerPermission()')
+    },
+    /**
+     * @param {string} file on this computer
+     * @param {string} name in the library
+     * @param {Date} taken
+     */
+    addPhoto(file, name, taken) {
+      const path = `/sdcard/Pictures/${name}`
+      undo.push(() => {
+        if (known(name)) throw new Error('photo_not_removed')
+      })
+      undo.push(scan)
+      undo.push(() => shell(`rm -f ${path}`))
+      adb('push', file, path)
+      shell(`touch -d @${taken.getTime() / 1000} ${path}`)
+      scan()
+      if (!known(name)) throw new Error('photo_not_in_library')
+      // The phone writes the time in its own zone. Some versions of the picker add the seconds.
+      const [day = '', time = '', half = ''] = shell(
+        `date -r ${path} '+%b %-d, %Y|%-I:%M|%p'`
+      ).split('|')
+      return new RegExp(
+        `^Photo taken on ${escaped(day)},? ${escaped(time)}(?::\\d{2})?\\s${half}$`
+      )
+    },
+    readyBrowser() {
+      // A running browser has read its switches already.
+      const stop = () => shell(`am force-stop ${CHROME}`)
+      undo.push(stop)
+      undo.push(() => shell(`rm -f ${CHROME_SWITCHES}`))
+      undo.push(() => shell('am clear-debug-app'))
+      shell(`echo 'chrome --disable-fre --no-first-run' > ${CHROME_SWITCHES}`)
+      shell(`am set-debug-app --persistent ${CHROME}`)
+      stop()
+    },
+    keyboardTop() {
+      const frame = /type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]* visible=true/.exec(
+        shell('dumpsys window')
+      )
+      return frame ? Number(frame[1]) : undefined
+    },
+  }
+}
+
+/**
+ * @param {(...args: string[]) => string} simctl
+ * @param {{ id: string, setGeolocation: (position: Position | null) => Promise<void> }} device
+ * @param {Undo} undo
+ */
+export function iosPhone(simctl, device, undo) {
+  return {
+    /** @param {Position} position */
+    async setLocation(position) {
+      undo.push(() => device.setGeolocation(null))
+      await device.setGeolocation(position)
+    },
+    /** @param {string} bundleId */
+    allowLocationInSettings(bundleId) {
+      undo.push(() => simctl('privacy', device.id, 'reset', 'location', bundleId))
+      simctl('privacy', device.id, 'grant', 'location', bundleId)
+    },
+    /**
+     * `simctl` can add a picture and cannot remove one, so it stays until the simulator is deleted
+     * after the run. Its minute is its own, so a later test never takes it for another picture.
+     * @param {string} file on this computer
+     * @param {string} _name
+     * @param {Date} taken
+     */
+    addPhoto(file, _name, taken) {
+      simctl('addmedia', device.id, file)
+      const part = (options) => escaped(taken.toLocaleString('en-US', options))
+      const time = part({ timeStyle: 'short' }).replace(/\s/, '\\s')
+      // The picker writes August 8 as "August 08" and leaves out the current year.
+      return new RegExp(
+        `^Photo, ${part({ month: 'long' })} 0?${taken.getDate()},(?: ${taken.getFullYear()},)? ${time}$`
+      )
+    },
+    // Safari shows no welcome.
+    readyBrowser: () => undefined,
+    keyboardTop: () => undefined,
+  }
+}
+
+const MINUTE_MS = 60_000
+/** The minutes of a year. */
+const MINUTES = 525_600
+
+/** A minute of the past year, picked at random, so that no two pictures share a name. */
+export const uniqueMinute = (now = Date.now(), random = Math.random()) =>
+  new Date((Math.floor(now / MINUTE_MS) - 1 - Math.floor(random * MINUTES)) * MINUTE_MS)

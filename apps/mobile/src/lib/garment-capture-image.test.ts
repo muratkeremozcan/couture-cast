@@ -11,6 +11,8 @@ import type { PNG as BrowserPng } from 'pngjs/browser'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const files = vi.hoisted(() => new Map<string, Uint8Array>())
+/** The values the code handed to the native `write()`, as they were. */
+const written = vi.hoisted(() => [] as Uint8Array[])
 const manipulate = vi.hoisted(() => vi.fn())
 const deleteFile = vi.hoisted(() => vi.fn((uri: string) => files.delete(uri)))
 const paths = vi.hoisted(() => ({
@@ -36,6 +38,7 @@ vi.mock('expo-file-system', () => ({
     }
 
     write(bytes: Uint8Array) {
+      written.push(bytes)
       files.set(this.uri, Uint8Array.from(bytes))
       return Promise.resolve()
     }
@@ -73,6 +76,7 @@ function colorPhoto(codec: typeof BrowserPng, transparentFormat = false) {
 
 beforeEach(() => {
   files.clear()
+  written.length = 0
   paths.cache = undefined
   deleteFile.mockClear()
   manipulate.mockReset().mockResolvedValueOnce(png).mockResolvedValueOnce(jpeg)
@@ -128,6 +132,34 @@ it.each([
     expect(manipulate).toHaveBeenCalledOnce()
   }
 )
+
+// Expo's iOS code finds the kind of an array by the name of its constructor. It does not know
+// `Buffer`, the type pngjs returns, and stops the app (CC-10.4, 2026-12-30).
+it('hands the native file a plain Uint8Array with exactly the bytes of the cutout', async () => {
+  const { prepareGarmentCaptureImage } = await import('./garment-capture-image.js')
+  const { PNG } = await import('pngjs/browser')
+  files.set(png.uri, colorPhoto(PNG))
+  const encode = PNG.sync.write.bind(PNG.sync)
+  let cutout: number[] = []
+  vi.spyOn(PNG.sync, 'write').mockImplementationOnce((...args) => {
+    // A Buffer from a pool starts in the middle of a larger block of memory.
+    const encoded = encode(...args)
+    cutout = [...encoded]
+    const pool = new ArrayBuffer(encoded.byteLength + 64)
+    const pooled = Buffer.from(pool, 32, encoded.byteLength)
+    pooled.set(encoded)
+    return pooled
+  })
+
+  await prepareGarmentCaptureImage(source, '1:1', true, new AbortController().signal)
+
+  expect(written).toHaveLength(1)
+  const [bytes] = written
+  expect(bytes?.constructor.name).toBe('Uint8Array')
+  expect(bytes?.byteOffset).toBe(0)
+  expect(bytes?.buffer.byteLength).toBe(bytes?.byteLength)
+  expect([...bytes!]).toEqual(cutout)
+})
 
 it.each([
   { shape: 'legacy string', cache: 'file:///cache/' },
