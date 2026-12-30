@@ -2,6 +2,8 @@
 // The end of the Mobilewright lane: whether every planned test ran once, and the report.
 // Learning path Step 138: A sharded Mobilewright lane with burn-in.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
+// Learning path Step 145: Mobilewright as the pull request gate.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 //
 //   finish  compares the plan with what every job reported, writes the report and fails on any gap.
 //   comment puts the report on the pull request, in one comment that each run replaces.
@@ -52,9 +54,14 @@ const named = (tests) =>
     : tests.join(', ')
 
 /** Every reason why the plan is not proven, a failed test aside. */
-export function planProblems(groups, results, { planResult, deviceResult, exactlyOnce }) {
+export function planProblems(
+  groups,
+  results,
+  { appResult = 'success', planResult, deviceResult, exactlyOnce }
+) {
   const problems = []
   const check = (ok, problem) => ok || problems.push(problem)
+  check(appResult === 'success', `the app job ended with ${appResult}`)
   check(planResult === 'success', `the plan job ended with ${planResult}`)
   check(deviceResult === 'success', `the emulator jobs ended with ${deviceResult}`)
   check(
@@ -135,8 +142,53 @@ const cell = (value) =>
     .replace(/@/g, '@\u200b')
     .replace(/\s+/g, ' ')
 
+/**
+ * Pending Maestro root flows from `mobilewright/coverage/pending/*.json`, sorted naturally by
+ * story number so a green gate still shows what remains to be ported.
+ */
+export function readPendingCoverage(repository = root) {
+  const folder = path.join(repository, 'mobilewright', 'coverage', 'pending')
+  if (!fs.existsSync(folder)) return { total: 0, byStory: [] }
+  const files = fs
+    .readdirSync(folder)
+    .filter((name) => name.endsWith('.json'))
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+  const byStory = []
+  let total = 0
+  for (const name of files) {
+    const entries = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
+    const flows = Object.keys(entries).length
+    if (!flows) continue
+    byStory.push({ story: name.replace(/\.json$/, ''), count: flows })
+    total += flows
+  }
+  return { total, byStory }
+}
+
+const minutesLine = (deviceMinutes, appSeconds) => {
+  if (!Number.isFinite(appSeconds) || appSeconds < 0)
+    return `- Total measured job minutes: ${deviceMinutes.toFixed(1)} min`
+  const appMinutes = appSeconds / 60
+  return `- Total measured job minutes: ${(deviceMinutes + appMinutes).toFixed(1)} min (app ${appMinutes.toFixed(1)} min, emulators ${deviceMinutes.toFixed(1)} min)`
+}
+
+const pendingLine = (pending) => {
+  const breakdown = pending.byStory
+    .map(({ story, count: flows }) => `${story}: ${flows}`)
+    .join(', ')
+  return breakdown
+    ? `- Pending coverage: ${count(pending.total, 'root flow')} (${breakdown})`
+    : `- Pending coverage: ${count(pending.total, 'root flow')}`
+}
+
 /** The report for the job summary and the pull request. */
-export function reportOf(groups, results, problems, runUrl) {
+export function reportOf(
+  groups,
+  results,
+  problems,
+  runUrl,
+  { pending, appSeconds } = {}
+) {
   const rows = failureRows(groups, results)
   const runs = groups.reduce((sum, { tests }) => sum + tests.length, 0)
   const lines = [
@@ -164,12 +216,17 @@ export function reportOf(groups, results, problems, runUrl) {
     : problems
   if (others.length)
     lines.push(...others.map((problem) => `- ${cell(problem).slice(0, 400)}`), '')
+  let deviceMinutes = 0
   for (const { label, tests, jobs } of groups) {
     const minutes = jobs.map(({ id }) => (results.get(id)?.seconds ?? 0) / 60)
+    deviceMinutes += minutes.reduce((sum, value) => sum + value, 0)
+    const slowest = minutes.length ? Math.max(...minutes) : 0
     lines.push(
-      `- ${label}: ${count(tests.length, 'test run')} on ${count(jobs.length, 'emulator')}, slowest ${Math.max(...minutes).toFixed(1)} min`
+      `- ${label}: ${count(tests.length, 'test run')} on ${count(jobs.length, 'emulator')}, slowest ${slowest.toFixed(1)} min`
     )
   }
+  lines.push(minutesLine(deviceMinutes, appSeconds))
+  if (pending) lines.push(pendingLine(pending))
   lines.push('', `[Workflow run](${runUrl})`)
   return lines.join('\n') + '\n'
 }
@@ -179,11 +236,19 @@ function finish(env) {
   const groups = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
   const results = readResults(env.RESULTS)
   const problems = planProblems(groups, results, {
+    appResult: env.APP_RESULT || 'success',
     planResult: env.PLAN_RESULT,
     deviceResult: env.DEVICE_RESULT,
     exactlyOnce: env.EXACTLY_ONCE,
   })
-  const report = reportOf(groups, results, problems, env.RUN_URL)
+  const parsedApp =
+    env.APP_SECONDS !== undefined && env.APP_SECONDS !== ''
+      ? Number(env.APP_SECONDS)
+      : undefined
+  const report = reportOf(groups, results, problems, env.RUN_URL, {
+    pending: readPendingCoverage(root),
+    appSeconds: Number.isFinite(parsedApp) && parsedApp >= 0 ? parsedApp : undefined,
+  })
   fs.mkdirSync(path.dirname(outputFile('report.md')), { recursive: true })
   fs.writeFileSync(outputFile('report.md'), report)
   console.log(report)
@@ -260,6 +325,18 @@ export function shardTiming(runs) {
   return { runs: minutes.length, p95: slowest, ok: slowest <= P95_LIMIT_MINUTES }
 }
 
+/** Total measured job minutes across all non-skipped jobs of a workflow run. */
+export function totalJobMinutes(jobs) {
+  let totalMs = 0
+  for (const job of jobs) {
+    if (job.conclusion === 'skipped') continue
+    if (job.started_at == null || job.completed_at == null) continue
+    const elapsed = new Date(job.completed_at) - new Date(job.started_at)
+    if (elapsed > 0) totalMs += elapsed
+  }
+  return Number((totalMs / 60_000).toFixed(1))
+}
+
 function timing() {
   const gh = (...args) =>
     JSON.parse(execFileSync('gh', args, { cwd: root, encoding: 'utf8' }))
@@ -269,18 +346,18 @@ function timing() {
     ),
     ...['--limit', String(NIGHTLY_RUNS), '--json', 'databaseId']
   )
-  const result = shardTiming(
+  const runs = nightly.map(({ databaseId }) =>
     // Keep the original shard times even when a rerun replaced a timed-out job.
-    nightly.map(({ databaseId }) =>
-      gh(
-        'api',
-        '--paginate',
-        '--slurp',
-        `repos/{owner}/{repo}/actions/runs/${databaseId}/jobs?filter=all&per_page=100`
-      ).flatMap((page) => page.jobs)
-    )
+    gh(
+      'api',
+      '--paginate',
+      '--slurp',
+      `repos/{owner}/{repo}/actions/runs/${databaseId}/jobs?filter=all&per_page=100`
+    ).flatMap((page) => page.jobs)
   )
-  console.log(JSON.stringify({ shardTiming: result }))
+  const result = shardTiming(runs)
+  const jobMinutes = runs.map(totalJobMinutes)
+  console.log(JSON.stringify({ shardTiming: result, jobMinutes }))
   if (!result.ok) process.exitCode = 1
 }
 

@@ -2,7 +2,9 @@
 // names what it replaces in its `replaces` annotations, and only a test Playwright really selects
 // counts. A test with no Maestro flow behind it says why it exists in an `adds` annotation. A story
 // that has not ported its flows yet lists them in `pending/<story>.json`, and a flow or journey that
-// stays is in `retained/`, each as { "flow": "reason" }. So no two stories edit the same file.
+// stays is in `retained/`, each as { "flow": "reason" }. Every accepted Android or visual spec under
+// `mobilewright/tests/` (excluding `ios/**`) has a complete acceptance record under
+// `accepted/<story>.json`. So no two stories edit the same file.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +18,11 @@ const files = (directory, pattern) =>
         .filter((name) => pattern.test(name))
         .sort()
     : []
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0
 
 /** Every claim on a flow, as [flow, claimed by], with the problems found on the way. */
 function readClaims(root, tests) {
@@ -48,7 +55,75 @@ function readClaims(root, tests) {
         problems.push(`${flow}: no reason in coverage/${name}`)
     }
   }
-  return { claims, problems }
+  return { claims, problems, bySpec }
+}
+
+/** Validates one acceptance record's required fields (assertions, negative control, burn-in). */
+function acceptanceRecordProblems(spec, record, source) {
+  if (!isPlainObject(record)) return [`${spec}: invalid acceptance record in ${source}`]
+  const problems = []
+  if (!isNonEmptyString(record.assertions))
+    problems.push(`${spec}: missing assertions in ${source}`)
+  if (!isNonEmptyString(record.negativeControl))
+    problems.push(`${spec}: missing negativeControl in ${source}`)
+  const { burnIn } = record
+  if (!isPlainObject(burnIn)) {
+    problems.push(`${spec}: missing burnIn in ${source}`)
+    return problems
+  }
+  const passed =
+    Number.isInteger(burnIn.passed) &&
+    Number.isInteger(burnIn.total) &&
+    burnIn.total >= 10 &&
+    burnIn.passed === burnIn.total
+  if (!passed)
+    problems.push(`${spec}: burnIn requires at least 10 of 10 passing runs in ${source}`)
+  if (burnIn.freshEmulatorsOnly !== true)
+    problems.push(`${spec}: burnIn must require freshEmulatorsOnly in ${source}`)
+  if (!isNonEmptyString(burnIn.evidence))
+    problems.push(`${spec}: missing burnIn evidence in ${source}`)
+  return problems
+}
+
+/** Validates every PR-gated spec (Android and visual, excluding `ios/**`) against `accepted/`. */
+function checkAcceptedRecords(root, bySpec) {
+  const problems = []
+  const coverage = path.join(root, 'mobilewright/coverage')
+  const selectedGated = new Set(
+    [...bySpec.keys()]
+      .filter((spec) => !spec.startsWith('ios/'))
+      .map((spec) => path.posix.normalize(`tests/${spec}`))
+  )
+  const acceptedEntries = []
+  for (const name of files(coverage, /^accepted\/.*\.json$/)) {
+    const source = `coverage/${name}`
+    const records = JSON.parse(fs.readFileSync(path.join(coverage, name), 'utf8'))
+    if (!isPlainObject(records)) {
+      problems.push(`${source}: acceptance file must be a JSON object`)
+      continue
+    }
+    for (const [rawSpec, record] of Object.entries(records)) {
+      const spec = path.posix.normalize(rawSpec)
+      acceptedEntries.push([spec, source])
+      if (spec.startsWith('tests/ios/'))
+        problems.push(`${spec}: iOS spec cannot be in ${source}`)
+      else if (!selectedGated.has(spec))
+        problems.push(`${spec}: missing spec, accepted by ${source}`)
+      else problems.push(...acceptanceRecordProblems(spec, record, source))
+    }
+  }
+  const acceptedBy = Map.groupBy(acceptedEntries, ([spec]) => spec)
+  for (const [spec, entries] of acceptedBy) {
+    if (entries.length > 1)
+      problems.push(
+        `${spec}: accepted twice, by ${entries.map(([, source]) => source).join(' and ')}`
+      )
+  }
+  for (const spec of [...selectedGated].sort()) {
+    if (!acceptedBy.has(spec))
+      problems.push(`${spec}: missing acceptance record in coverage/accepted/`)
+  }
+  return problems
 }
 
 /** Whether a claimed file is a Maestro flow: its settings, then a list of steps. */
@@ -68,10 +143,10 @@ function isFlow(file) {
 /**
  * @param {string} root the repository
  * @param {{ file: string, annotations: { type: string, description?: string }[] }[]} tests
- * @returns {string[]} the problems, empty when all is mapped
+ * @returns {string[]} the problems, empty when all is mapped and accepted
  */
 export function checkCoverage(root, tests) {
-  const { claims, problems } = readClaims(root, tests)
+  const { claims, problems, bySpec } = readClaims(root, tests)
   const claimedBy = Map.groupBy(claims, ([flow]) => flow)
   for (const [flow, entries] of claimedBy) {
     const by = entries.map(([, name]) => name).join(' and ')
@@ -84,6 +159,7 @@ export function checkCoverage(root, tests) {
   for (const flow of fs.readdirSync(path.join(root, 'maestro')).sort())
     if (/\.ya?ml$/.test(flow) && !claimedBy.has(`maestro/${flow}`))
       problems.push(`maestro/${flow}: not mapped to a spec, pending or retained`)
+  problems.push(...checkAcceptedRecords(root, bySpec))
   return problems
 }
 
@@ -95,5 +171,5 @@ if (
   const problems = checkCoverage(root, listTests(path.join(root, 'mobilewright')))
   for (const problem of problems) console.error(problem)
   if (problems.length) process.exitCode = 1
-  else console.log('Every Maestro root flow is mapped.')
+  else console.log('Every Maestro root flow is mapped and every gated spec is accepted.')
 }

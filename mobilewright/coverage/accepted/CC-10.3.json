@@ -1,0 +1,32 @@
+{
+  "tests/auth/signin.spec.ts": {
+    "assertions": "Checked against maestro/story65/signin-request.yaml and signin-verify.yaml (real email OTP, backend session verification, cleared-app signed-out check) in CC-10.3 independent TEA 5.0.0 review",
+    "negativeControl": "Stale member session left in app data or keychain failed at signed-out welcome check and leaked private values failed the report scan in CC-10.3",
+    "burnIn": {
+      "passed": 300,
+      "total": 300,
+      "freshEmulatorsOnly": true,
+      "evidence": "GitHub Actions run 52754106757 on commit 6a712c7a3 (300 of 300 across 20 fresh runners, p95 19.2 s, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/guest/guest-preview.spec.ts": {
+    "assertions": "Checked against maestro/guest-preview.yaml (signed-out welcome, age gate, sample looks, comfort choices, relaunch) in CC-10.3 independent TEA 5.0.0 review",
+    "negativeControl": "Member session left in app data or keychain failed guest start at signed-out welcome check in CC-10.3",
+    "burnIn": {
+      "passed": 20,
+      "total": 20,
+      "freshEmulatorsOnly": true,
+      "evidence": "GitHub Actions run 52754122656 on commit 6a712c7a3 (20 of 20 across 20 fresh runners, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/guest/guest-preview-conversion.spec.ts": {
+    "assertions": "Checked against maestro/guest-preview-conversion.yaml and guest-preview-conversion-verify.yaml (real email signup, Mailpit code, saved look, DB proof, cleanup) in CC-10.3 independent TEA 5.0.0 review",
+    "negativeControl": "Stale session, duplicate account, missing comfort persistence, and private code leak each failed matching assertions in CC-10.3",
+    "burnIn": {
+      "passed": 20,
+      "total": 20,
+      "freshEmulatorsOnly": true,
+      "evidence": "GitHub Actions run 52754122656 on commit 6a712c7a3 (20 of 20 across 20 fresh runners, retries off, no Maestro beside it)"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "tests/location/location-capture.spec.ts": {
+    "assertions": "Checked against maestro/location-capture.yaml and flow hooks (sentinel temperature, climate band, primary place, weather double calls) in CC-10.4 independent TEA 5.0.0 review",
+    "negativeControl": "Coordinate outside Chicago and broken weather double response failed at matching assertions in CC-10.4",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "Local 10 of 10 burn-in on fresh rebooted emulator (236 s) plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/location/location-use-my-location.spec.ts": {
+    "assertions": "Checked against maestro/location-use-my-location.yaml and flow hooks (denied then granted permission, kept search field, Chicago result, saved place, rounded reverse lookup) in CC-10.4 independent TEA 5.0.0 review",
+    "negativeControl": "Denied permission where grant expected and coordinate outside Chicago failed at matching assertions in CC-10.4",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "Local 10 of 10 burn-in on fresh rebooted emulator (197 s) plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/wardrobe/garment-capture-flow.spec.ts": {
+    "assertions": "Checked against maestro/garment-capture-flow.yaml, closet-import-review.yaml, and flow hooks (system photo picker, crop, cleanup, commit, cutout pixel match, 3-piece import review) in CC-10.4 independent TEA 5.0.0 review",
+    "negativeControl": "Different picture and wrong aspect ratio failed at cutout comparison assertion in CC-10.4",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "Local 10 of 10 burn-in on fresh emulator plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/links/deep-link-handling.spec.ts": {
+    "assertions": "Checked against maestro/deep-link-handling.yaml and open-link.yaml (app URL scheme for owned alert, cold start, invalid link fallback banner, partner in-app browser) in CC-10.4 independent TEA 5.0.0 review",
+    "negativeControl": "Unhandled deep link and missing pre-link transition failed at matching assertions in CC-10.4",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "Local 10 of 10 burn-in on fresh emulator plus hosted Android run 52766050524 on commit 8c9814137 (13 of 13, retries off, no Maestro beside it)"
+    }
+  }
+}

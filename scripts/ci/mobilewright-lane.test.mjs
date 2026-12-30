@@ -1,5 +1,7 @@
 // Learning path Step 138: A sharded Mobilewright lane with burn-in.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
+// Learning path Step 145: Mobilewright as the pull request gate.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 // The rules of the lane without a device or a browser. mobilewright/support/burn-in.test.mjs runs
 // real Playwright shards through them.
 import assert from 'node:assert/strict'
@@ -13,9 +15,11 @@ import { parse } from 'yaml'
 import {
   planProblems,
   postComment,
+  readPendingCoverage,
   readResults,
   reportOf,
   shardTiming,
+  totalJobMinutes,
 } from './mobilewright-lane.mjs'
 import { SUITE_SHARDS, needsSuite, planGroups } from './mobilewright-plan.mjs'
 
@@ -23,7 +27,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const workflow = parse(
   fs.readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
 )
-const { paths } = workflow.on.pull_request
 
 /** Lists `count` Android and `visual` visual tests for every selection, repeats included. */
 const listing =
@@ -134,9 +137,14 @@ describe('a pull request runs the whole suite', () => {
   for (const [file, expected] of [
     ['mobilewright/tests/guest/guest-preview.spec.ts', false],
     ['mobilewright/coverage/pending/CC-10.9.json', false],
+    ['mobilewright/coverage/accepted/CC-10.1.json', false],
     ['mobilewright/support/tests.test.mjs', false],
     ['mobilewright/README.md', false],
-    ['apps/web/app/page.tsx', false],
+    ['apps/web/src/app/page.tsx', false],
+    ['apps/mobile/app/index.tsx', true],
+    ['apps/api/src/main.ts', true],
+    ['packages/db/prisma/schema.prisma', true],
+    ['supabase/migrations/20260101000000_x.sql', true],
     ['mobilewright/fixtures/evidence.ts', true],
     ['mobilewright/tests/guest/helper.ts', true],
     ['mobilewright/snapshots/home.png', true],
@@ -145,8 +153,8 @@ describe('a pull request runs the whole suite', () => {
     ['scripts/ci/standalone-app.mjs', true],
   ])
     test(`${expected ? 'for' : 'not for'} ${file}`, () => {
-      assert.equal(needsSuite([file], paths), expected)
-      assert.equal(needsSuite(['mobilewright/README.md', file], paths), expected)
+      assert.equal(needsSuite([file]), expected)
+      assert.equal(needsSuite(['mobilewright/README.md', file]), expected)
     })
 })
 
@@ -216,6 +224,11 @@ describe('the finish job', () => {
       'a job that was cancelled',
       ({ jobs }) => (jobs.deviceResult = 'cancelled'),
       'the emulator jobs ended with cancelled',
+    ],
+    [
+      'an app job that failed',
+      ({ jobs }) => (jobs.appResult = 'failure'),
+      'the app job ended with failure',
     ],
     [
       'a plan that failed',
@@ -294,7 +307,16 @@ describe('the report', () => {
         },
       ])
     )
-    const report = reportOf(plan, all, PROBLEMS, RUN)
+    const report = reportOf(plan, all, PROBLEMS, RUN, {
+      appSeconds: 180,
+      pending: {
+        total: 8,
+        byStory: [
+          { story: 'CC-10.6', count: 1 },
+          { story: 'CC-10.9', count: 7 },
+        ],
+      },
+    })
     assert.equal(
       report,
       [
@@ -307,6 +329,8 @@ describe('the report', () => {
         '- Android burn-in, shard 4 of 5 left no result',
         '',
         '- Android burn-in: 5 test runs on 5 emulators, slowest 5.0 min',
+        '- Total measured job minutes: 18.0 min (app 3.0 min, emulators 15.0 min)',
+        '- Pending coverage: 8 root flows (CC-10.6: 1, CC-10.9: 7)',
         '',
         `[Workflow run](${RUN})`,
         '',
@@ -314,17 +338,71 @@ describe('the report', () => {
     )
   })
 
-  test('is three lines for a green run', () => {
+  test('reports total job minutes and pending coverage for a green run', () => {
     assert.equal(
-      reportOf(groups(), results(), [], RUN),
+      reportOf(groups(), results(), [], RUN, {
+        pending: { total: 0, byStory: [] },
+      }),
       [
         '## 📱 Mobilewright: ✅ 3 test runs passed',
         '',
         '- Android specs: 3 test runs on 3 emulators, slowest 0.0 min',
+        '- Total measured job minutes: 0.0 min',
+        '- Pending coverage: 0 root flows',
         '',
         `[Workflow run](${RUN})`,
         '',
       ].join('\n')
+    )
+  })
+
+  test('reads pending coverage files sorted naturally by story number', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-pending-'))
+    t.after(() => fs.rmSync(dir, { recursive: true }))
+    const pendingDir = path.join(dir, 'mobilewright', 'coverage', 'pending')
+    fs.mkdirSync(pendingDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(pendingDir, 'CC-10.10.json'),
+      JSON.stringify({ 'maestro/a.yaml': 'CC-10.10', 'maestro/b.yaml': 'CC-10.10' })
+    )
+    fs.writeFileSync(
+      path.join(pendingDir, 'CC-10.6.json'),
+      JSON.stringify({ 'maestro/c.yaml': 'CC-10.6' })
+    )
+    fs.writeFileSync(path.join(pendingDir, 'CC-10.9.json'), JSON.stringify({}))
+    assert.deepEqual(readPendingCoverage(dir), {
+      total: 3,
+      byStory: [
+        { story: 'CC-10.6', count: 1 },
+        { story: 'CC-10.10', count: 2 },
+      ],
+    })
+  })
+
+  test('sums measured job minutes across non-skipped jobs of a run', () => {
+    assert.equal(
+      totalJobMinutes([
+        { name: 'Lanes', started_at: 0, completed_at: 30_000, conclusion: 'success' },
+        {
+          name: 'Prepare the standalone Android app',
+          started_at: 0,
+          completed_at: 180_000,
+          conclusion: 'success',
+        },
+        {
+          name: 'Android specs, shard 1 of 2',
+          started_at: 0,
+          completed_at: 600_000,
+          conclusion: 'success',
+        },
+        {
+          name: 'Changed screen text reaches the reused app',
+          started_at: null,
+          completed_at: null,
+          conclusion: 'skipped',
+        },
+      ]),
+      13.5
     )
   })
 
@@ -458,12 +536,15 @@ esac
       )
       assert.equal(result.status, 1, result.stderr)
       assert.equal(result.stderr, '')
-      return JSON.parse(result.stdout).shardTiming
+      return JSON.parse(result.stdout)
     }
     const failed = jobs(20, 10)
     failed[1].conclusion = 'timed_out'
-    assert.deepEqual(timing(failed), { runs: 10, p95: 20, ok: false })
-    assert.deepEqual(timing(jobs(9, 10)), { runs: 10, p95: 19, ok: false })
+    const firstRun = timing(failed)
+    assert.deepEqual(firstRun.shardTiming, { runs: 10, p95: 20, ok: false })
+    assert.equal(firstRun.jobMinutes.length, 10)
+    assert.equal(firstRun.jobMinutes[0], 90)
+    assert.deepEqual(timing(jobs(9, 10)).shardTiming, { runs: 10, p95: 19, ok: false })
   })
 
   test('is not judged from nine nights or from a night without shards', () => {
@@ -511,18 +592,34 @@ describe('the workflow', () => {
     assert.equal(device.strategy['fail-fast'], false)
   })
 
+  test('gates pull requests on the lanes job with no pull_request path filter', () => {
+    assert.ok('pull_request' in workflow.on)
+    assert.equal(workflow.on.pull_request?.paths, undefined)
+    assert.ok(jobs.lanes, 'lanes job exists')
+    const gate = "fromJSON(needs.lanes.outputs.plan)['mobilewright']"
+    for (const id of ['app', 'plan', 'run-android', 'finish']) {
+      assert.ok([jobs[id].needs].flat().includes('lanes'), `${id} needs lanes`)
+      assert.ok(String(jobs[id].if ?? '').includes(gate), `${id} checks ${gate}`)
+    }
+  })
+
   test('decides in a job that runs after failed shards, on evidence it cannot skip', () => {
     const { finish } = jobs
-    assert.deepEqual(finish.needs, ['plan', 'run-android'])
-    assert.equal(finish.if, '${{ !cancelled() && !inputs.app-only }}')
+    assert.deepEqual(finish.needs, ['lanes', 'app', 'plan', 'run-android'])
+    assert.equal(
+      finish.if,
+      "${{ !cancelled() && fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}"
+    )
     const check = finish.steps.find((step) =>
       step.run?.endsWith('mobilewright-lane.mjs finish')
     )
     assert.equal(check.if, undefined)
     assert.equal(check['continue-on-error'], undefined)
+    assert.equal(check.env.APP_RESULT, '${{ needs.app.result }}')
     assert.equal(check.env.PLAN_RESULT, '${{ needs.plan.result }}')
     assert.equal(check.env.DEVICE_RESULT, '${{ needs.run-android.result }}')
     assert.equal(check.env.EXACTLY_ONCE, '${{ steps.balance.outputs.exactly-once }}')
+    assert.equal(check.env.APP_SECONDS, '${{ needs.app.outputs.seconds }}')
   })
 
   test('uploads each result under the name the finish job downloads', () => {

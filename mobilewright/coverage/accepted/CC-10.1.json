@@ -1,0 +1,22 @@
+{
+  "tests/navigation/sanity.spec.ts": {
+    "assertions": "Checked against maestro/sanity.yaml and pilot assertions in PR 393 (CC-10.1) independent TEA 5.0.0 review",
+    "negativeControl": "Planted seed failure, wrong APK hash, stale session, missing test selection, and member leak each failed with distinct errors in PR 393",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "GitHub Actions runs 52707205210 to 52707232722 on commit c82db07bc (10 of 10 on fresh emulators, retries off, no Maestro beside it)"
+    }
+  },
+  "tests/wardrobe/garment-detail-tag-edit-flow.spec.ts": {
+    "assertions": "Checked against maestro/garment-detail-tag-edit-flow.yaml (durable Wool edit, Cotton restoration, relaunch persistence) in PR 393 (CC-10.1) independent TEA 5.0.0 review",
+    "negativeControl": "Planted wrong material in DB and unsaved tag edit failed at garment-detail-material and database assertions in PR 393",
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "freshEmulatorsOnly": true,
+      "evidence": "GitHub Actions runs 52707205210 to 52707232722 on commit c82db07bc (10 of 10 on fresh emulators, retries off, no Maestro beside it)"
+    }
+  }
+}
