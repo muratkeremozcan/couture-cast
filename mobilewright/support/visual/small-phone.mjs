@@ -6,29 +6,30 @@ import { DEVICE_PORTS } from '../ports.mjs'
 
 /**
  * Puts the phone in the state every picture starts from: light, standard text and a fixed status bar
- * at 12:00. Each way back is added to `undo` before the first change, on its own, so one failed step
- * never holds back another.
+ * at 12:00. Each command of the way back is added to `undo` before the first change, on its own, so one
+ * failed step never holds back another.
  *
  * @param {(args: string[]) => string} adb
  * @param {{ serial: string, bundleId: string, apiPort: number, undo: (() => unknown)[] }} run
  */
 export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
   const shell = (...args) => adb(['-s', serial, 'shell', ...args])
-  const change = (route, value) => {
+  /** One step for each command of a change. */
+  const steps = (route, value) => {
     const plan = appearanceCommands(route, { device: serial, ...value }, [serial])
     if (!('commands' in plan)) throw new Error(plan.message)
-    for (const args of plan.commands) {
+    return plan.commands.map((args) => () => {
       const output = adb(args)
       // `am` and `cmd` print some errors and still exit with 0.
       if (/^(Error|Exception)/m.test(output)) throw new Error(output.trim())
-    }
+    })
   }
+  const change = (route, value) => steps(route, value).forEach((step) => step())
   const reverse = (port) =>
     adb(['-s', serial, 'reverse', `tcp:${DEVICE_PORTS.api}`, `tcp:${port}`])
   /** @param {'light' | 'dark'} scheme */
   const setTheme = (scheme) =>
     change('/night', { mode: scheme === 'dark' ? 'yes' : 'no' })
-  const setStatusBar = (demo) => change('/status-bar', { demo })
   /** 320 dp wide with text at twice its size, or the standard 360 dp. @param {boolean} enlarged */
   const setEnlargedText = (enlarged) => change('/community-text', { enlarged })
 
@@ -60,14 +61,14 @@ export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
         throw new Error('app_data_not_cleared')
     },
     () => reverse(apiPort),
-    () => setEnlargedText(false),
-    () => setStatusBar(false),
-    () => setTheme('light')
+    ...steps('/community-text', { enlarged: false }),
+    ...steps('/status-bar', { demo: false }),
+    ...steps('/night', { mode: 'no' })
   )
 
   setEnlargedText(false)
   setTheme('light')
-  setStatusBar(true)
+  change('/status-bar', { demo: true })
   return {
     setTheme,
     setEnlargedText,

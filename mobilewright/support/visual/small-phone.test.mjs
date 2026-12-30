@@ -138,8 +138,14 @@ describe('the way back', () => {
     {
       name: 'width',
       pattern: /wm size 720x1280/,
-      left: { size: '640x1280', fontScale: '2.0' },
-      reported: /size is 640x1280, fontScale is 2\.0/,
+      left: { size: '640x1280' },
+      reported: /size is 640x1280$/m,
+    },
+    {
+      name: 'text size',
+      pattern: /font_scale 1\.0/,
+      left: { fontScale: '2.0' },
+      reported: /fontScale is 2\.0$/m,
     },
     {
       name: 'API address',
@@ -162,6 +168,13 @@ describe('the way back', () => {
       assert.deepEqual(phone.state, { ...NORMAL, ...left })
       assert.match(errors.join('\n'), reported)
     })
+})
+
+test('app data that Android refuses to clear fails the way back', async () => {
+  // `pm clear` prints this and exits with 0.
+  const phone = fakePhone({ print: { 'pm clear': 'Failed\n' } })
+  changeAll(phone)
+  assert.deepEqual(await phone.close(), ['app_data_not_cleared'])
 })
 
 describe('the holder of a token', () => {
