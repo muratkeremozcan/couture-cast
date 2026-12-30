@@ -7,24 +7,23 @@ This is the resume point for the Mobilewright migration. Read it after the
 
 ## State
 
-| Work                                      | Branch                             | PR  | State  | Evidence                                                       |
-| ----------------------------------------- | ---------------------------------- | --- | ------ | -------------------------------------------------------------- |
-| Pilot                                     | `test/mobilewright-android-poc`    | 390 | merged | [decision](../test-artifacts/mobilewright/decision.md)         |
-| Maestro out of automatic CI, and the plan | `docs/mobilewright-migration-plan` | 391 | merged | Guard `scripts/ci/maestro-dispatch-only.mjs`                   |
-| CC-10.2 app built once                    | `ci/mobilewright-app-once`         | 392 | in CI  | Cold run 52665541146 passed: app 10.5 min, saved shell 18.9 MB |
-| CC-10.1 test kit                          | `test/mobilewright-kit`            | 393 | in CI  | Local burn-in 60 of 60 on two wiped emulators                  |
-
-Next: merge 392, then CC-10.1, then start wave 1a: CC-10.3, CC-10.4 and CC-10.5, one worktree each.
-
-Resume here (2026-12-30): both pull requests wait for CI. Only the Vercel checks and `gate` may be red.
-CC-10.2 has its evidence: ten reused builds at 144 s p95 against 360 s. The from-scratch run
-52668914408 was still running its last job. CC-10.1 still needs ten green `mobilewright.yml` runs on its branch;
-start nine more once run 52670784420 has saved the shell. Read the CodeRabbit review of both.
-Each story brief names its worktree, one device, the reserved learning-path step and the rules in this
-file. Two cache entries could shrink: the three Robolectric entries and the two Ubuntu package sets. One
-lockfile pull request beside seven others takes the cache to 7.15 GB, 0.15 GB over.
+| Work                                      | Branch                              | PR  | State   | Evidence                                                                                            |
+| ----------------------------------------- | ----------------------------------- | --- | ------- | --------------------------------------------------------------------------------------------------- |
+| Pilot                                     | `test/mobilewright-android-poc`     | 390 | merged  | [decision](../test-artifacts/mobilewright/decision.md)                                              |
+| Maestro out of automatic CI, and the plan | `docs/mobilewright-migration-plan`  | 391 | merged  | Guard `scripts/ci/maestro-dispatch-only.mjs`                                                        |
+| CC-10.2 app built once                    | `ci/mobilewright-app-once`          | 392 | merged  | Ten reused builds at 144 s p95 against 360 s; from-scratch run 52668914408 matched the cached shell |
+| CC-10.1 test kit                          | `test/mobilewright-kit`             | 393 | merging | 10 of 10 CI runs on fresh emulators at c82db07bc (52707205210 to 52707232722)                       |
+| CC-10.3 sign-in and guests                | `test/mobilewright-auth`            |     | next    |                                                                                                     |
+| CC-10.4 device services                   | `test/mobilewright-device-services` |     | next    |                                                                                                     |
+| CC-10.5 iOS in CI                         | `ci/mobilewright-ios`               |     | next    |                                                                                                     |
 
 2 of 41 root flows are on Mobilewright: `sanity` and `garment-detail-tag-edit-flow`.
+
+An earlier round of CC-10.1 passed 9 of 10. The seed drew a random community group until it got the
+right one, and one member in 4,096 never did. The seed now chooses the group before signup.
+
+One lockfile pull request beside seven others takes the cache to 7.15 GB, 0.15 GB over. The three
+Robolectric entries and the two Ubuntu package sets could shrink.
 
 ## Standing decisions
 
