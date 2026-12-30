@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { failureEvidence } from './failure-evidence.mjs'
+import { failureEvidence, withdrawPrivate } from './failure-evidence.mjs'
 
 const encode = (text) => Buffer.from(text).toString('base64')
 const step = (title, error, steps = []) => ({ title, error, steps })
@@ -131,4 +131,22 @@ test('a run that failed before its first test says so', (t) => {
   assert.match(text, /no failed test in the report/)
   assert.match(text, /no device log/)
   assert.deepEqual(pictures, [])
+})
+
+test('withdraws a log that holds something private, with its pictures', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-withdraw-'))
+  t.after(() => fs.rmSync(directory, { recursive: true }))
+  const published = path.join(directory, 'published')
+  withdrawPrivate(published, directory)
+  fs.mkdirSync(published)
+  const save = (name, text) => fs.writeFileSync(path.join(published, name), text)
+  save('ios-10.log', 'to me@example.test')
+  save('ios-10-1.png', 'PNG')
+  save('ios-11.log', 'clean')
+  save('ios-11-1.png', 'PNG')
+  assert.throws(() => withdrawPrivate(published, directory), {
+    message: 'private_value_in_report: ios-10.log (email)',
+  })
+  assert.deepEqual(fs.readdirSync(published).sort(), ['ios-11-1.png', 'ios-11.log'])
+  withdrawPrivate(published, directory)
 })

@@ -10,7 +10,7 @@ import { localSupabaseApiUrl } from '../scripts/lib/local-supabase-ports.mjs'
 import { androidDevice, iosDevice, digest } from './support/device.mjs'
 import { openBackend } from './support/local-backend.mjs'
 import { attemptAll } from './support/attempts.mjs'
-import { failureEvidence } from './support/failure-evidence.mjs'
+import { failureEvidence, withdrawPrivate } from './support/failure-evidence.mjs'
 import { readOwned } from './support/owned.mjs'
 import { hostPorts } from './support/ports.mjs'
 import { publicLine } from './support/public-report.mjs'
@@ -279,8 +279,7 @@ const OWN_FILES = { skip: ['code', 'path', 'url', 'run value'] }
 /**
  * Looks for a code, an address or a token in what the run wrote: the reports of a run whose tests
  * passed, the device log, and the failure logs CI uploads. A failed test's own report shows the
- * screen and stays private. A failure log with a finding is deleted, with its
- * pictures.
+ * screen and stays private. A failure log with a finding is deleted, with its pictures.
  */
 async function scanWritten() {
   const published = process.env.MW_FAILURE_DIR
@@ -295,23 +294,7 @@ async function scanWritten() {
       refusePrivate('device log', device?.log?.(), directory, {
         skip: [...OWN_FILES.skip, 'email', 'issued code'],
       }),
-    () => {
-      if (!published || !fs.existsSync(published)) return
-      for (const name of fs
-        .readdirSync(published)
-        .filter((file) => /\.log$/.test(file))) {
-        const file = join(published, name)
-        try {
-          refusePrivate(name, fs.readFileSync(file), directory)
-        } catch (error) {
-          // The pictures beside it carry the same name.
-          for (const kept of fs.readdirSync(published))
-            if (kept.startsWith(name.slice(0, -'.log'.length)))
-              fs.rmSync(join(published, kept))
-          throw error
-        }
-      }
-    },
+    () => published && withdrawPrivate(published, directory),
   ])
   if (errors.length) throw new Error(errors.map((error) => error.message).join('; '))
 }

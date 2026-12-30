@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { privateFindings, redact } from './public-text.mjs'
+import { privateFindings, redact, refusePrivate } from './public-text.mjs'
 import { testsIn } from './tests.mjs'
 
 const attached = (test, name) =>
@@ -75,4 +75,23 @@ export function failureEvidence({ directory, stage, error, deviceLog }) {
   if (!failed.length) parts.push('no failed test in the report')
   parts.push(section('device at failure', deviceLog || 'no device log'))
   return { text: parts.join('\n\n') + '\n', pictures }
+}
+
+/**
+ * Deletes every log in the folder CI uploads that holds something private, with the pictures of the
+ * same name, and then throws `private_value_in_report`.
+ */
+export function withdrawPrivate(published, directory) {
+  if (!fs.existsSync(published)) return
+  const errors = []
+  for (const name of fs.readdirSync(published).filter((file) => file.endsWith('.log')))
+    try {
+      refusePrivate(name, fs.readFileSync(path.join(published, name)), directory)
+    } catch (error) {
+      errors.push(error.message)
+      for (const file of fs.readdirSync(published))
+        if (file.startsWith(path.basename(name, '.log')))
+          fs.rmSync(path.join(published, file))
+    }
+  if (errors.length) throw new Error(errors.join('; '))
 }
