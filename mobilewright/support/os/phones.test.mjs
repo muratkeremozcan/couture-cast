@@ -9,12 +9,14 @@ const CHICAGO = { latitude: 41.871234, longitude: -87.641234 }
 const SPRINGFIELD = { latitude: 39.7817, longitude: -89.6501 }
 
 /** Enough of an Android phone to see what a test leaves on it. `fail` makes one command fail. */
-function fakeAndroid(fail = () => false) {
+function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
   const state = {
     mockAllowed: false,
     providers: {},
     remembered: null,
     locationOn: true,
+    clearingReads: 0,
+    reEnabledEarly: false,
     files: new Map(),
     library: new Map(),
     switches: null,
@@ -42,15 +44,25 @@ function fakeAndroid(fail = () => false) {
       /^cmd location set-location-enabled (\w+)/,
       (on) => {
         state.locationOn = on === 'true'
-        if (!state.locationOn) state.remembered = null
+        if (!state.locationOn) {
+          if (clearAfterReads === 0) state.remembered = null
+          else state.clearingReads = clearAfterReads
+        } else if (state.remembered) {
+          state.reEnabledEarly = true
+        }
       },
     ],
     [
       /^dumpsys location/,
-      () =>
-        state.remembered
+      () => {
+        if (!state.locationOn && state.clearingReads > 0) {
+          state.clearingReads -= 1
+          if (state.clearingReads === 0) state.remembered = null
+        }
+        return state.remembered
           ? `last location=Location[${state.remembered} mock]`
-          : 'last location=null',
+          : 'last location=null'
+      },
     ],
     [/^rm -f \/sdcard\/Pictures\/(\S+)/, (name) => state.files.delete(name)],
     [/^touch -d @(\d+) \S+\/(\S+)/, (at, name) => state.files.set(name, Number(at))],
@@ -82,6 +94,8 @@ const untouched = {
   providers: {},
   remembered: null,
   locationOn: true,
+  clearingReads: 0,
+  reEnabledEarly: false,
   files: new Map(),
   library: new Map(),
   switches: null,
@@ -89,11 +103,21 @@ const untouched = {
 }
 
 /** Runs the steps on a phone, then puts it back. `fail` can tell the two apart. */
-async function use(steps, fail) {
+async function use(steps, fail, options = {}) {
   let ending = false
-  const { adb, state } = fakeAndroid((command) => fail?.(command, ending) ?? false)
+  let clock = 0
+  const { adb, state } = fakeAndroid(
+    (command) => fail?.(command, ending) ?? false,
+    options
+  )
   const undo = []
-  const phone = androidPhone(adb, undo)
+  const phone = androidPhone(adb, undo, {
+    now: () => clock,
+    pause: (ms) => {
+      clock += ms
+      return Promise.resolve()
+    },
+  })
   let error
   try {
     await steps(phone, state)
@@ -165,6 +189,34 @@ describe('what a test changes on an Android phone', () => {
     })
     assert.deepEqual(errors, [])
     assert.deepEqual(state, untouched)
+  })
+
+  test('waits for Android to clear a mock position before turning location back on', async () => {
+    const { state, errors } = await use(
+      async (phone, seen) => {
+        await phone.setLocation(CHICAGO)
+        await phone.setLocation(SPRINGFIELD)
+        assert.equal(seen.remembered, '39.7817,-89.6501')
+      },
+      undefined,
+      { clearAfterReads: 3 }
+    )
+    assert.deepEqual(errors, [])
+    assert.equal(state.reEnabledEarly, false)
+    assert.deepEqual(state, untouched)
+  })
+
+  test('still restores location and fails when a mock position never clears', async () => {
+    const { state, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      { clearAfterReads: Number.POSITIVE_INFINITY }
+    )
+    assert.equal(state.locationOn, true)
+    assert.deepEqual(
+      errors.map((error) => error.message),
+      ['position_not_removed']
+    )
   })
 })
 
