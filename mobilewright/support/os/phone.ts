@@ -77,4 +77,9 @@ export const test = base.extend<{ phone: Phone }>({
         `phone_not_restored: ${errors.map((error) => error.message).join('; ')}`
       )
   },
+  // `phone` comes first here, so it is undone after `screen` has taken the picture and the element
+  // tree of a failure. Undone before, the phone's own reaction would be in the picture.
+  screen: async ({ phone: _phone, screen }, use) => {
+    await use(screen)
+  },
 })

@@ -12,6 +12,9 @@ const CHROME = 'com.android.chrome'
 /** Chrome reads its switches here when it is the debug app. */
 const CHROME_SWITCHES = '/data/local/tmp/chrome-command-line'
 
+const PLAY_LOCATION =
+  'com.google.android.gms/com.google.android.location.internal.GoogleLocationManagerService'
+
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -41,11 +44,36 @@ export function androidPhone(
   const locationOff = () => shell('cmd location set-location-enabled false')
   const locationOn = () => shell('cmd location set-location-enabled true')
   const hasMockLocation = () => /last location=.* mock\]/.test(shell('dumpsys location'))
+  /** Reads the phone until the answer is yes or the time is up. */
+  const until = async (answer) => {
+    const deadline = now() + clearTimeoutMs
+    while (!answer() && now() < deadline) await pause(clearIntervalMs)
+  }
+  /**
+   * Google Play services warns once a day that location is off, in a window over every app. Its state
+   * says when it did so last. Before it is ready it has no `backoff` and does not warn.
+   */
+  const warningDue = () => {
+    const state = shell(`dumpsys activity service ${PLAY_LOCATION}`)
+    const ms = (name) => Number(state.match(`lowd ${name} ms: (\\d+)`)?.[1] ?? 0)
+    const backoff = ms('backoff duration')
+    if (!backoff) return false
+    return ms('displayed time') + backoff <= Number(shell('date +%s')) * 1000
+  }
+  const warningOpen = () =>
+    /mCurrentFocus=.*LocationOffWarningActivity/.test(shell('dumpsys window'))
   /** Turning location off clears the cached mock position asynchronously in LocationManagerService. */
   const clearLocation = async () => {
+    const due = warningDue()
     locationOff()
-    const deadline = now() + clearTimeoutMs
-    while (hasMockLocation() && now() < deadline) await pause(clearIntervalMs)
+    await until(() => !hasMockLocation())
+    if (!due) return
+    // The warning opens a moment after the switch. Left alone, it would cover a later step.
+    await until(warningOpen)
+    if (!warningOpen()) return
+    shell('input keyevent BACK')
+    await until(() => !warningOpen())
+    if (warningOpen()) throw new Error('location_warning_not_closed')
   }
   let placed = false
   return {

@@ -46,6 +46,20 @@ export async function expectPrivately(
 }
 
 /**
+ * Fills a field while another one may have the focus. `fill()` types into whatever has the focus, and
+ * the focus moves a moment after its tap. On a slow phone the text went to the other field.
+ */
+export async function fillFocused(
+  field: Locator,
+  value: string,
+  { timeout }: { timeout?: number } = {}
+) {
+  await field.tap()
+  await expect(field).toBeFocused({ timeout })
+  await field.fill(value)
+}
+
+/**
  * Fills a field and waits until it holds exactly this value. The value never reaches the report.
  * The keyboard stays open, as it does for a person. The app keeps the button below the field in
  * reach. `keyboard.hide()` timed out in the driver on both platforms.

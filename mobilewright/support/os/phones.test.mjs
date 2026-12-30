@@ -7,9 +7,14 @@ import { androidPhone, iosPhone, uniqueMinute } from './phones.mjs'
 
 const CHICAGO = { latitude: 41.871234, longitude: -87.641234 }
 const SPRINGFIELD = { latitude: 39.7817, longitude: -89.6501 }
+const DAY_MS = 86_400_000
+const NOW_MS = Date.UTC(2027, 0, 2)
 
 /** Enough of an Android phone to see what a test leaves on it. `fail` makes one command fail. */
-function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
+function fakeAndroid(
+  fail = () => false,
+  { clearAfterReads = 0, warnings = 'none', warnedAt = 0 } = {}
+) {
   const state = {
     mockAllowed: false,
     providers: {},
@@ -17,11 +22,15 @@ function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
     locationOn: true,
     clearingReads: 0,
     reEnabledEarly: false,
+    warning: 'none',
     files: new Map(),
     library: new Map(),
     switches: null,
     debugApp: null,
   }
+  /** Play services decides on its warning a moment after location goes off, and only then. */
+  const play = { warnedAt, readsUntilWarning: Number.POSITIVE_INFINITY }
+  const warningDue = () => warnings !== 'none' && play.warnedAt + DAY_MS <= NOW_MS
   const handlers = [
     [
       /^appops set \S+ android:mock_location (\w+)/,
@@ -44,12 +53,39 @@ function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
       /^cmd location set-location-enabled (\w+)/,
       (on) => {
         state.locationOn = on === 'true'
+        play.readsUntilWarning = warningDue() && !state.locationOn ? 2 : Infinity
         if (!state.locationOn) {
           if (clearAfterReads === 0) state.remembered = null
           else state.clearingReads = clearAfterReads
         } else if (state.remembered) {
           state.reEnabledEarly = true
         }
+      },
+    ],
+    [/^date \+%s$/, () => NOW_MS / 1000],
+    [
+      /^dumpsys activity service com\.google\.android\.gms\//,
+      () =>
+        warnings === 'none'
+          ? 'No services match'
+          : `lowd displayed time ms: ${play.warnedAt}\n lowd backoff duration ms: ${warnings === 'not ready' ? 0 : DAY_MS}`,
+    ],
+    [
+      /^dumpsys window$/,
+      () => {
+        if (warnings !== 'silent' && --play.readsUntilWarning === 0) {
+          state.warning = 'open'
+          play.warnedAt = NOW_MS
+        }
+        const front = state.warning === 'open' ? 'gms/.LocationOffWarning' : 'app/.Main'
+        return `mCurrentFocus=Window{1 u0 com.${front}Activity}`
+      },
+    ],
+    [
+      /^input keyevent BACK$/,
+      () => {
+        assert.equal(state.warning, 'open', 'BACK goes to the warning')
+        if (warnings !== 'stuck') state.warning = 'closed'
       },
     ],
     [
@@ -96,6 +132,7 @@ const untouched = {
   locationOn: true,
   clearingReads: 0,
   reEnabledEarly: false,
+  warning: 'none',
   files: new Map(),
   library: new Map(),
   switches: null,
@@ -125,7 +162,8 @@ async function use(steps, fail, options = {}) {
     error = cause
   }
   ending = true
-  return { state, error, errors: await attemptAll(undo.toReversed()) }
+  const errors = await attemptAll(undo.toReversed())
+  return { state, error, errors, waited: clock }
 }
 
 const everything = async (phone) => {
@@ -204,6 +242,50 @@ describe('what a test changes on an Android phone', () => {
     assert.deepEqual(errors, [])
     assert.equal(state.reEnabledEarly, false)
     assert.deepEqual(state, untouched)
+  })
+
+  test("closes Google's daily warning that location is off before it turns it back on", async () => {
+    const { state, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      {
+        warnings: 'daily',
+      }
+    )
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, { ...untouched, warning: 'closed' })
+  })
+
+  for (const [when, options] of [
+    ['it came less than a day ago', { warnings: 'daily', warnedAt: NOW_MS - DAY_MS + 1 }],
+    ['Google Play services is not ready to warn', { warnings: 'not ready' }],
+  ])
+    test(`waits for no warning when ${when}`, async () => {
+      const { waited, errors } = await use(
+        (phone) => phone.setLocation(CHICAGO),
+        undefined,
+        options
+      )
+      assert.deepEqual(errors, [])
+      assert.equal(waited, 0)
+    })
+
+  test('fails when BACK leaves the warning open', async () => {
+    const { errors } = await use((phone) => phone.setLocation(CHICAGO), undefined, {
+      warnings: 'stuck',
+    })
+    assert.match(errors.join(), /location_warning_not_closed/)
+  })
+
+  test('goes on when a warning that is due does not open', async () => {
+    const { state, waited, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      { warnings: 'silent' }
+    )
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+    assert.equal(waited, 5_000)
   })
 
   test('still restores location and fails when a mock position never clears', async () => {
