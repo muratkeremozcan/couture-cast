@@ -28,6 +28,8 @@ export const testsIn = (report) => {
         errors: (test.results ?? []).flatMap((result) =>
           [result.error, ...(result.errors ?? [])].filter(Boolean)
         ),
+        steps: (test.results ?? []).flatMap((result) => result.steps ?? []),
+        attachments: (test.results ?? []).flatMap((result) => result.attachments ?? []),
       }))
     ),
     ...(suite.suites ?? []).flatMap(inside),

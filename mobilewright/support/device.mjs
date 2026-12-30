@@ -8,6 +8,11 @@ import {
   restoreAndroidReverse,
 } from '../../scripts/lib/story68-native-safety.mjs'
 import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
+import {
+  BOOT_TIMEOUT_MS,
+  INSTALL_CLIENT_TIMEOUT_MS,
+  settleHostedSimulator,
+} from '../../scripts/ci/native-ios-host-load.mjs'
 import { hermesStrings } from '../../scripts/ci/standalone-app.mjs'
 import { DEVICE_PORTS } from './ports.mjs'
 
@@ -249,16 +254,46 @@ export function iosDevice(archive, hash, env, directory) {
     id,
     serial: id,
     abi: process.arch,
-    install() {
+    async install() {
+      const started = Date.now()
       sim('boot', id)
-      sim('bootstatus', id, '-b')
-      sim('install', id, app)
+      // The limits the other iOS jobs measured on a hosted Mac.
+      const slowly = (timeout, ...args) =>
+        execFileSync('xcrun', ['simctl', ...args], { stdio: 'ignore', timeout })
+      slowly(BOOT_TIMEOUT_MS, 'bootstatus', id, '-b')
+      const bootMs = Date.now() - started
+      const settled = await settleHostedSimulator(id, directory)
+      slowly(INSTALL_CLIENT_TIMEOUT_MS, 'install', id, app)
       const installed = sim('get_app_container', id, bundle, 'app')
       if (
         digest(fs.readFileSync(path.join(installed, 'main.jsbundle'))) !==
         digest(fs.readFileSync(path.join(app, 'main.jsbundle')))
       )
         throw new Error('bundle_mismatch')
+      return { runtime, bootMs, settled, readyMs: Date.now() - started }
+    },
+    /** What the simulator logged about our app and its crashes in the last five minutes. */
+    diagnose() {
+      try {
+        return sim(
+          'spawn',
+          id,
+          'log',
+          'show',
+          '--last',
+          '5m',
+          '--style',
+          'compact',
+          '--predicate',
+          // The driver's own XCTest lines would push everything else out.
+          `(process == "${path.basename(app, '.app')}" AND NOT subsystem BEGINSWITH "com.apple.dt.xctest") OR process == "ReportCrash" OR (process == "SpringBoard" AND eventMessage CONTAINS "${bundle}")`
+        )
+          .split('\n')
+          .slice(-400)
+          .join('\n')
+      } catch (error) {
+        return `unavailable: ${error instanceof Error ? error.message : error}`
+      }
     },
     close() {
       try {

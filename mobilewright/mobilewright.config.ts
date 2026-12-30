@@ -39,7 +39,7 @@ export default defineConfig({
   projects: [
     {
       name: 'android',
-      testIgnore: 'visual/**',
+      testIgnore: ['visual/**', 'ios/**'],
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {
