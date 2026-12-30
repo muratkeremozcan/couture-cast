@@ -63,7 +63,7 @@ test('fails the run instead of printing a private value', (t) => {
       platform: 'android',
       passed: false,
       cleanup: false,
-      error: 'private_value_in_report: run report (email)',
+      error: 'private_value_in_report: run report (email) at $.stage',
     }),
     passed: false,
   })
