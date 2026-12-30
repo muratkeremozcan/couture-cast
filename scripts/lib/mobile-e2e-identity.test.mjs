@@ -2,72 +2,127 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-131-shared-mobilewright-test-kit
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { describe, test } from 'node:test'
-import { createMobileE2EMember } from './mobile-e2e-identity.mjs'
+import { fakeMobileBackend } from './fixtures/fake-mobile-backend.mjs'
+import {
+  createMobileE2EMember,
+  removeMobileE2EMember,
+  uploadedFile,
+} from './mobile-e2e-identity.mjs'
 
-/** A local Auth and API in one. `user-1` is on the `auto` arm, and saving its location fails. */
-async function failingBackend(t) {
-  const requests = []
-  const answer = (method, path) => {
-    if (path === '/auth/v1/admin/users') return [200, { id: 'auth-1' }]
-    if (path === '/auth/v1/admin/generate_link') return [200, { hashed_token: 'hash' }]
-    if (path === '/auth/v1/verify')
-      return [200, { access_token: 'token', user: { id: 'auth-1' } }]
-    if (path === '/api/v1/auth/signup/federated') return [201, { userId: autoArmUser }]
-    if (path === '/api/v1/locations') return [500, { message: 'location refused' }]
-    if (path === '/api/v1/wardrobe/garments') return [200, { data: [] }]
-    return [200, {}]
+// The seed keeps drawing until the member is on the `auto` arm, which the id decides.
+const [ACCEPTED, REJECTED] = ['user-1', 'user-3']
+const STRANGER = { id: 'stranger' }
+const THEIR_CAPSULE = { id: 'their-capsule', user_id: 'stranger' }
+
+async function setUp(t, options) {
+  const fake = await fakeMobileBackend(t, options)
+  fake.tables.User.push(STRANGER)
+  fake.tables.OutfitCapsule.push(THEIR_CAPSULE)
+  const owned = []
+  const context = {
+    apiBaseUrl: fake.url,
+    auth: () => ({ url: fake.url, anonKey: 'anon', serviceRoleKey: 'service' }),
+    withPrisma: fake.withPrisma,
+    cleanupComments: async () => undefined,
+    onOwned: ({ kind, id }) => owned.push(`${kind} ${id}`),
   }
-  const server = createServer((req, res) => {
-    requests.push(`${req.method} ${req.url}`)
-    const [status, body] = answer(req.method, req.url)
-    req.resume().on('end', () => {
-      res.writeHead(status, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(body))
-    })
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => server.close())
-  return { url: `http://127.0.0.1:${server.address().port}`, requests }
+  return { ...fake, context, owned }
 }
 
-// sha256('community-experiment:' + id) starts with an even byte for this id.
-const autoArmUser = 'user-1'
+function onlyTheStrangerIsLeft({ auth, tables }) {
+  assert.equal(auth.size, 0)
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(tables).filter(([, rows]) => rows.length > 0)),
+    { User: [STRANGER], OutfitCapsule: [THEIR_CAPSULE] }
+  )
+}
 
 describe('the shared mobile end-to-end member', () => {
-  test('a seed step that throws removes the member and keeps the cause', async (t) => {
-    const { url, requests } = await failingBackend(t)
-    const events = []
-    await assert.rejects(
-      createMobileE2EMember({
-        apiBaseUrl: url,
-        auth: () => ({ url, anonKey: 'anon', serviceRoleKey: 'service' }),
-        withPrisma: async () => events.push('rows removed'),
-        cleanupComments: async () => undefined,
-        newEmail: () => {
-          events.push('address listed')
-          return 'member@synthetic.test'
-        },
-        onSignup: ({ userId, authUserId }) => events.push(`${userId} is ${authUserId}`),
-      }),
-      /500 .*location refused/
-    )
-    assert.deepEqual(events, [
-      'address listed',
-      `${autoArmUser} is auth-1`,
-      'rows removed',
-    ])
-    assert.equal(requests.at(-1), 'DELETE /auth/v1/admin/users/auth-1')
+  test('removes every row it owns and no other', async (t) => {
+    const fake = await setUp(t, { userIds: [ACCEPTED] })
+    const member = await createMobileE2EMember(fake.context)
+    const [, capsule] = fake.tables.OutfitCapsule
+    // Looks shows this date, so a run-day date would move its pictures every day.
+    assert.equal(capsule.created_at.toISOString(), '2026-12-02T12:00:00.000Z')
+    fake.tables.AuditLog.push({ user_id: member.userId })
+    fake.tables.PremiumEntitlement.push({ user_id: member.userId })
+    await removeMobileE2EMember(fake.context, member)
+    onlyTheStrangerIsLeft(fake)
   })
 
-  // mobilewright/fixtures/member.test.mjs holds the Mobilewright fixture to the same rule.
-  test('the Maestro runner seeds and removes its member through this module', () => {
-    const source = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
-    const [, names] = source.match(
-      /import \{([^}]*)\} from '\.\/lib\/mobile-e2e-identity\.mjs'/
+  test('lists what it creates as soon as the id is known', async (t) => {
+    const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED] })
+    await createMobileE2EMember(fake.context)
+    const kinds = fake.owned.map((resource) => resource.split(' ')[0])
+    assert.deepEqual(kinds, [
+      ...['auth', 'user', 'auth', 'user'],
+      ...['garment', 'file', 'garment', 'file', 'garment', 'file', 'garment', 'file'],
+      'capsule',
+    ])
+    assert.equal(fake.owned[1], `user ${REJECTED}`)
+  })
+
+  for (const [name, fail, cause] of [
+    ['its location', { 'POST /api/v1/locations': true }, /\(500 .*planted failure/],
+    ['its capsule', { 'create OutfitCapsule': true }, /^Error: planted failure$/],
+  ])
+    test(`removes both draws when ${name} fails, and keeps the cause`, async (t) => {
+      const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED], fail })
+      await assert.rejects(createMobileE2EMember(fake.context), cause)
+      onlyTheStrangerIsLeft(fake)
+    })
+
+  test('deletes the Auth user even when the rows cannot be deleted', async (t) => {
+    const fake = await setUp(t, {
+      userIds: [ACCEPTED],
+      fail: { 'delete AuditLog': true },
+    })
+    const member = await createMobileE2EMember(fake.context)
+    await assert.rejects(removeMobileE2EMember(fake.context, member), /planted failure/)
+    assert.equal(fake.auth.size, 0)
+  })
+
+  test('stops the whole seed at the deadline of its caller', async (t) => {
+    const fake = await setUp(t, { userIds: [ACCEPTED] })
+    const late = { ...fake.context, deadline: Date.now() - 1 }
+    await assert.rejects(createMobileE2EMember(late), /never left analysis/)
+    onlyTheStrangerIsLeft(fake)
+  })
+
+  test('reads the bucket and path of a wardrobe and a community upload', () => {
+    const address = 'http://127.0.0.1:54321/storage/v1/object/upload/sign'
+    assert.deepEqual(
+      uploadedFile(`${address}/wardrobe-images/wardrobe/u/g.png?token=x`),
+      {
+        kind: 'file',
+        bucket: 'wardrobe-images',
+        id: 'wardrobe/u/g.png',
+      }
     )
-    assert.match(names, /\bcreateMobileE2EMember\b/)
-    assert.match(names, /\bremoveMobileE2EMember\b/)
+    assert.deepEqual(
+      uploadedFile(`${address}/community-images/community/p/s.png?token=x`),
+      {
+        kind: 'file',
+        bucket: 'community-images',
+        id: 'community/p/s.png',
+      }
+    )
+    assert.throws(() => uploadedFile('https://example.com/put'), /could not be read/)
+  })
+
+  // Running the Maestro runner needs a device, so its two calls are read from the source.
+  test('is what the Maestro runner sets up and cleans up', () => {
+    const runner = readFileSync(new URL('../run-maestro.mjs', import.meta.url), 'utf8')
+    const calls = {
+      setUp:
+        /const setupMobileE2EIdentity = \(apiBaseUrl\) =>\s+createMobileE2EMember\(mobileE2EIdentityContext\(apiBaseUrl\)\)/,
+      cleanUp:
+        /const cleanupMobileE2EIdentity = async \(apiBaseUrl, identity\) => \{\s+if \(identity\)\s+await removeMobileE2EMember\(mobileE2EIdentityContext\(apiBaseUrl\), identity\)/,
+    }
+    assert.match(runner, calls.setUp)
+    assert.match(runner, calls.cleanUp)
+    assert.equal(runner.match(/await setupMobileE2EIdentity\(/g)?.length, 2)
+    assert.match(runner, /await cleanupMobileE2EIdentity\(apiSetupBaseUrl, identity\)/)
   })
 })

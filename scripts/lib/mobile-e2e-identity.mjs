@@ -4,16 +4,20 @@
  * so one change to the seed reaches both. Callers pass a context, because the Prisma client and the
  * shared packages exist only after the caller has prepared them.
  *
+ * It calls the API with `fetch`, because the Maestro runner is a plain Node script and cannot use
+ * the playwright-utils fixtures the specs use.
+ *
  * @typedef {{
  *   apiBaseUrl: string,
  *   auth: () => { url: string, anonKey: string, serviceRoleKey: string },
  *   withPrisma: <T>(work: (prisma: any) => Promise<T>) => Promise<T>,
  *   cleanupComments: (tx: any, commentIds: string[]) => Promise<void>,
  *   newEmail?: () => string,
- *   onSignup?: (signup: { userId: string, authUserId: string, email: string }) => void,
+ *   onOwned?: (resource: { kind: string, id: string, bucket?: string }) => void,
+ *   deadline?: number,
  * }} MobileE2EContext
- *   `newEmail` lets a caller list an address before its Auth user exists, and `onSignup` lets it
- *   list the member before any seed step can fail.
+ *   `newEmail` and `onOwned` let a caller list everything this module creates, as soon as its id is
+ *   known. `deadline` ends the whole seed; without it each garment has its own minute.
  *
  * @typedef {{
  *   accessToken: string,
@@ -32,6 +36,20 @@ import {
 import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
 import { syntheticEmail } from './synthetic-account.mjs'
 import { deleteAuthUser, signUpVerifiedMember } from './verified-signup.mjs'
+
+/**
+ * The bucket and path behind a signed upload address, as a resource to record. Wardrobe and
+ * community uploads share the shape.
+ *
+ * @param {string} uploadUrl
+ */
+export const uploadedFile = (uploadUrl) => {
+  const match = new URL(uploadUrl).pathname.match(
+    /\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/
+  )
+  if (!match) throw new Error('Mobile E2E upload address could not be read')
+  return { kind: 'file', bucket: match[1], id: decodeURIComponent(match[2]) }
+}
 
 const requestJson = async (url, init) => {
   const response = await fetch(url, init)
@@ -151,8 +169,12 @@ const readPngDimensions = (bytes) => {
  * will be accepted; `ready` means someone already confirmed them. Anything else
  * is still in flight.
  */
-const waitForGarmentAnalysis = async (apiBaseUrl, authorization, garmentId) => {
-  const deadline = Date.now() + 60_000
+const waitForGarmentAnalysis = async (
+  apiBaseUrl,
+  authorization,
+  garmentId,
+  deadline = Date.now() + 60_000
+) => {
   let lastStatus = 'unknown'
   while (Date.now() < deadline) {
     const listed = await requestJson(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
@@ -173,7 +195,7 @@ const waitForGarmentAnalysis = async (apiBaseUrl, authorization, garmentId) => {
   )
 }
 
-const seedMobileE2EGarments = async ({ apiBaseUrl }, identity) => {
+const seedMobileE2EGarments = async ({ apiBaseUrl, onOwned, deadline }, identity) => {
   const createdGarmentIds = []
   const bytes = fs.readFileSync(MOBILE_E2E_GARMENT_FIXTURE)
   const { widthPx, heightPx } = readPngDimensions(bytes)
@@ -201,6 +223,9 @@ const seedMobileE2EGarments = async ({ apiBaseUrl }, identity) => {
     if (!garmentId || !uploadSessionId || !uploadUrl || !uploadToken) {
       throw new Error('Mobile E2E upload session response was missing fields')
     }
+
+    onOwned?.({ kind: 'garment', id: garmentId })
+    onOwned?.(uploadedFile(uploadUrl))
 
     // The storage signed upload URL, used as given, with the headers the apps send.
     const uploadResponse = await fetch(uploadUrl, {
@@ -239,7 +264,7 @@ const seedMobileE2EGarments = async ({ apiBaseUrl }, identity) => {
     // GARMENT_ANALYSIS_PENDING until it has produced suggestions. The mobile app
     // polls for exactly this (`pollGarmentUntilSettled`), so the seed does too
     // rather than sleeping a hopeful fixed interval.
-    await waitForGarmentAnalysis(apiBaseUrl, authorization, garmentId)
+    await waitForGarmentAnalysis(apiBaseUrl, authorization, garmentId, deadline)
 
     // Confirm tags, which is what moves a garment to `ready`.
     //
@@ -299,9 +324,10 @@ export const mobileE2ECapsuleId = (userId) => `mobile-e2e-capsule-${userId}`
  */
 const MOBILE_E2E_CAPSULE_CREATED_AT = new Date('2026-12-02T12:00:00.000Z')
 
-const seedMobileE2ECapsule = ({ withPrisma }, identity, garmentIds) =>
+const seedMobileE2ECapsule = ({ withPrisma, onOwned }, identity, garmentIds) =>
   withPrisma(async (prisma) => {
     const capsuleId = mobileE2ECapsuleId(identity.userId)
+    onOwned?.({ kind: 'capsule', id: capsuleId })
     await prisma.outfitCapsule.upsert({
       where: { id: capsuleId },
       update: {
@@ -384,29 +410,31 @@ const communityExperimentArm = (userId) =>
  *
  * Story 8.1: a signup is a verified Supabase identity on the local Auth the API
  * verifies against, then the finish step (`scripts/lib/verified-signup.mjs`).
- * An `all`-arm draw's Auth user is deleted at once; the Auth Admin key stays in
- * this process.
+ * An `all`-arm draw is removed at once, app user and Auth user; the Auth Admin key
+ * stays in this process.
  *
  * @param {MobileE2EContext} context
  */
-const signUpAutoArmMobileE2EMember = async ({
-  apiBaseUrl,
-  auth: readAuth,
-  newEmail = () => syntheticEmail('mobile-e2e-'),
-}) => {
-  const auth = readAuth()
+const signUpAutoArmMobileE2EMember = async (context) => {
+  const { apiBaseUrl, auth, newEmail = () => syntheticEmail('mobile-e2e-') } = context
   for (let attempt = 0; attempt < 12; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop -- one draw at a time
     const member = await signUpVerifiedMember({
       apiBaseUrl,
       email: newEmail(),
       birthdate: '2000-01-15',
-      config: auth,
+      config: auth(),
     })
+    context.onOwned?.({ kind: 'auth', id: member.authUserId })
+    context.onOwned?.({ kind: 'user', id: member.userId })
     if (communityExperimentArm(member.userId) === 'auto')
       return { userId: member.userId, authUserId: member.authUserId, email: member.email }
     // eslint-disable-next-line no-await-in-loop -- one draw at a time
-    await deleteAuthUser(auth, member.authUserId)
+    await removeMobileE2EMember(context, {
+      userId: member.userId,
+      authUserId: member.authUserId,
+      accessToken: buildMobileE2EAccessToken(member.userId),
+    })
   }
   throw new Error('No auto-arm mobile E2E member after 12 signups; the arm hash changed.')
 }
@@ -421,7 +449,6 @@ const signUpAutoArmMobileE2EMember = async ({
 export const createMobileE2EMember = async (context) => {
   const { apiBaseUrl } = context
   const signup = await signUpAutoArmMobileE2EMember(context)
-  context.onSignup?.(signup)
   const accessToken = buildMobileE2EAccessToken(signup.userId)
   const authorization = `Bearer ${accessToken}`
   const identity = { ...signup, accessToken, garmentIds: [] }
@@ -461,46 +488,55 @@ export const createMobileE2EMember = async (context) => {
     try {
       await removeMobileE2EMember(context, identity)
     } catch (cleanupError) {
-      console.error('[mobile-e2e] Failed to clean partial mobile E2E identity')
-      console.error(cleanupError)
+      throw new Error(`${error.message}; its cleanup failed: ${cleanupError.message}`, {
+        cause: error,
+      })
     }
     throw error
   }
 }
 
-/**
- * Deletes the member's garments through the API, then every row that names the member, then the
- * Auth user.
- *
- * @param {MobileE2EContext} context
- * @param {MobileE2EMember} identity
- */
-export const removeMobileE2EMember = async (
-  { apiBaseUrl, auth, withPrisma, cleanupComments },
-  identity
-) => {
-  const authorization = `Bearer ${identity.accessToken}`
+const deleteGarmentsThroughApi = async (apiBaseUrl, accessToken) => {
+  const authorization = `Bearer ${accessToken}`
   const wardrobeResponse = await fetch(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
     headers: { authorization },
   })
-  if (wardrobeResponse.ok) {
-    const wardrobe = await wardrobeResponse.json()
-    const garments = Array.isArray(wardrobe?.data) ? wardrobe.data : []
-    for (const garment of garments) {
-      if (typeof garment?.id !== 'string') continue
-      const deletionResponse = await fetch(
-        `${apiBaseUrl}/api/v1/wardrobe/garments/${garment.id}`,
-        { method: 'DELETE', headers: { authorization } }
+  if (!wardrobeResponse.ok) return
+  const wardrobe = await wardrobeResponse.json()
+  const garments = Array.isArray(wardrobe?.data) ? wardrobe.data : []
+  for (const garment of garments) {
+    if (typeof garment?.id !== 'string') continue
+    const deletionResponse = await fetch(
+      `${apiBaseUrl}/api/v1/wardrobe/garments/${garment.id}`,
+      { method: 'DELETE', headers: { authorization } }
+    )
+    if (deletionResponse.status !== 204) {
+      throw new Error(
+        `Mobile E2E garment cleanup failed (${deletionResponse.status} ${garment.id})`
       )
-      if (deletionResponse.status !== 204) {
-        throw new Error(
-          `Mobile E2E garment cleanup failed (${deletionResponse.status} ${garment.id})`
-        )
-      }
     }
   }
+}
 
-  await withPrisma((prisma) =>
+/**
+ * Deletes from every table that a deleted user would take along through its foreign key, such as
+ * capsules. Replica mode turns those keys off, so without this their rows would stay ownerless.
+ */
+const deleteCascadingRows = async (tx, userId) => {
+  const columns = await tx.$queryRawUnsafe(`
+    SELECT c.conrelid::regclass::text AS "table", a.attname::text AS "column"
+    FROM pg_constraint c
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+    WHERE c.contype = 'f' AND c.confrelid = '"User"'::regclass AND c.confdeltype = 'c'`)
+  for (const { table, column } of columns) {
+    // eslint-disable-next-line no-await-in-loop -- one transaction, one statement at a time
+    await tx.$executeRawUnsafe(`DELETE FROM ${table} WHERE "${column}" = $1`, userId)
+  }
+}
+
+/** Deletes every row that names the member. */
+const deleteMemberRows = ({ withPrisma, cleanupComments }, identity) =>
+  withPrisma((prisma) =>
     prisma.$transaction(async (tx) => {
       const garments = await tx.garmentItem.findMany({
         where: { user_id: identity.userId },
@@ -567,6 +603,7 @@ export const removeMobileE2EMember = async (
       // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
       // identity cleanup below would not cascade to them.
       await removeMobileE2EPremiumRows(tx, identity.userId)
+      await deleteCascadingRows(tx, identity.userId)
 
       await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
       let canDeleteImmutableAuditRows = false
@@ -587,7 +624,32 @@ export const removeMobileE2EMember = async (
       }
     })
   )
-  // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
-  // Auth user is deleted by its own cleanup, which passes no authUserId.
-  if (identity.authUserId) await deleteAuthUser(auth(), identity.authUserId)
+
+/**
+ * Deletes the member's garments through the API, every row that names the member, and the Auth
+ * user. Each part is tried even when one before it failed.
+ *
+ * @param {MobileE2EContext} context
+ * @param {MobileE2EMember} identity
+ */
+export const removeMobileE2EMember = async (context, identity) => {
+  const errors = []
+  for (const part of [
+    () => deleteGarmentsThroughApi(context.apiBaseUrl, identity.accessToken),
+    () => deleteMemberRows(context, identity),
+    // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
+    // Auth user is deleted by its own cleanup, which passes no authUserId.
+    async () => {
+      if (identity.authUserId) await deleteAuthUser(context.auth(), identity.authUserId)
+    },
+  ]) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- in this order
+      await part()
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  if (errors.length)
+    throw new Error(errors.map((error) => error.message).join('; '), { cause: errors[0] })
 }
