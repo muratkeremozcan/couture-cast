@@ -220,6 +220,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
 - [Step 131](#step-131-shared-mobilewright-test-kit) records CC-10.1, the kit every ported spec uses.
 - [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
+- [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18649,3 +18650,61 @@ Tests that cover this step:
   must change the key.
 - [cache-policy.test.mjs](../../scripts/ci/cache-policy.test.mjs) covers the cache family and the 7 GB
   budget against the measured listing.
+
+## Step 133: Real sign-in and first launch
+
+User/business impact:
+
+The native tests sign in and sign up the way a person does, with a code from an email. A test never
+starts inside the account of the test before it.
+
+Key takeaways:
+
+- Clearing an app is not a first launch on iOS. The session is in the keychain, which survives.
+- A deleted account hides a leftover session, because the app signs out by itself. Prove the reset
+  while the last member still exists.
+- An address that signs up in the app has no Auth user yet. Record the address before the request, so
+  the cleanup can find whatever the signup made.
+- Scan for the exact values a run used. A report holds many numbers that only look like a code.
+- Judge a rate over all runners together. Each runner alone sees too few sign-ins.
+- A tap can land on the keyboard. Close it before you tap a button it covers.
+
+Story/Task mapping:
+
+Story CC-10.3.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.3.
+
+Sequence to follow:
+
+1. Read `firstLaunch` in `first-launch.ts`, then `fixtures/app.ts`, which calls it before every test.
+2. Read `sign-in.ts`, from the signed-out Home to the one new session in the backend.
+3. Read `fixtures/guest.ts` and `guest.mjs` for a visitor who signs up during the test.
+4. Follow `guest-preview-conversion.spec.ts` from the preview to the saved look.
+5. Run the auth and guest specs on an emulator. The README of the kit has the command.
+6. Start the 300 sign-ins with `gh workflow run mobilewright.yml -f sign-ins=15`.
+
+Task owner map:
+
+- First launch: [first-launch.ts](../../mobilewright/support/actions/first-launch.ts) and
+  [ios-reset.mjs](../../mobilewright/support/ios-reset.mjs).
+- Guest accounts: [guest.ts](../../mobilewright/fixtures/guest.ts) and
+  [guest.mjs](../../mobilewright/support/guest.mjs).
+- Preview steps: [guest-preview.ts](../../mobilewright/screens/guest-preview.ts).
+- Scan of the reports: [report-scan.mjs](../../mobilewright/support/report-scan.mjs).
+- Verdict on the sign-ins: [sign-in-result.mjs](../../mobilewright/support/sign-in-result.mjs).
+
+Tests that cover this step:
+
+- [signin.spec.ts](../../mobilewright/tests/auth/signin.spec.ts) covers the emailed code, and a cleared
+  app that starts signed out while its last member still has a session.
+- [guest-preview.spec.ts](../../mobilewright/tests/guest/guest-preview.spec.ts) covers the age gate, the
+  sample looks, a relaunch and the exit.
+- [guest-preview-conversion.spec.ts](../../mobilewright/tests/guest/guest-preview-conversion.spec.ts)
+  covers the signup from the preview, the mailed code and the rows in the database.
+- [guest.test.mjs](../../mobilewright/support/guest.test.mjs) covers the cleanup of guest accounts.
+- [report-scan.test.mjs](../../mobilewright/support/report-scan.test.mjs) covers codes, addresses and
+  tokens in the reports.
+- [sign-in-result.test.mjs](../../mobilewright/support/sign-in-result.test.mjs) covers the limits.
