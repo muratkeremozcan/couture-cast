@@ -222,6 +222,36 @@ export function androidDevice(serial, apk, hash, env, host) {
   }
 }
 
+/**
+ * Mobilewright downloads its simulator agent from the internet when the first test connects. Here the
+ * download runs before any test and under its own name. The server has answered 503, so a failed
+ * download is asked for again, twice at most. No test runs again for it.
+ */
+export async function installDriverAgent(
+  id,
+  {
+    install = () =>
+      exec(
+        path.join(import.meta.dirname, '../node_modules/.bin/mobilecli'),
+        ...['agent', 'install', '--device', id]
+      ),
+    wait = delay,
+  } = {}
+) {
+  for (let attempt = 1; ; attempt++)
+    try {
+      install()
+      return attempt
+    } catch (error) {
+      const reason = String(error.stderr || error.stdout || error.message)
+      if (attempt === 3 || !/download/i.test(reason))
+        throw new Error(`driver_agent_not_installed: ${reason.trim().slice(-150)}`, {
+          cause: error,
+        })
+      await wait(attempt * 10_000)
+    }
+}
+
 export function iosDevice(archive, hash, env, directory) {
   if (digest(fs.readFileSync(archive)) !== hash) throw new Error('archive_hash_mismatch')
   const unpacked = fs.mkdtempSync(path.join(directory, 'app-'))
@@ -270,7 +300,8 @@ export function iosDevice(archive, hash, env, directory) {
         digest(fs.readFileSync(path.join(app, 'main.jsbundle')))
       )
         throw new Error('bundle_mismatch')
-      return { runtime, bootMs, settled, readyMs: Date.now() - started }
+      const agentDownloads = await installDriverAgent(id)
+      return { runtime, bootMs, settled, agentDownloads, readyMs: Date.now() - started }
     },
     /** What the simulator logged about our app and its crashes in the last five minutes. */
     diagnose() {

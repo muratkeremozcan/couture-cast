@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { bundle, digest, verifyArtifact, waitButton } from './device.mjs'
+import {
+  bundle,
+  digest,
+  installDriverAgent,
+  verifyArtifact,
+  waitButton,
+} from './device.mjs'
 import { hermesBundle } from './hermes-bundle.fixture.mjs'
 
 const validEnv = {
@@ -106,4 +112,43 @@ test('finds Wait on a not-responding dialog and leaves other dialogs alone', () 
   assert.deepEqual(waitButton(dialog), ['540', '1395'])
   assert.equal(waitButton(button('button1', '[90,1330][990,1460]')), null)
   assert.equal(waitButton(''), null)
+})
+
+describe('the driver agent of a new simulator', () => {
+  const outage = Object.assign(new Error('Command failed'), {
+    stderr: 'failed to download agent: download returned status 503',
+  })
+  /** Installs with these results in turn, and lists the waits between them. */
+  const attempt = async (...results) => {
+    const waits = []
+    const install = () => {
+      const result = results.shift()
+      if (result) throw result
+    }
+    const outcome = await installDriverAgent('sim', {
+      install,
+      wait: async (ms) => waits.push(ms),
+    }).catch((error) => error.message)
+    return { outcome, waits, left: results.length }
+  }
+
+  test('is asked for again after a failed download', async () => {
+    assert.deepEqual(await attempt(outage, outage, null), {
+      outcome: 3,
+      waits: [10_000, 20_000],
+      left: 0,
+    })
+  })
+
+  test('names an outage that lasts, after three downloads', async () => {
+    const { outcome, left } = await attempt(outage, outage, outage, null)
+    assert.match(outcome, /^driver_agent_not_installed: .*status 503$/)
+    assert.equal(left, 1)
+  })
+
+  test('is not tried again after any other error', async () => {
+    const { outcome, waits } = await attempt(new Error('no such device'), null)
+    assert.equal(outcome, 'driver_agent_not_installed: no such device')
+    assert.deepEqual(waits, [])
+  })
 })
