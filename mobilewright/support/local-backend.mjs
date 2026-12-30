@@ -7,13 +7,19 @@ import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { otpFileName } from '../../scripts/e2e-real-session/auth-primitives.mjs'
 import {
+  readMailpitCode,
+  recordIssuedCode,
+} from '../../scripts/lib/guest-preview-conversion.mjs'
+import {
   localDatabaseUrl,
+  localMailpitUrl,
   localSupabaseApiUrl,
 } from '../../scripts/lib/local-supabase-ports.mjs'
 import { story68PublicBuildEnv } from '../../scripts/lib/story68-public-build-env.mjs'
 import { cleanupFetch } from '../../scripts/lib/cleanup-fetch.mjs'
 import { deleteAuthUser } from '../../scripts/lib/verified-signup.mjs'
 import { ownership } from './ownership.mjs'
+import { issuedCodesFile } from './report-scan.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -169,6 +175,20 @@ export function openBackend(directory) {
     signInCode(email, since) {
       const code = path.join(read('auth-harness').otpDir, otpFileName(email))
       return readCode(code, since)
+    },
+    /**
+     * The code local Auth mailed to a new address, read from Mailpit. It is listed for the scan of
+     * the reports before anyone uses it.
+     * @returns {Promise<string>}
+     */
+    async mailedCode(email, sinceMs) {
+      const code = await readMailpitCode({
+        mailpitUrl: localMailpitUrl(),
+        email,
+        sinceMs,
+      })
+      recordIssuedCode(issuedCodesFile(directory), code)
+      return code
     },
     databaseExists,
     ...ownership({

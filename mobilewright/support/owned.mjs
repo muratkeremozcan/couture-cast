@@ -40,13 +40,18 @@ function writeAccounts(directory, rows) {
 const readAccounts = (directory) =>
   JSON.parse(fs.readFileSync(accounts(directory), 'utf8'))
 
-/** A new address in the only shape the auth proxy and the harness cleanup accept. */
-export function newAddress(directory, test) {
+/**
+ * A new address in the only shape the auth proxy and the harness cleanup accept. For `generated`
+ * the proxy makes the code itself, once `openAccount` named the Auth user. For `real-email` it
+ * passes the request on at once, so local Auth makes the user and mails the code.
+ * @param {string} directory @param {string} test @param {'generated' | 'real-email'} [issueMode]
+ */
+export function newAddress(directory, test, issueMode = 'generated') {
   const email = syntheticEmail('story65-real-')
   recordOwned(directory, { test, kind: 'address', id: email })
   writeAccounts(directory, [
     ...readAccounts(directory),
-    { label: test, email, issueMode: 'generated', pending: true },
+    { label: test, email, issueMode, pending: true },
   ])
   return email
 }

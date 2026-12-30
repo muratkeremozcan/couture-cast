@@ -21,33 +21,46 @@ export const SEED_LIMIT_MS = 40_000
 const messages = (errors) => errors.map((error) => error.message).join('; ')
 
 /**
- * @param {ReturnType<typeof import('./local-backend.mjs').openBackend>} backend
+ * What one test owns, and how it is removed.
+ * @param {Backend} backend
+ * @param {string} test
+ * @typedef {ReturnType<typeof import('./local-backend.mjs').openBackend>} Backend
+ */
+export function ownedBy(backend, test) {
+  const { directory } = backend
+  const record = (resource) => recordOwned(directory, { test, ...resource })
+  const own = () => readOwned(directory).filter((row) => row.test === test)
+  return {
+    record,
+    /** Deletes what the test owns and throws for whatever is still there. */
+    async remove(steps) {
+      const errors = await attemptAll([
+        // Deleting a post loses the only link to its photo, so its files are recorded first.
+        async () => (await backend.findFiles(own())).forEach(record),
+        ...steps,
+        () => backend.removeOwned(own()),
+      ])
+      const left = await backend.survivors(own())
+      if (left.length) errors.unshift(new Error(`member_leak: ${left.join(', ')}`))
+      if (errors.length) throw new Error(messages(errors), { cause: errors[0] })
+    },
+  }
+}
+
+/**
+ * @param {Backend} backend
  * @param {string} test the test that owns the member
  * @param {(tx: any, commentIds: string[]) => Promise<void>} cleanupComments
  */
 export async function createMember(backend, test, cleanupComments) {
   const { directory } = backend
-  const record = (resource) => recordOwned(directory, { test, ...resource })
-  const own = () => readOwned(directory).filter((row) => row.test === test)
+  const { record, remove } = ownedBy(backend, test)
   const context = {
     ...backend,
     cleanupComments,
     deadline: Date.now() + SEED_LIMIT_MS,
     newEmail: () => newAddress(directory, test),
     onOwned: record,
-  }
-
-  /** Deletes what the test owns and throws for whatever is still there. */
-  async function remove(steps) {
-    const errors = await attemptAll([
-      // Deleting a post loses the only link to its photo, so its files are recorded first.
-      async () => (await backend.findFiles(own())).forEach(record),
-      ...steps,
-      () => backend.removeOwned(own()),
-    ])
-    const left = await backend.survivors(own())
-    if (left.length) errors.unshift(new Error(`member_leak: ${left.join(', ')}`))
-    if (errors.length) throw new Error(messages(errors), { cause: errors[0] })
   }
 
   const started = Date.now()

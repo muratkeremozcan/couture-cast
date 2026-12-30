@@ -5,6 +5,7 @@ import { test as logFixture } from '@seontechnologies/playwright-utils/log/fixtu
 import { test as recurseFixture } from '@seontechnologies/playwright-utils/recurse/fixtures'
 import { test as appFixture } from '../fixtures/app'
 import { test as evidenceFixture } from '../fixtures/evidence'
+import { test as guestFixture } from '../fixtures/guest'
 import { test as memberFixture } from '../fixtures/member'
 import { signIn } from './actions/sign-in'
 import { nativeApiRequest, type NativeApiRequest } from './api-request'
@@ -28,6 +29,7 @@ export const test = mergeTests(
   base,
   appFixture,
   memberFixture,
+  guestFixture,
   recurseFixture,
   logFixture,
   evidenceFixture
