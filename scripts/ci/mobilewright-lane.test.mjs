@@ -318,6 +318,7 @@ describe('the finish job', () => {
       'takes the newest result, also past attempt nine',
       1,
       {
+        'mobilewright-start-a-1-9': started,
         'mobilewright-result-a-1-9': result({}),
         'mobilewright-start-a-1-10': started,
         'mobilewright-result-a-1-10': result({}),
