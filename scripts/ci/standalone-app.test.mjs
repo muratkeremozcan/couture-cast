@@ -920,6 +920,22 @@ describe('the six minute limit of a reused shell', () => {
     })
   })
 
+  // One run counted ten times would pass as ten runs. The refusal comes before any call to GitHub.
+  test('the timing command refuses a run id given twice, and an id that is no number', () => {
+    for (const [runs, message] of [
+      ['101,102,101', 'standalone_app_timing_duplicate_run:101\n'],
+      ['101,0101', 'standalone_app_usage: timing --runs <id,id,...>\n'],
+      ['101,', 'standalone_app_usage: timing --runs <id,id,...>\n'],
+    ]) {
+      const result = spawnSync(
+        process.execPath,
+        ['scripts/ci/standalone-app.mjs', 'timing', '--runs', runs],
+        { cwd: root, encoding: 'utf8', env: { PATH: '' } }
+      )
+      assert.deepEqual([result.status, result.stderr, result.stdout], [1, message, ''])
+    }
+  })
+
   test('the app job times itself from its first step to its last', () => {
     const { steps } = parse(workflowText).jobs.app
     assert.match(steps[0].run, /APP_JOB_STARTED=\$\(date \+%s\)/)

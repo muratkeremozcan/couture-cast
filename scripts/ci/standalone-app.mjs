@@ -739,8 +739,10 @@ export function appJobTiming(jobs) {
 
 function timing(runs) {
   const ids = (runs ?? '').split(',')
-  if (ids.some((id) => !/^\d+$/.test(id)))
+  if (ids.some((id) => !/^[1-9]\d*$/.test(id)))
     throw new Error('standalone_app_usage: timing --runs <id,id,...>')
+  const repeated = ids.find((id, at) => ids.indexOf(id) !== at)
+  if (repeated) throw new Error(`standalone_app_timing_duplicate_run:${repeated}`)
   const jobs = ids.flatMap((id) => {
     const reply = run('gh', ['api', `repos/{owner}/{repo}/actions/runs/${id}/jobs`], {
       cwd: root,
