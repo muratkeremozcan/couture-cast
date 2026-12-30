@@ -154,7 +154,7 @@ export async function compareAll(dirs) {
   )
   return [
     ...verdicts.filter(Boolean),
-    ...unknownPictures(dirs.actualDir).map(
+    ...unknownPictures(dirs.actualDir, { diffs: true }).map(
       (name) => `${name}: captured, ${NOT_COMPARED}`
     ),
     ...unknownPictures(dirs.baselineDir).map(
@@ -165,12 +165,12 @@ export async function compareAll(dirs) {
 
 const NOT_COMPARED = `but not one of the ${NATIVE_SCREENS.length} compared screens`
 
-/** The pictures in a folder that are neither a compared screen nor its diff. */
-const unknownPictures = (dir) =>
+/** The pictures in a folder that are not a compared screen; `diffs` also allows its diff. */
+const unknownPictures = (dir, { diffs = false } = {}) =>
   (fs.existsSync(dir) ? fs.readdirSync(dir) : [])
     .filter((file) => file.endsWith('.png'))
     .map((file) => file.slice(0, -'.png'.length))
-    .filter((name) => !NATIVE_SCREENS.includes(name.replace(/-diff$/, '')))
+    .filter((name) => !NATIVE_SCREENS.includes(diffs ? name.replace(/-diff$/, '') : name))
     .sort()
 
 /**

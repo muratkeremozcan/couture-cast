@@ -84,9 +84,11 @@ test('a picture that is not one of the compared screens is a problem in either f
 
   await png(path.join(actualDir, 'dark-home-empty-closet.png'))
   await png(path.join(baselineDir, 'light-hmoe.png'))
+  await png(path.join(baselineDir, 'light-home-diff.png'))
   assert.deepEqual(await compareAll({ actualDir, baselineDir }), [
     'dark-home-empty-closet: captured, but not one of the 12 compared screens',
     'light-hmoe: a baseline, but not one of the 12 compared screens',
+    'light-home-diff: a baseline, but not one of the 12 compared screens',
   ])
 })
 
