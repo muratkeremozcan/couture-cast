@@ -16,6 +16,14 @@ This is the resume point for the Mobilewright migration. Read it after the
 
 Next: merge 392, then CC-10.1, then start wave 1a: CC-10.3, CC-10.4 and CC-10.5, one worktree each.
 
+Resume here (2026-12-30): both pull requests wait for CI. Only the Vercel checks and `gate` may be red.
+CC-10.2 has its evidence: ten reused builds at 144 s p95 against 360 s. The from-scratch run
+52668914408 was still running its last job. CC-10.1 still needs ten green `mobilewright.yml` runs on its branch;
+start nine more once run 52670784420 has saved the shell. Read the CodeRabbit review of both.
+Each story brief names its worktree, one device, the reserved learning-path step and the rules in this
+file. Two cache entries could shrink: the three Robolectric entries and the two Ubuntu package sets. One
+lockfile pull request beside seven others takes the cache to 7.15 GB, 0.15 GB over.
+
 2 of 41 root flows are on Mobilewright: `sanity` and `garment-detail-tag-edit-flow`.
 
 ## Standing decisions
