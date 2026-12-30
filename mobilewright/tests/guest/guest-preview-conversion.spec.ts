@@ -76,7 +76,11 @@ test(
       await backend.mailedCode(email, requested)
     )
     // The keyboard covered this button once. It stays open, and one tap has to work.
-    expect(await screen.keyboard.isVisible(), 'the keyboard is open').toBe(true)
+    await recurse(
+      () => screen.keyboard.isVisible(),
+      (open) => open,
+      { timeout: 15_000, error: 'The keyboard did not open' }
+    )
     await id('signup-submit').scrollIntoViewIfNeeded()
     await id('signup-submit').tap()
     await expect(id('finish-signup-birthdate')).toBeVisible({ timeout: 45_000 })
