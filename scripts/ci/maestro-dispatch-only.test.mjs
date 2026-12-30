@@ -378,19 +378,58 @@ describe('the hooks npm runs when a job installs', () => {
     assert.equal(problems.length, 1, problems.join('\n'))
   })
 
-  test('an npm script that calls a file keeps the folder of its package', () => {
+  // `mobilewright` is no workspace, so an install at the root runs none of its hooks.
+  describe('in a package that is no workspace', () => {
     const files = {
-      ...hooked('apps/mobile/package.json', 'postinstall'),
-      'apps/mobile/scripts/planted/install.sh': 'npm ci\n',
-      'apps/mobile/package.json': manifest({
+      'mobilewright/package.json': manifest({
         postinstall: 'node scripts/planted/b.mjs',
-        planted: 'bash scripts/planted/install.sh',
+        planted: 'bash tools/install.sh',
       }),
-      // The script's own folder has a package without hooks.
-      'apps/mobile/scripts/planted/package.json': manifest({}),
+      'mobilewright/scripts/planted/b.mjs': runner,
+      'mobilewright/tools/install.sh': 'npm ci\n',
     }
-    const problems = planted(install('npm run planted'), files)
-    assert.equal(problems.length, 1, problems.join('\n'))
+    const chain = (steps, extra) => {
+      const problems = planted(steps, { ...files, ...extra })
+      assert.equal(problems.length, 1, problems.join('\n'))
+      return / through (.*?),/.exec(problems[0])[1]
+    }
+    const hook = 'node scripts/planted/b.mjs > mobilewright/scripts/planted/b.mjs'
+
+    test('an npm script that calls a file keeps the folder of its package', () => {
+      const inside = { 'working-directory': 'mobilewright' }
+      assert.equal(
+        chain(install('npm run planted', inside)),
+        `bash tools/install.sh > mobilewright/tools/install.sh > ${hook}`
+      )
+      assert.deepEqual(planted(install('npm ci'), files), [])
+    })
+
+    for (const run of [
+      'npm --prefix mobilewright ci',
+      'cd mobilewright && npm ci',
+      'cd ./mobilewright/tools && cd .. && npm ci',
+      '(cd mobilewright && npm ci)',
+    ]) {
+      test(`${run} runs its hooks`, () => {
+        assert.equal(chain(install(run)), hook)
+      })
+      test(`${run} runs its hooks from a script`, () => {
+        const script = { 'mobilewright/planted.sh': `${run}\n` }
+        assert.equal(
+          chain(install('bash mobilewright/planted.sh'), script),
+          `mobilewright/planted.sh > ${hook}`
+        )
+      })
+    }
+
+    test('a file called after cd runs in that folder', () => {
+      const run = 'cd mobilewright && bash tools/install.sh'
+      assert.equal(chain(install(run)), `mobilewright/tools/install.sh > ${hook}`)
+    })
+
+    test('cd inside parentheses ends with them', () => {
+      assert.deepEqual(planted(install('(cd mobilewright && ls) && npm ci'), files), [])
+    })
   })
 
   for (const [title, run, files] of [

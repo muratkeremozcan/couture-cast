@@ -241,6 +241,31 @@ function npmScripts(text, repo) {
 }
 
 /**
+ * A text cut at each literal `cd`, with the directory every piece runs in. A `cd` inside
+ * parentheses ends with them, as in a shell.
+ */
+function byDirectory(text, start) {
+  const pieces = []
+  const outer = []
+  let cwd = start
+  let from = 0
+  const cut = (at, next) => {
+    if (next === cwd) return
+    pieces.push({ part: text.slice(from, at), cwd })
+    from = at
+    cwd = next
+  }
+  for (const { 0: found, index, groups } of text.matchAll(
+    /[()]|(?<![\w@./-])cd\s+['"]?(?<to>[\w@./-]+)/g
+  )) {
+    if (found === '(') outer.push(cwd)
+    else if (found === ')') cut(index, outer.pop() ?? cwd)
+    else if (groups.to !== '-') cut(index, path.normalize(path.join(cwd, groups.to)))
+  }
+  return [...pieces, { part: text.slice(from), cwd }]
+}
+
+/**
  * The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. `start` is
  * the directory the text runs in. A file a text names is read with two directories: `base` is its
  * own, for the files it names in turn, and `cwd` is still the one of the command that called it.
@@ -248,28 +273,34 @@ function npmScripts(text, repo) {
 export function maestroPath(text, start, repo) {
   const seen = new Set()
   const queue = [{ text: withoutComments(text), base: start, cwd: start, chain: [] }]
-  while (queue.length > 0) {
-    const { text: body, base, cwd, chain } = queue.shift()
-    if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
-    const scripts = [...npmScripts(body, repo), ...installHooks(body, cwd, repo)]
-    for (const script of scripts) {
+  /** What a text starts that was not followed yet: npm scripts, install hooks and files. */
+  const calledFrom = (body, base, cwd, chain) => {
+    const found = []
+    for (const script of [...npmScripts(body, repo), ...installHooks(body, cwd, repo)]) {
       const key = `npm:${script.base}:${script.body}`
       if (seen.has(key)) continue
       seen.add(key)
       const { body: text, base: folder } = script
-      queue.push({ text, base: folder, cwd: folder, chain: [...chain, text] })
+      found.push({ text, base: folder, cwd: folder, chain: [...chain, text] })
     }
     for (const file of referencedFiles(body, base, repo)) {
       const key = `${cwd}:${file}`
       if (seen.has(key) || NEVER_LAUNCH.has(file)) continue
       seen.add(key)
-      queue.push({
+      found.push({
         text: withoutComments(repo.read(file)),
         base: path.dirname(file),
         cwd,
         chain: [...chain, file],
       })
     }
+    return found
+  }
+  while (queue.length > 0) {
+    const { text: body, base, cwd, chain } = queue.shift()
+    if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
+    for (const { part, cwd: folder } of byDirectory(body, cwd))
+      queue.push(...calledFrom(part, base === cwd ? folder : base, folder, chain))
   }
   return null
 }
