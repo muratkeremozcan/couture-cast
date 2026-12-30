@@ -102,23 +102,24 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-| You need                      | Use                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                              |
-| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)`          |
-| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, platform!, name, () => button.tap())` |
-| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                    |
-| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed             |
-| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`                      |
-| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                        |
+| You need                      | Use                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                     |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)` |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`           |
+| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed    |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                               |
 
 - Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
   Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
   app again.
 - Use `phone.setLocation()` in place of `device.setGeolocation()`. On Android the driver moves the GPS
   alone, and the app's low accuracy request never reads the GPS.
-- The keyboard can cover a button, and the element tree still calls that button visible. The touch
-  then lands on a key. Close the keyboard with `screen.pressButton('ENTER')` in the field first.
+- The element tree does not know about the keyboard: it calls a covered button visible, and a tap on it
+  lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
+  A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
 
 ## Run it
 
