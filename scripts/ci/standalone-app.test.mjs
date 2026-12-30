@@ -727,7 +727,8 @@ describe('every device job tests the one file the app job signed', () => {
       assert.ok(deviceJobProblems(workflow).includes(problem), problem)
     })
 
-  test('the device script hands the runner the verified file and its digest', (t) => {
+  /** Runs ci.sh with stand-ins for adb, node and npm; `runs` lists the runner commands. */
+  function deviceScript(t, env = {}) {
     const hash = 'e'.repeat(64)
     const place = folder(t, {
       'app/artifact.sha256': `${hash}\n`,
@@ -748,19 +749,30 @@ describe('every device job tests the one file the app job signed', () => {
         ANDROID_HOME: place,
         MW_ARTIFACT_DIR: path.join(place, 'app'),
         CALLS: calls,
+        ...env,
       },
     })
-    assert.equal(result.status, 0, result.stderr)
-    const runs = fs
-      .readFileSync(calls, 'utf8')
+    const runs = (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '')
       .split('\n')
       .filter((line) => line.startsWith('node mobilewright/run.mjs emulator-5554 '))
+    return { result, runs, app: path.join(place, 'app', APP_FILES.android), hash }
+  }
+
+  test('the device script hands the runner the verified file and its digest', (t) => {
+    const { result, runs, app, hash } = deviceScript(t)
+    assert.equal(result.status, 0, result.stderr)
     assert.ok(runs.length > 0, 'the script starts the runner')
-    const app = path.join(place, 'app', APP_FILES.android)
     assert.deepEqual(
       runs.filter((line) => !line.includes(` ${app} ${hash}`)),
       []
     )
+  })
+
+  test('the device script refuses the sign-in and guest proofs together', (t) => {
+    const { result, runs } = deviceScript(t, { MW_SIGN_INS: '1', MW_GUESTS: '1' })
+    assert.equal(result.status, 1)
+    assert.match(result.stdout, /two separate proofs/)
+    assert.deepEqual(runs, [])
   })
 
   test('the app job passes on the digest that prepare printed', () => {
