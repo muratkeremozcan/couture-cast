@@ -13,12 +13,18 @@ const CHROME = 'com.android.chrome'
 const CHROME_SWITCHES = '/data/local/tmp/chrome-command-line'
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * @param {(...args: string[]) => string} adb
  * @param {Undo} undo
+ * @param {{ clearTimeoutMs?: number, clearIntervalMs?: number, pause?: (ms: number) => Promise<void>, now?: () => number }} [timing]
  */
-export function androidPhone(adb, undo) {
+export function androidPhone(
+  adb,
+  undo,
+  { clearTimeoutMs = 5_000, clearIntervalMs = 100, pause = delay, now = Date.now } = {}
+) {
   const shell = (command) => adb('shell', command)
   const scan = () =>
     shell(
@@ -34,22 +40,28 @@ export function androidPhone(adb, undo) {
     shell(`cmd location providers ${command} ${name} ${value}`.trim())
   const locationOff = () => shell('cmd location set-location-enabled false')
   const locationOn = () => shell('cmd location set-location-enabled true')
+  const hasMockLocation = () => /last location=.* mock\]/.test(shell('dumpsys location'))
+  /** Turning location off clears the cached mock position asynchronously in LocationManagerService. */
+  const clearLocation = async () => {
+    locationOff()
+    const deadline = now() + clearTimeoutMs
+    while (hasMockLocation() && now() < deadline) await pause(clearIntervalMs)
+  }
   let placed = false
   return {
     /** @param {Position} position */
-    setLocation({ latitude, longitude }) {
+    async setLocation({ latitude, longitude }) {
       if (placed) {
         // Google Play services keeps the last position until location goes off.
-        locationOff()
+        await clearLocation()
         locationOn()
       } else {
         placed = true
         undo.push(() => {
-          if (/last location=.* mock\]/.test(shell('dumpsys location')))
-            throw new Error('position_not_removed')
+          if (hasMockLocation()) throw new Error('position_not_removed')
         })
         undo.push(locationOn)
-        undo.push(locationOff)
+        undo.push(clearLocation)
         undo.push(() =>
           shell('appops set com.android.shell android:mock_location default')
         )
@@ -65,7 +77,6 @@ export function androidPhone(adb, undo) {
           `--location ${latitude},${longitude} --accuracy 100`
         )
       }
-      return Promise.resolve()
     },
     allowLocationInSettings() {
       throw new Error('Android asks again after a refusal: use answerPermission()')
