@@ -214,6 +214,12 @@ jobs:
           PROD_SYNTHETIC_MEMBER_EMAIL: ${{ inputs.test_env == 'prod' && vars.PROD_SYNTHETIC_MEMBER_EMAIL || '' }}
           PROD_SUPABASE_URL: ${{ inputs.test_env == 'prod' && vars.PROD_SUPABASE_URL || '' }}
           PROD_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.test_env == 'prod' && vars.PROD_SUPABASE_PUBLISHABLE_KEY || '' }}
+          # Preview only: specs that need a new member create a confirmed Auth user on the preview
+          # Supabase project (playwright/support/helpers/verified-signup.ts). Fork pull requests get
+          # no secrets. Production keys never reach these names.
+          SUPABASE_URL: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_URL || '' }}
+          SUPABASE_ANON_KEY: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_ANON_KEY || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_SERVICE_ROLE_KEY || '' }}
           EXPECTED_SHA: ${{ steps.expected_sha.outputs.sha }}
           EXPECTED_WEB_SHA: ${{ inputs.expected_web_sha || steps.expected_sha.outputs.sha }}
           GITHUB_SHA: ${{ steps.expected_sha.outputs.sha }}
