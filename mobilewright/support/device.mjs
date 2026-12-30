@@ -8,7 +8,7 @@ import {
   restoreAndroidReverse,
 } from '../../scripts/lib/story68-native-safety.mjs'
 import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
-import { hermesStrings } from './hermes-strings.mjs'
+import { hermesStrings } from '../../scripts/ci/standalone-app.mjs'
 import { DEVICE_PORTS } from './ports.mjs'
 
 export const bundle = 'com.couturecast.story68'

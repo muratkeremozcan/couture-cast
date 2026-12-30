@@ -198,9 +198,9 @@ development_status:
   # Created 2026-12-29 after the pilot; context, waves and file ownership in
   # _bmad-output/planning-artifacts/mobilewright-migration-plan.md.
   # Only the coordinator edits these lines while stories run in parallel.
-  epic-10: contexted
-  10-1-shared-mobilewright-test-kit: backlog
-  10-2-build-standalone-app-once: backlog
+  epic-10: in-progress
+  10-1-shared-mobilewright-test-kit: review
+  10-2-build-standalone-app-once: review
   10-3-real-sign-in-and-first-launch: backlog
   10-4-permissions-location-photos-links: backlog
   10-5-mobilewright-ios-hosted-proof: backlog

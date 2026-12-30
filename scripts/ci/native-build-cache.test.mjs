@@ -1,9 +1,15 @@
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
   CACHE_VERSION,
+  RELEASE_SHELL_BUILD_FILES,
+  RELEASE_SHELL_SWITCHES,
   HARNESS_BUILD_FILES,
   PLUGIN_SOURCE_DIRECTORIES,
   cacheKey,
@@ -13,6 +19,7 @@ import {
   PROJECT_GENERATOR_PACKAGES,
   javaMajor,
   resolveCacheKey,
+  resolveReleaseShellKey,
   toolchain,
 } from './native-build-cache.mjs'
 import { nativeDevClientPath } from '../lib/story68-native-build.mjs'
@@ -140,19 +147,22 @@ describe('native development client cache key', () => {
     }
   })
 
-  test('the CLI prints only the key and path on stdout and refuses other usage', () => {
+  test('the CLI prints only the key and path on stdout and refuses other usage', (t) => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'native-key-java-'))
+    t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+    const java = '#!/bin/sh\necho \'openjdk version "21.0.13"\' >&2\n'
+    fs.writeFileSync(path.join(bin, 'java'), java, { mode: 0o755 })
     const ok = spawnSync(
       process.execPath,
       ['scripts/ci/native-build-cache.mjs', 'key', '--platform', 'android'],
-      { encoding: 'utf8', env: { ...process.env, PATH: process.env.PATH } }
+      { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }
     )
-    if (ok.status === 0) {
-      const lines = ok.stdout.trim().split('\n')
-      assert.equal(lines.length, 2)
-      assert.match(lines[0], /^key=cc68-native-android-v\d+-[a-f0-9]{40}$/)
-      assert.match(lines[1], /^path=.*\/app-debug\.apk$/)
-      assert.match(ok.stderr, /"nativeBuildCache"/)
-    } else assert.match(ok.stderr, /toolchain_unreadable:java/)
+    assert.equal(ok.status, 0, ok.stderr)
+    const lines = ok.stdout.trim().split('\n')
+    assert.equal(lines.length, 2)
+    assert.match(lines[0], /^key=cc68-native-android-v\d+-[a-f0-9]{40}$/)
+    assert.match(lines[1], /^path=.*\/app-debug\.apk$/)
+    assert.match(ok.stderr, /"nativeBuildCache"/)
     for (const args of [
       [],
       ['key'],
@@ -179,5 +189,137 @@ describe('native development client cache key', () => {
       assert.match(version, /^\d+\.\d+\.\d+/, name)
     assert.ok(PROJECT_GENERATOR_PACKAGES.includes('@expo/prebuild-config'))
     assert.ok(PROJECT_GENERATOR_PACKAGES.includes('@expo/config-plugins'))
+  })
+})
+
+describe('Release shell key of the standalone app', () => {
+  const shell = {
+    ...inputs,
+    prefix: 'cc68-release-shell-android-',
+    tools: { ...inputs.tools, generators: { '@expo/cli': '58.1.23' } },
+    build: { arch: 'x86_64', switches: RELEASE_SHELL_SWITCHES },
+  }
+
+  test('has its own family and never matches the development client', () => {
+    const key = cacheKey(shell)
+    assert.match(
+      key,
+      new RegExp(`^cc68-release-shell-android-${CACHE_VERSION}-[a-f0-9]{40}$`)
+    )
+    assert.notEqual(key.split('-').at(-1), cacheKey(inputs).split('-').at(-1))
+  })
+
+  for (const [title, changed] of [
+    ['the native fingerprint', { fingerprint: 'c'.repeat(40) }],
+    [
+      'a generator version',
+      { tools: { ...shell.tools, generators: { '@expo/cli': '58.1.24' } } },
+    ],
+    [
+      'a harness build file',
+      { harnessFiles: { 'scripts/lib/story68-native-build.mjs': 'd'.repeat(64) } },
+    ],
+    ['the Java version', { tools: { ...shell.tools, java: '17' } }],
+    ['the architecture', { build: { ...shell.build, arch: 'arm64-v8a' } }],
+    [
+      'a build switch',
+      {
+        build: {
+          ...shell.build,
+          switches: { ...RELEASE_SHELL_SWITCHES, COUTURE_TEXT_LAYOUT_PROBE: '0' },
+        },
+      },
+    ],
+  ])
+    test(`changes with ${title}`, () => {
+      assert.notEqual(cacheKey({ ...shell, ...changed }), cacheKey(shell))
+    })
+
+  test('covers the script that builds the shell and every development client file', () => {
+    assert.ok(RELEASE_SHELL_BUILD_FILES.includes('scripts/ci/standalone-app.mjs'))
+    for (const file of HARNESS_BUILD_FILES)
+      assert.ok(RELEASE_SHELL_BUILD_FILES.includes(file), file)
+    for (const file of RELEASE_SHELL_BUILD_FILES) assert.ok(fs.existsSync(file), file)
+  })
+
+  describe('the resolver, with one real input changed at a time', () => {
+    const fingerprintFor = async () => ({ hash: fingerprint, sources: [] })
+    const java = (version) => () => `openjdk version "${version}"`
+    /** Reads the checkout, with `changed` appended to the one file whose path ends in `suffix`. */
+    const readChanged =
+      (suffix, change = (text) => `${text}\n# changed\n`) =>
+      (file, ...rest) => {
+        const content = fs.readFileSync(file, ...rest)
+        return file.endsWith(suffix) ? change(content.toString('utf8')) : content
+      }
+    const keyWith = async (changes = {}, arch = 'x86_64') =>
+      (
+        await resolveReleaseShellKey('android', arch, {
+          fingerprintFor,
+          read: java('21.0.13'),
+          ...changes,
+        })
+      ).key
+
+    test('the same inputs give the same key, and a Java patch release changes nothing', async () => {
+      assert.equal(await keyWith(), await keyWith({ read: java('21.0.14') }))
+    })
+
+    for (const file of [
+      'scripts/ci/native-build-cache.mjs',
+      'scripts/lib/story68-native-build.mjs',
+      'scripts/lib/story68-public-build-env.mjs',
+      'scripts/lib/story68-worklets-staging.mjs',
+      'scripts/ci/standalone-app.mjs',
+      '.github/actions/standalone-app/action.yml',
+      'scripts/ci/android-sdk-install.sh',
+      'scripts/ci/android-gradle-sdk-packages.mjs',
+    ])
+      test(`a change in ${file} gives a new key`, async () => {
+        assert.notEqual(await keyWith({ readFile: readChanged(file) }), await keyWith())
+      })
+
+    for (const name of PROJECT_GENERATOR_PACKAGES)
+      test(`another version of ${name} gives a new key`, async () => {
+        const readFile = readChanged(`${name}/package.json`, (text) =>
+          JSON.stringify({ ...JSON.parse(text), version: '999.0.0' })
+        )
+        assert.notEqual(await keyWith({ readFile }), await keyWith())
+      })
+
+    test('another fingerprint, Java major or architecture gives a new key', async () => {
+      const keys = [
+        await keyWith(),
+        await keyWith({ fingerprintFor: async () => ({ hash: 'c'.repeat(40) }) }),
+        await keyWith({ read: java('17.0.2') }),
+        await keyWith({}, 'arm64-v8a'),
+      ]
+      assert.equal(new Set(keys).size, keys.length)
+    })
+
+    test('the fingerprint is taken under the switches of the Release build', async () => {
+      const asked = []
+      await keyWith({
+        fingerprintFor: async (...args) => {
+          asked.push(args)
+          return { hash: fingerprint }
+        },
+      })
+      assert.deepEqual(asked, [['android', undefined, RELEASE_SHELL_SWITCHES]])
+    })
+  })
+
+  test('resolves on this checkout with the real fingerprint', async (t) => {
+    const saved = { ...process.env }
+    t.after(() => {
+      for (const name of Object.keys(process.env))
+        if (!(name in saved)) delete process.env[name]
+      Object.assign(process.env, saved)
+    })
+    const read = () => 'openjdk version "21.0.13"'
+    const resolved = await resolveReleaseShellKey('android', 'x86_64', { read })
+    assert.match(resolved.key, /^cc68-release-shell-android-v\d+-[a-f0-9]{40}$/)
+    assert.deepEqual(resolved.tools.generators, generatorVersions())
+    await assert.rejects(resolveReleaseShellKey('web', 'x86_64'), /platform_required/)
   })
 })

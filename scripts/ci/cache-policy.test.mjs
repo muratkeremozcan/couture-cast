@@ -1,5 +1,7 @@
 // Learning path Step 118: GitHub Actions cache budget.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 //
 // Story CC-8.15 (AC1, AC2, AC3, AC7). On 2026-12-02 the repository cache held 10.45 GB against
 // its 10 GB cap; open pull requests had saved 0.7 to 1.85 GB each, LRU eviction removed main's
@@ -552,5 +554,70 @@ describe('review follow-ups', () => {
       files.filter((file) => !read(file).includes(link)),
       []
     )
+  })
+})
+
+// Story CC-10.2: the Release shell of the standalone Mobilewright app joins the cache. The listing
+// is every entry of the repository, read from the Actions API on 2026-12-30 after the superseded
+// Gradle and Playwright entries were deleted (`id ref key bytes created accessed`).
+describe('the standalone app shell fits the 7 GB budget', () => {
+  const BUDGET = 7e9
+  const PULL_REQUESTS = 7
+  const MAIN = 'refs/heads/main'
+  /** An x86_64 shell of a local build. The first CI run gives the size the cache really stores. */
+  const SHELL_BYTES = 45_325_789
+  const entries = read('scripts/ci/fixtures/actions-cache-2026-12-30.tsv')
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const [, ref, key, bytes] = line.split('\t')
+      return { ref, key, bytes: Number(bytes) }
+    })
+  const total = (list) => list.reduce((sum, entry) => sum + entry.bytes, 0)
+  const main = entries.filter((entry) => entry.ref === MAIN)
+  const mainTotal = total(main)
+  const largestPullRequest = Math.max(
+    ...[...new Set(entries.map((entry) => entry.ref))]
+      .filter((ref) => ref !== MAIN)
+      .map((ref) => total(entries.filter((entry) => entry.ref === ref)))
+  )
+  const dependencyTree = main.find(
+    (entry) => classifyKey(entry.key)?.family.prefix === 'node-modules-v1-'
+  ).bytes
+  /** Main with its shell, and seven pull requests that each change native code. */
+  const projected =
+    mainTotal + SHELL_BYTES + PULL_REQUESTS * (largestPullRequest + SHELL_BYTES)
+
+  test('the family is PR-saved, produced by the standalone app script', () => {
+    const found = classifyKey('cc68-release-shell-android-v1-abc')
+    assert.equal(found.kind, 'pr-saved')
+    assert.equal(found.family.prefix, 'cc68-release-shell-android-')
+    const savers = recordsWith().filter(
+      (record) => record.key === found.family.prefix && record.saves
+    )
+    assert.deepEqual(
+      savers.map((record) => record.file),
+      ['.github/actions/standalone-app/action.yml']
+    )
+  })
+
+  test('the listing holds main as measured, every entry in a listed family', () => {
+    assert.equal(main.length, 36)
+    assert.equal(mainTotal, 6_278_250_024)
+    assert.deepEqual(
+      main.filter((entry) => !classifyKey(entry.key)),
+      []
+    )
+  })
+
+  test('main plus seven pull requests that each save a shell stays within the budget', () => {
+    assert.ok(projected <= BUDGET, `${(projected / 1e9).toFixed(2)} GB`)
+  })
+
+  // The policy counts seven pull requests of the usual size (spec-8-15-actions-cache-budget.md). A
+  // new dependency tree is not in that size, and one is enough to pass the budget until it closes.
+  test('one pull request that also changes the lockfile goes over the budget', () => {
+    assert.ok(projected + dependencyTree > BUDGET)
+    assert.ok(classifyKey('node-modules-v1-x').kind === 'pr-saved')
   })
 })

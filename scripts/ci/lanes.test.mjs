@@ -328,7 +328,9 @@ test('the Mobilewright workflow runs for its whole folder, through ci.sh', () =>
   assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
   for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
     assert.ok(
-      npm['test:mobilewright:unit'].includes(`node ${test.replace('.test.', '.')} `),
+      [`node ${test.replace('.test.', '.')} `, ` ${test} `].some((run) =>
+        npm['test:mobilewright:unit'].includes(run)
+      ),
       test
     )
 })
@@ -618,9 +620,11 @@ const NOT_READ = [
 ]
 
 // Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
-// them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule.
+// them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule and the
+// standalone app's tests.
 const READ_IN_ITS_OWN_WORKFLOW = [
   ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],
+  ['scripts/ci/standalone-app.test.mjs', 'mobilewright/ci.sh'],
 ]
 
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {

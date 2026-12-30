@@ -1,5 +1,7 @@
 // Learning path Step 118: GitHub Actions cache budget.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
+// Learning path Step 132: Build the standalone app once.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 //
 // Story CC-8.15: the one list of every Actions cache key family and of the Gradle cache writers.
 // No dependency, so scripts/ci/prune-actions-cache.mjs reads it in the prune workflow, which
@@ -90,6 +92,12 @@ export const PR_SAVED = [
     reason:
       'the installed dependency tree, keyed by the lockfile and manifests; a pull request that changes them needs its own tree',
     producers: ['literal'],
+  },
+  {
+    prefix: 'cc68-release-shell-android-',
+    reason:
+      "the scanned native shell of the standalone Mobilewright app, keyed by the native fingerprint; a pull request that changes native inputs needs its own, and the nightly on main saves main's",
+    producers: [{ script: 'scripts/ci/standalone-app.mjs', args: '--platform android' }],
   },
 ]
 
