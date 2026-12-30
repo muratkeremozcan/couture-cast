@@ -18855,37 +18855,26 @@ Tests that cover this step:
 
 User/business impact:
 
-Native export and share journeys now run on Mobilewright across both the standalone release app and
-the debug development client. Saved cards and shared cards are verified byte for byte against the
-approved preview, and the share-card cache is proven empty after save.
+A member's share card reaches the photo library, or the app they pick, as the exact card they
+approved. The tests now compare those files byte for byte, on the app members install.
 
 Key takeaways:
 
-- Keep one open Mobilewright `Device` connection across a Node journey. `connectNativeDevice`
-  resolves an Android emulator serial (`emulator-NNNN`) to the AVD name `mobilecli` expects, maps
-  each emulator to its own driver port, and lets `adb` commands run between steps without closing
-  the session.
-- `createStepRunner` maps Story 6.5 and Story 6.8 Maestro flow paths one for one to typed
-  Mobilewright step functions in `mobilewright/native/steps.mjs`.
-- The debug development client opens through `couturecast-story68://expo-development-client/?url=...`
-  against warmed Metro, absorbs the Expo developer menu on first launch, signs in through the real
-  email and code screens, and opens every tab. On API 36 it passed 20 of 20 runs (17.57 s to
-  24.00 s).
-- On a Release standalone APK, `share-card-preview-loaded` carries no hash suffix, so the save
-  proof reads the approved digest recorded by the local API on Save and verifies the single new
-  MediaStore PNG, its PNG framing, its SHA-256 hash, and an empty feature cache via `su 0` on a
-  `google_apis` image.
-- `adb exec-out` can exit 0 while writing a missing-file message to stdout. Checking `[ -s ... ]`
-  inside `run-as` emits zero bytes when nothing arrived, keeping `share_receiver_received_nothing`
-  distinct from `share_receiver_invalid_png` and `saved_share_card_digest_mismatch`.
-- On Android API 36, `mobilecli`'s `DeviceServer` kept `TalkBackService` bound,
-  `touchExplorationEnabled=true`, and the accessibility-focused window intact across a live
-  `viewTree()` read of CoutureCast (84 nodes). Story CC-10.18 still verifies the Story 6.7
-  `requestAccessibilityFocus` marker when those journeys move.
-- `share-card-export.spec.ts` lives in the dedicated `share` project in `mobilewright.config.ts` so
-  coverage selects it while pull request runs stay on the 40-spec `android` project. Locally on a
-  freshly booted API 36 `google_apis` emulator it passed 30 of 30 (3 tests, `--repeat-each=10`,
-  retries off).
+- Keep one connection open in a Node script and run `adb` between its steps. `stepsOn(app)` takes the
+  place of `maestro(flow)`, so a runner changes one function.
+- Ask the server what the right card is, then compare the file on the phone with it. A check that
+  reads both sides from the app can agree with a mistake.
+- Count every new picture. A search for the app's own file names would miss a second copy under
+  another name.
+- State what is not on screen before the action. The message of an earlier save would otherwise pass
+  for the new one.
+- A Release app gives its card no name on screen. Compare pictures of the card to see that the
+  watermark changed it.
+- Give each failure its own error: two new pictures, a changed byte, and a receiver that got nothing.
+- Connect to a phone with TalkBack only after TalkBack has started, and better after its focus has
+  landed. Reading the screen left the focus where it was in 10 of 10 rounds. When the connection was
+  open before TalkBack started, the app's own focus move was confirmed in only 2 of 5 rounds, against
+  5 of 5 without a connection.
 
 Story/Task mapping:
 
@@ -18897,40 +18886,32 @@ Story reference:
 
 Sequence to follow:
 
-1. Read `connectNativeDevice` and `withNativeDevice` in `mobilewright/native/connect.mjs`.
-2. Read `MAESTRO_STEP_MAP` and `createStepRunner` in `mobilewright/native/steps.mjs`.
-3. Read `verifySavedShareCard` and `verifyReceivedShareCard` in `mobilewright/native/evidence.mjs`.
-4. Read `mobilewright/support/os/share-sheet.mjs` and `share-sheet.ts` for Android chooser cancel
-   and receiver selection.
-5. Read `mobilewright/tests/share/share-card-export.spec.ts` and run it with `--project=share`.
+1. Read "Use Mobilewright in a Node script" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `connectNativeDevice` in `connect.mjs`, then `STEPS` and `stepsOn` in `steps.mjs`.
+3. Read `verifySavedCard` and `verifyReceivedCard` in `evidence.mjs`.
+4. Follow `share-card-export.spec.ts` from the open card to the file on the phone.
+5. Run `prove-debug-client.mjs` with one sign-in. Watch the three planted faults fail.
 
 Task owner map:
 
-- Native library connection: [connect.mjs](../../mobilewright/native/connect.mjs) and
-  [connect.d.mts](../../mobilewright/native/connect.d.mts).
-- One-for-one step API: [steps.mjs](../../mobilewright/native/steps.mjs) and
-  [steps.d.mts](../../mobilewright/native/steps.d.mts).
-- Export and receiver evidence: [evidence.mjs](../../mobilewright/native/evidence.mjs) and
-  [evidence.d.mts](../../mobilewright/native/evidence.d.mts).
-- Share sheet OS helpers: [share-sheet.mjs](../../mobilewright/support/os/share-sheet.mjs) and
-  [share-sheet.ts](../../mobilewright/support/os/share-sheet.ts).
-- Share export spec and project config:
-  [share-card-export.spec.ts](../../mobilewright/tests/share/share-card-export.spec.ts) and
-  [mobilewright.config.ts](../../mobilewright/mobilewright.config.ts).
+- Connection: [connect.mjs](../../mobilewright/native/connect.mjs).
+- Steps: [steps.mjs](../../mobilewright/native/steps.mjs).
+- Files on the phone: [evidence.mjs](../../mobilewright/native/evidence.mjs).
+- Share sheet: [share-sheet.mjs](../../mobilewright/support/os/share-sheet.mjs).
+- Proof on the debug app: [prove-debug-client.mjs](../../mobilewright/native/prove-debug-client.mjs).
 
 Tests that cover this step:
 
-- [share-card-export.spec.ts](../../mobilewright/tests/share/share-card-export.spec.ts) covers
-  watermark round trip, MediaStore PNG hash and count, empty feature cache, share sheet cancel, and
-  receiver PNG byte verification.
-- [connect.test.mjs](../../mobilewright/native/connect.test.mjs) covers dev-client URLs, emulator
-  port resolution, AVD name lookup, and idempotent close.
-- [evidence.test.mjs](../../mobilewright/native/evidence.test.mjs) covers valid save and receiver
-  proofs plus negative controls for a changed byte, a second new picture, and an empty receiver.
-- [steps.test.mjs](../../mobilewright/native/steps.test.mjs) covers one-for-one Maestro flow
-  dispatch over one open connection with interleaved `adb` work.
-- [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers Android chooser
-  detection, Back cancellation, and swiping to tap a receiver app.
+- [share-card-export.spec.ts](../../mobilewright/tests/share/share-card-export.spec.ts) covers the
+  watermark, the saved picture, the empty cache, a closed share sheet and the received file.
+- [evidence.test.mjs](../../mobilewright/native/evidence.test.mjs) covers each way a saved or a sent
+  card can be wrong.
+- [steps.test.mjs](../../mobilewright/native/steps.test.mjs) runs the steps on one app with work
+  between them, and plants faults in the composer.
+- [connect.test.mjs](../../mobilewright/native/connect.test.mjs) covers the device name, its own port,
+  the development link and the answered dialogs.
+- [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers opening, closing
+  and choosing in the share sheet.
 
 ## Step 138: A sharded Mobilewright lane with burn-in
 
