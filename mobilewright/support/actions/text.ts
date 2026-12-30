@@ -47,8 +47,8 @@ export async function expectPrivately(
 
 /**
  * Fills a field and waits until it holds exactly this value. The value never reaches the report.
- * The keyboard stays open: `keyboard.hide()` timed out in the driver on both platforms, and the
- * button below the field can be tapped without it.
+ * The keyboard stays open, as it does for a person. The app keeps the button below the field in
+ * reach. `keyboard.hide()` timed out in the driver on both platforms.
  */
 export async function fillPrivately(
   context: ScreenContext,
@@ -57,47 +57,6 @@ export async function fillPrivately(
 ) {
   await context.screen.getByTestId(testId).fill(value, { mask: true })
   await expectPrivately(context, testId, value)
-}
-
-const waitForKeyboard = (
-  { screen, recurse }: ScreenContext,
-  visible: boolean,
-  action?: () => Promise<void>
-) =>
-  recurse(
-    async () => {
-      if ((await screen.keyboard.isVisible()) === visible) return true
-      await action?.()
-      return false
-    },
-    (reached) => reached,
-    {
-      timeout: 15_000,
-      interval: 500,
-      log: `Waiting for the keyboard to be ${visible ? 'open' : 'closed'}`,
-      error: `The keyboard did not ${visible ? 'open' : 'close'}`,
-    }
-  )
-
-/**
- * Closes the Android keyboard after a fill, where it covers the button below the field, with the
- * keyboard's own Enter. Back would leave the screen when the keyboard is only just opening. Not for a
- * field that submits on Enter.
- */
-export async function closeAndroidKeyboard(context: ScreenContext) {
-  if (context.platform !== 'android') return
-  await waitForKeyboard(context, true)
-  await context.screen.pressButton('ENTER')
-  await waitForKeyboard(context, false)
-}
-
-/**
- * Closes the keyboard over a scroll view, where the first tap outside the field does nothing else.
- * Taps a line of text that has no action of its own until the keyboard is gone.
- */
-export async function closeKeyboardByTapping(context: ScreenContext, text: Locator) {
-  await waitForKeyboard(context, true)
-  await waitForKeyboard(context, false, () => text.tap())
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Locator, Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
-import { closeKeyboardByTapping, type ScreenContext } from '../support/actions/text'
+import type { ScreenContext } from '../support/actions/text'
 
 export const ADULT_BIRTHDATE = '1990-05-05'
 
@@ -13,17 +13,16 @@ export async function openPreviewGate(screen: Screen) {
 }
 
 /** On the age gate: enters a birthdate and continues. */
-export async function submitBirthdate(context: ScreenContext, birthdate: string) {
-  const id = (name: string) => context.screen.getByTestId(name)
+export async function submitBirthdate(screen: Screen, birthdate: string) {
+  const id = (name: string) => screen.getByTestId(name)
   await id('guest-preview-birthdate').fill(birthdate)
-  await closeKeyboardByTapping(context, id('guest-preview-label'))
   await id('guest-preview-gate-submit').tap()
 }
 
 /** On the age gate: enters a birthdate old enough and waits for the sample outfit. */
-export async function passAgeGate(context: ScreenContext) {
-  const id = (name: string) => context.screen.getByTestId(name)
-  await submitBirthdate(context, ADULT_BIRTHDATE)
+export async function passAgeGate(screen: Screen) {
+  const id = (name: string) => screen.getByTestId(name)
+  await submitBirthdate(screen, ADULT_BIRTHDATE)
   await expect(id('guest-preview-outfit')).toBeVisible()
   await expect(id('guest-preview-gate')).toHaveCount(0)
 }

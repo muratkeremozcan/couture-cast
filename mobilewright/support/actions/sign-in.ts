@@ -6,7 +6,6 @@ import type { Member } from '../../fixtures/member'
 import { chooseLocale } from './locale'
 import { expectSignedOutHome, openTab } from './navigation'
 import { fillPrivately, type Recurse } from './text'
-import { recordSignIn } from '../sign-in-times.mjs'
 
 /** The first read of a new member's notification settings can outlast the usual 15 s. */
 const SETTINGS_LOAD_MS = 60_000
@@ -107,7 +106,6 @@ export async function signIn({
   const requests = backend.authRequests(started)
   expect(requests).toContain('/auth/v1/otp owned-admin-generateLink')
   expect(requests).toContain('/auth/v1/verify real-local-auth')
-  recordSignIn(backend.directory, Date.now() - started)
 
   // A relaunch must reuse the session. A second one would show up here.
   beforeRemoval(async () => {

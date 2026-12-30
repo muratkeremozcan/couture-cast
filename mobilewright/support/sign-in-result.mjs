@@ -1,13 +1,13 @@
-// Judges the sign-in proof: what every runner reported, against the limits of CC-10.3.
+// Judges the sign-in proof over all runners, against the limits of CC-10.3.
 //   node mobilewright/support/sign-in-result.mjs <folder with one folder per runner> <sign-ins>
 // It uses Node alone, because its CI job installs no packages.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const P95_LIMIT_MS = 25_000
+const P95_LIMIT_SECONDS = 25
 const FEWEST_RUNNERS = 3
-/** One failure in 300. A smaller run allows none. */
+/** One failure in 300. A smaller proof allows none. */
 const allowedFailures = (signIns) => Math.floor(signIns / 300)
 
 /** The value that at least 95% of the times do not exceed. */
@@ -16,57 +16,60 @@ export function p95(times) {
   return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Infinity
 }
 
-/** The last run report of every runner's folder. */
-function readRunners(folder) {
-  if (!fs.existsSync(folder)) return []
-  return fs
+/** The last run report in every runner's folder. */
+const readRunners = (folder) =>
+  fs
     .readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => {
       const file = path.join(folder, name, 'attempts.jsonl')
-      return {
-        name,
-        ...JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1)),
-      }
+      const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
+      return { name, ...JSON.parse(lines.at(-1)) }
     })
-}
 
 /**
+ * A runner is sound when its own run passed and cleaned up. Its run passes with a failed sign-in
+ * only when that is the one thing that went wrong, so a leak or a failed seed always counts here.
  * @param {string} folder
  * @param {number} wanted how many sign-ins were asked for
  * @returns {{ problems: string[], lines: string[] }}
  */
 export function judge(folder, wanted) {
   const runners = readRunners(folder)
-  const sum = (count) => runners.reduce((total, runner) => total + count(runner), 0)
-  const passed = sum((runner) => runner.tests?.expected ?? 0)
-  const failures = runners.flatMap((runner) =>
-    (runner.failures ?? []).map((failure) => `${runner.name}: ${failure}`)
+  const attempts = runners.flatMap(({ name, signIns = [] }) =>
+    signIns.map((attempt) => ({ ...attempt, runner: name }))
   )
-  const failed = sum((runner) => runner.tests?.unexpected ?? 0)
-  const times = runners.flatMap((runner) => runner.signInMs ?? [])
-  const slowest = p95(times)
-  // A run can also fail around its tests, such as on a leak or a value in a report.
-  const broken = runners.filter((runner) => !runner.passed && !runner.tests?.unexpected)
+  const failed = attempts.filter(({ outcome }) => outcome !== 'passed')
+  const passed = attempts.filter(({ outcome }) => outcome === 'passed')
+  const started = new Set(attempts.map(({ runner, id }) => `${runner} ${id}`)).size
+  const slowest = p95(passed.map(({ seconds }) => seconds))
 
   const problems = []
   const check = (ok, problem) => ok || problems.push(problem)
   check(runners.length >= FEWEST_RUNNERS, `only ${runners.length} runners reported`)
-  check(passed + failed === wanted, `${passed + failed} of ${wanted} sign-ins ran`)
-  check(failed <= allowedFailures(wanted), `${failed} of ${wanted} sign-ins failed`)
-  check(times.length >= passed, `only ${times.length} of ${passed} times were recorded`)
-  check(slowest <= P95_LIMIT_MS, `p95 is ${slowest} ms, over ${P95_LIMIT_MS} ms`)
+  for (const { name, error, ...runner } of runners)
+    check(runner.passed && runner.cleanup, `${name} failed: ${error ?? 'unknown'}`)
   check(
-    failures.length === failed && !failures.some((failure) => /: unknown$/.test(failure)),
-    'a failure has no cause'
+    started === wanted && attempts.length === wanted,
+    `${started} of ${wanted} sign-ins started, in ${attempts.length} attempts`
   )
-  for (const { name, error } of broken) problems.push(`${name} failed: ${error}`)
+  check(!attempts.some(({ retry }) => retry !== 0), 'a sign-in was retried')
+  check(
+    failed.length <= allowedFailures(wanted),
+    `${failed.length} of ${wanted} sign-ins failed`
+  )
+  check(!failed.some(({ cause }) => !cause), 'a failed sign-in has no cause')
+  check(
+    passed.every(({ seconds }) => seconds > 0),
+    'a sign-in has no time'
+  )
+  check(slowest <= P95_LIMIT_SECONDS, `p95 is ${slowest} s, over ${P95_LIMIT_SECONDS} s`)
   return {
     problems,
     lines: [
-      `${passed} of ${wanted} sign-ins passed on ${runners.length} runners.`,
-      `p95 ${slowest} ms, slowest ${Math.max(0, ...times)} ms.`,
-      ...failures,
+      `${passed.length} of ${wanted} sign-ins passed on ${runners.length} runners.`,
+      `p95 ${slowest} s, slowest ${Math.max(0, ...passed.map(({ seconds }) => seconds))} s.`,
+      ...failed.map(({ runner, cause }) => `${runner}: ${cause || 'no cause'}`),
     ],
   }
 }

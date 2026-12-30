@@ -1,5 +1,6 @@
 // Learning path Step 130: Native tests with Mobilewright.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
+import { startGuest } from '../../fixtures/guest'
 import { firstLaunch } from '../../support/actions/first-launch'
 import { SIGNED_IN_HOME_MS } from '../../support/actions/navigation'
 import { expect, log, test } from '../../support/merged-fixtures'
@@ -29,7 +30,7 @@ test(
 test(
   'a cleared app starts signed out while its last member still has a session',
   { tag: '@P0' },
-  async ({ screen, device, bundleId, platform, signIn }) => {
+  async ({ screen, device, bundleId, platform, signIn, backend, owner }) => {
     const id = (name: string) => screen.getByTestId(name)
     await signIn()
     await id('tab-home').tap()
@@ -37,6 +38,9 @@ test(
       timeout: SIGNED_IN_HOME_MS,
     })
     await expect(id('home-signed-out-welcome')).not.toBeVisible()
+
+    await log.step('A guest cannot start while the app holds a session')
+    await expect(startGuest(screen, backend, owner)).rejects.toThrow('stale_session')
 
     await log.step('Clear the app and open it for the first time again')
     await firstLaunch(device, bundleId!, platform)

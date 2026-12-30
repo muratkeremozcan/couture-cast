@@ -28,6 +28,8 @@ const CASCADING = [
 const matches = (row, where = {}) =>
   Object.entries(where).every(([key, wanted]) => {
     if (key === 'OR') return wanted.some((option) => matches(row, option))
+    if (wanted?.in && wanted.mode === 'insensitive')
+      return wanted.in.some((value) => value.toLowerCase() === row[key]?.toLowerCase())
     if (wanted?.in) return wanted.in.includes(row[key])
     if (wanted && typeof wanted === 'object') return false
     return row[key] === wanted

@@ -58,6 +58,7 @@ function readRecordedAccounts(directory) {
  *   serviceRoleKey: string
  *   webOrigin: string
  *   port: number
+ *   onIssued?: (code: string) => void
  *   admitFixtureOtp?: (headers: import('node:http').IncomingHttpHeaders) => boolean
  * }} options
  */
@@ -67,6 +68,7 @@ export async function startAuthProxy({
   serviceRoleKey,
   webOrigin,
   port,
+  onIssued,
   admitFixtureOtp,
 }) {
   const origin = new URL(supabaseUrl)
@@ -183,6 +185,7 @@ export async function startAuthProxy({
       if (error || !data.properties?.email_otp)
         throw new Error('Owned Admin OTP generation failed')
       minted.push(data.properties.email_otp)
+      onIssued?.(data.properties.email_otp)
       fs.writeFileSync(
         path.join(otpDir, otpFileName(account.email)),
         JSON.stringify({ code: data.properties.email_otp, issuedAt: Date.now() }),

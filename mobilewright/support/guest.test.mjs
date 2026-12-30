@@ -52,6 +52,65 @@ for (const [title, options] of [
     fake.onlyTheStrangerIsLeft()
   })
 
+test('removes the photo of a community draft, which only the post links to', async (t) => {
+  const fake = await setUp(t)
+  fake.signUp(fake.guest.newAddress())
+  fake.tables.LookbookPost.push({
+    id: 'a-post',
+    user_id: 'guest',
+    image_object_path: 'community/a-post/upload.png',
+  })
+  fake.files.add('community/a-post/upload.png')
+  await fake.guest.remove()
+  assert.deepEqual([...fake.files], [])
+  assert.deepEqual(fake.tables.LookbookPost, [])
+  fake.onlyTheStrangerIsLeft()
+})
+
+test('finds and removes a second account that differs only in case', async (t) => {
+  const fake = await setUp(t)
+  const email = fake.guest.newAddress()
+  fake.signUp(email)
+  fake.tables.User.push({ id: 'twin', email: email.toUpperCase() })
+  assert.deepEqual(
+    (await fake.guest.accounts(email)).map((account) => account.id),
+    ['guest', 'twin']
+  )
+  await fake.guest.remove()
+  fake.onlyTheStrangerIsLeft()
+})
+
+test('leaves an account alone that belongs to another Auth user, and says so', async (t) => {
+  const fake = await setUp(t)
+  const email = fake.guest.newAddress()
+  fake.signUp(email)
+  const other = { id: 'other', email: email.toUpperCase(), auth_user_id: 'auth-stranger' }
+  fake.tables.User.push(other)
+  await assert.rejects(
+    fake.guest.remove(),
+    /member_leak: .*User.*guest_account_not_owned/
+  )
+  assert.deepEqual(fake.tables.User, [STRANGER, other])
+})
+
+test('removes the second address while the lookup of the first never answers', async (t) => {
+  const { CLEANUP_REQUEST_MS } = await import('../../scripts/lib/cleanup-fetch.mjs')
+  const fake = await setUp(t)
+  const first = fake.guest.newAddress()
+  fake.signUp(fake.guest.newAddress())
+  const real = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (!String(url).includes(encodeURIComponent(first))) return real(url, init)
+    return new Promise((_, reject) =>
+      init?.signal?.addEventListener('abort', () => reject(new Error('lookup timeout')))
+    )
+  })
+  const started = Date.now()
+  await assert.rejects(fake.guest.remove(), /^Error: lookup timeout$/)
+  assert.ok(Date.now() - started < 2 * CLEANUP_REQUEST_MS)
+  fake.onlyTheStrangerIsLeft()
+})
+
 test('has nothing to remove for an address that never signed up', async (t) => {
   const fake = await setUp(t)
   fake.guest.newAddress()

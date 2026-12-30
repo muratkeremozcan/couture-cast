@@ -39,7 +39,7 @@ test(
     await openPreviewGate(screen)
     await expect(screen.getByText('Check your age')).toBeVisible()
     await expect(id('guest-preview-gate-error')).toHaveCount(0)
-    await submitBirthdate(context, UNDERAGE_BIRTHDATE)
+    await submitBirthdate(screen, UNDERAGE_BIRTHDATE)
     await expect(id('guest-preview-gate-error')).toHaveText('You must be 13 or older')
     await expect(id('guest-preview-outfit')).toHaveCount(0)
     // An empty field reports its label on Android and its placeholder on iOS.
@@ -48,7 +48,7 @@ test(
     )
 
     await log.step('An adult sees the default sample look')
-    await passAgeGate(context)
+    await passAgeGate(screen)
     await expect(id('guest-preview-label')).toHaveText('Sample looks and weather')
     await expect(id('guest-preview-look-name')).toHaveText('School day')
     await expect(garment('oxford-shirt')).toBeVisible()
@@ -70,6 +70,7 @@ test(
     await id('guest-preview-swap-option-white-sneakers').tap()
     // A swipe while the sheet still closes would leave the shoes behind.
     await expect(id('guest-preview-swap-sheet')).toHaveCount(0)
+    await garment('white-sneakers').scrollIntoViewIfNeeded()
     await expect(garment('white-sneakers')).toBeVisible()
     await expect(garment('ankle-boots')).toHaveCount(0)
     await openSaveSheet(screen)

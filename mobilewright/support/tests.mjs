@@ -15,6 +15,8 @@ export function selection(args) {
   return chosen
 }
 
+const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ').trim()
+
 /** Every test in a Playwright JSON report. Each repeat of a test has its own id. */
 export const testsIn = (report) => {
   const inside = (suite) => [
@@ -28,6 +30,10 @@ export const testsIn = (report) => {
         errors: (test.results ?? []).flatMap((result) =>
           [result.error, ...(result.errors ?? [])].filter(Boolean)
         ),
+        // Every error by its own message, without the source lines Playwright adds below it.
+        causes: (test.results ?? [])
+          .flatMap((result) => result.errors ?? [])
+          .map((error) => oneLine((error.message ?? '').split('\n\n')[0])),
       }))
     ),
     ...(suite.suites ?? []).flatMap(inside),
@@ -75,15 +81,13 @@ export function listTests(framework, args = []) {
   }
 }
 
-const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ')
-
 const failedIn = (report) =>
   testsIn(report).filter((test) => ['unexpected', 'flaky'].includes(test.status))
 
-/** One line per failed test, with its first error. */
+/** One line per failed test, with its errors. */
 export const failuresIn = (report) =>
   failedIn(report).map(
-    ({ title, errors }) => `${title}: ${oneLine(errors[0]?.message ?? 'unknown')}`
+    ({ title, causes }) => `${title}: ${causes.join('; ') || 'unknown'}`
   )
 
 /**
@@ -91,19 +95,24 @@ export const failuresIn = (report) =>
  * a test that never started.
  * @param {object} report the JSON report of the run
  * @param {{ id: string, file: string, title: string }[]} selected from `listTests`
+ * @param {Set<string>} [allowed] the ids of tests that may have failed
  */
-export function verifyReport(report, selected) {
+export function verifyReport(report, selected, allowed = new Set()) {
   const ran = testsIn(report)
   if (!selected.length || !ran.length) throw new Error('no_tests_ran')
-  const failed = failedIn(report)
-  if (failed.length) {
-    const message = failed.flatMap((test) => test.errors)[0]?.message ?? 'unknown'
-    throw new Error(`tests_failed: ${oneLine(message)}`)
-  }
-  const passed = new Set(
-    ran.filter((test) => test.status === 'expected').map((test) => test.id)
-  )
-  const missing = selected.filter((test) => !passed.has(test.id))
+  const failed = failedIn(report).filter((test) => !allowed.has(test.id))
+  if (failed.length)
+    throw new Error(
+      `tests_failed: ${failed.flatMap((test) => test.causes)[0] || 'unknown'}`
+    )
+  // An error outside any test, such as a run that took too long.
+  if (report.errors?.length)
+    throw new Error(`run_failed: ${oneLine(report.errors[0].message ?? 'unknown')}`)
+  const done = new Set([
+    ...ran.filter((test) => test.status === 'expected').map((test) => test.id),
+    ...allowed,
+  ])
+  const missing = selected.filter((test) => !done.has(test.id))
   if (missing.length)
     throw new Error(
       `tests_missing: ${missing.map((test) => `${test.file} › ${test.title}`).join(', ')}`

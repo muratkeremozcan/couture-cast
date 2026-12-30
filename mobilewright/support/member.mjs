@@ -30,13 +30,16 @@ export function ownedBy(backend, test) {
   const { directory } = backend
   const record = (resource) => recordOwned(directory, { test, ...resource })
   const own = () => readOwned(directory).filter((row) => row.test === test)
+  const recordFiles = async () => (await backend.findFiles(own())).forEach(record)
   return {
     record,
+    /** Records the posts and stored files of the users recorded so far. */
+    recordFiles,
     /** Deletes what the test owns and throws for whatever is still there. */
     async remove(steps) {
       const errors = await attemptAll([
         // Deleting a post loses the only link to its photo, so its files are recorded first.
-        async () => (await backend.findFiles(own())).forEach(record),
+        recordFiles,
         ...steps,
         () => backend.removeOwned(own()),
       ])
