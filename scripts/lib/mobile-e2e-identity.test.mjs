@@ -1,6 +1,7 @@
 // Learning path Step 131: Shared Mobilewright test kit.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-131-shared-mobilewright-test-kit
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
 import { fakeMobileBackend } from './fixtures/fake-mobile-backend.mjs'
@@ -10,8 +11,6 @@ import {
   uploadedFile,
 } from './mobile-e2e-identity.mjs'
 
-// The seed keeps drawing until the member is on the `auto` arm, which the id decides.
-const [ACCEPTED, REJECTED] = ['user-1', 'user-3']
 const STRANGER = { id: 'stranger' }
 const THEIR_CAPSULE = { id: 'their-capsule', user_id: 'stranger' }
 
@@ -40,7 +39,7 @@ function onlyTheStrangerIsLeft({ auth, tables }) {
 
 describe('the shared mobile end-to-end member', () => {
   test('removes every row it owns and no other', async (t) => {
-    const fake = await setUp(t, { userIds: [ACCEPTED] })
+    const fake = await setUp(t)
     const member = await createMobileE2EMember(fake.context)
     const [, capsule] = fake.tables.OutfitCapsule
     // Looks shows this date, so a run-day date would move its pictures every day.
@@ -51,31 +50,76 @@ describe('the shared mobile end-to-end member', () => {
     onlyTheStrangerIsLeft(fake)
   })
 
+  test('is on the auto arm after one signup, whatever id a signup would draw', async (t) => {
+    const fake = await setUp(t)
+    for (let count = 1; count <= 20; count += 1) {
+      const { userId } = await createMobileE2EMember(fake.context)
+      const digest = createHash('sha256')
+        .update(`community-experiment:${userId}`)
+        .digest()
+      assert.equal(digest[0] % 2, 0)
+      assert.match(userId, /^c[a-z0-9]{24}$/)
+      const signups = fake.requests.filter((line) => line.endsWith('/signup/federated'))
+      assert.equal(signups.length, count)
+    }
+  })
+
+  test('uses the arm rule of the product', () => {
+    const rule =
+      /createHash\('sha256'\)\s*\.update\(`community-experiment:\$\{userId\}`\)\s*\.digest\(\)[\s\S]{0,60}?\.?readUInt8\(0\) %\s+2 ===\s+0\s+\? 'auto'\s+: 'all'/
+    for (const file of [
+      './mobile-e2e-identity.mjs',
+      '../../apps/api/src/modules/community/community-analytics.ts',
+    ])
+      assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), rule, file)
+  })
+
   test('lists what it creates as soon as the id is known', async (t) => {
-    const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED] })
-    await createMobileE2EMember(fake.context)
+    const fake = await setUp(t)
+    const { userId } = await createMobileE2EMember(fake.context)
     const kinds = fake.owned.map((resource) => resource.split(' ')[0])
     assert.deepEqual(kinds, [
-      ...['auth', 'user', 'auth', 'user'],
+      ...['user', 'auth'],
       ...['garment', 'file', 'garment', 'file', 'garment', 'file', 'garment', 'file'],
       'capsule',
     ])
-    assert.equal(fake.owned[1], `user ${REJECTED}`)
+    assert.equal(fake.owned[0], `user ${userId}`)
   })
 
   for (const [name, fail, cause] of [
-    ['its location', { 'POST /api/v1/locations': true }, /\(500 .*planted failure/],
-    ['its capsule', { 'create OutfitCapsule': true }, /^Error: planted failure$/],
+    [
+      'its location',
+      { 'POST /api/v1/locations': true },
+      /\(500 .*planted failure.*\(at POST \/api\/v1\/locations after \d+ ms, user c\w{24}\)$/,
+    ],
+    [
+      'its capsule',
+      { 'create OutfitCapsule': true },
+      /^Error: planted failure \(at capsule after \d+ ms, user c\w{24}\)$/,
+    ],
+    [
+      'its signup',
+      { 'POST /api/v1/auth/signup/federated': true },
+      /^Error: Verified signup finish answered 500 \(at POST \/api\/v1\/auth\/signup\/federated after \d+ ms, user c\w{24}\)$/,
+    ],
   ])
-    test(`removes both draws when ${name} fails, and keeps the cause`, async (t) => {
-      const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED], fail })
+    test(`leaves nothing behind when ${name} fails, and says where it stopped`, async (t) => {
+      const fake = await setUp(t, { fail })
       await assert.rejects(createMobileE2EMember(fake.context), cause)
       onlyTheStrangerIsLeft(fake)
     })
 
+  test('names both ids when a signup does not take the prepared row', async (t) => {
+    const fake = await setUp(t, { ignoreRow: true })
+    await assert.rejects(
+      createMobileE2EMember(fake.context),
+      /answered user drawn-\d+ \(all arm\) \(at .* after \d+ ms, user c\w{24}\)$/
+    )
+    onlyTheStrangerIsLeft(fake)
+  })
+
   test('deletes the Auth user even when the rows cannot be deleted', async (t) => {
     const fake = await setUp(t, {
-      userIds: [ACCEPTED],
       fail: { 'delete AuditLog': true },
     })
     const member = await createMobileE2EMember(fake.context)
@@ -83,12 +127,30 @@ describe('the shared mobile end-to-end member', () => {
     assert.equal(fake.auth.size, 0)
   })
 
-  test('stops the whole seed at the deadline of its caller', async (t) => {
-    const fake = await setUp(t, { userIds: [ACCEPTED] })
-    const late = { ...fake.context, deadline: Date.now() - 1 }
-    await assert.rejects(createMobileE2EMember(late), /never left analysis/)
-    onlyTheStrangerIsLeft(fake)
-  })
+  for (const [step, name] of [
+    ['POST /auth/v1/admin/users', 'the Auth user'],
+    ['POST /auth/v1/admin/generate_link', 'the link of an Auth user that exists'],
+    ['POST /api/v1/auth/signup/federated', 'the signup'],
+    ['POST /api/v1/wardrobe/upload-url', 'the upload address'],
+    ['PUT upload', 'the upload'],
+    ['PATCH tags', 'the tags'],
+    ['create OutfitCapsule', 'the capsule'],
+  ])
+    test(
+      `stops at the deadline when ${name} never answers`,
+      { timeout: 5000 },
+      async (t) => {
+        const fake = await setUp(t, { hang: { [step]: true } })
+        const started = Date.now()
+        const late = { ...fake.context, deadline: started + 400 }
+        await assert.rejects(
+          createMobileE2EMember(late),
+          /timeout.* \(at .* after \d+ ms/
+        )
+        assert.ok(Date.now() - started < 1500)
+        onlyTheStrangerIsLeft(fake)
+      }
+    )
 
   test('reads the bucket and path of a wardrobe and a community upload', () => {
     const address = 'http://127.0.0.1:54321/storage/v1/object/upload/sign'

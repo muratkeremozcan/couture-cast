@@ -1,6 +1,7 @@
 // A backend in memory for tests of the shared mobile member: Auth, API and storage over HTTP, and
 // the tables its seed and cleanup touch. It keeps the two rules that matter here. Deleting a user takes its
 // rows along only while foreign keys are on, and replica mode turns them off.
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const MODELS = {
@@ -29,14 +30,39 @@ const matches = (row, where = {}) =>
     return row[key] === wanted
   })
 
-/** `userIds` are the ids the next signups get. `fail` names the requests and statements to refuse. */
-export async function fakeMobileBackend(t, { userIds, fail = {} }) {
+/** The next id the database would give a signup, always one on the arm the flows cannot use. */
+const otherArmId = (number) => {
+  for (let index = number; ; index += 100) {
+    const id = `drawn-${index}`
+    const digest = createHash('sha256').update(`community-experiment:${id}`).digest()
+    if (digest[0] % 2 === 1) return id
+  }
+}
+
+/**
+ * `fail` names the requests and statements to refuse, and `hang` the ones that never answer.
+ * `ignoreRow` makes a signup give a new id although a row for its address waits.
+ */
+export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } = {}) {
   const auth = new Map()
   const files = new Set()
   const tables = Object.fromEntries(Object.values(MODELS).map((name) => [name, []]))
   const requests = []
   let replica = false
   let next = 0
+  let statementTimeout
+
+  /** Finishes on the row that waits for the address, or on a new one. */
+  const finishSignup = (email) => {
+    const waiting = tables.User.find((row) => row.email === email)
+    if (waiting && !ignoreRow) return waiting.id
+    const id = otherArmId(next++)
+    tables.User.push({ id, email })
+    return id
+  }
+  /** Paths that carry an id go by a short name. */
+  const hangs = (method, pathname) =>
+    hang[`${method} ${{ PUT: 'upload', PATCH: 'tags' }[method] ?? pathname}`]
 
   const answer = (method, url, body, bearer) => {
     const { pathname } = new URL(url, 'http://fake')
@@ -57,9 +83,7 @@ export async function fakeMobileBackend(t, { userIds, fail = {} }) {
       return [auth.delete(pathname.split('/').at(-1)) ? 200 : 404, {}]
     }
     if (pathname === '/api/v1/auth/signup/federated') {
-      const id = userIds[next++]
-      tables.User.push({ id, email: auth.get(bearer) })
-      return [201, { userId: id }]
+      return [201, { userId: finishSignup(auth.get(bearer)) }]
     }
     const userId = bearer.includes('.')
       ? JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url')).sub
@@ -112,6 +136,7 @@ export async function fakeMobileBackend(t, { userIds, fail = {} }) {
       .on('end', () => {
         requests.push(`${req.method} ${req.url.split('?')[0]}`)
         const bearer = (req.headers.authorization ?? '').replace('Bearer ', '')
+        if (hangs(req.method, req.url.split('?')[0])) return
         const [status, body] = answer(req.method, req.url, Buffer.concat(chunks), bearer)
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(body ? JSON.stringify(body) : undefined)
@@ -134,8 +159,17 @@ export async function fakeMobileBackend(t, { userIds, fail = {} }) {
           )
     },
     updateMany: async () => undefined,
+    create: async ({ data }) => {
+      tables[name].push(data)
+    },
     upsert: async ({ create }) => {
       if (fail[`create ${name}`]) throw new Error('planted failure')
+      // Postgres cancels a statement that waits past its limit. Without one it waits on.
+      if (hang[`create ${name}`])
+        await new Promise((_, reject) => {
+          if (statementTimeout)
+            setTimeout(() => reject(new Error('statement timeout')), statementTimeout)
+        })
       tables[name].push(create)
     },
   })
@@ -149,12 +183,15 @@ export async function fakeMobileBackend(t, { userIds, fail = {} }) {
     {
       $transaction: async (work) => {
         replica = false
+        statementTimeout = undefined
         return work(prisma)
       },
       $executeRaw: async (sql) => {
         if (sql.join('').includes("'replica'")) replica = true
       },
       $executeRawUnsafe: async (sql, id) => {
+        statementTimeout ??=
+          Number(/statement_timeout = (\d+)/.exec(sql)?.[1]) || undefined
         const target = /^DELETE FROM "?(\w+)"? WHERE "(\w+)"/.exec(sql)
         if (target)
           tables[target[1]] = tables[target[1]].filter((row) => row[target[2]] !== id)
@@ -175,7 +212,10 @@ export async function fakeMobileBackend(t, { userIds, fail = {} }) {
     { get: (own, name) => own[name] ?? (MODELS[name] ? model(MODELS[name]) : untouched) }
   )
 
-  t.after(() => server.close())
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
   return {
     url: origin(),
     auth,

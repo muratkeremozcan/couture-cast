@@ -6,8 +6,6 @@ import { fakeBackend } from './fake-backend.mjs'
 import { createMember } from './member.mjs'
 import { readOwned } from './owned.mjs'
 
-// The seed keeps drawing until the member is on the `auto` arm, which the id decides.
-const [ACCEPTED, SECOND, REJECTED] = ['user-1', 'user-2', 'user-3']
 const TEST = 'tests/a.spec.ts › a journey (run 1)'
 const STRANGER = {
   user: { id: 'stranger', email: 'stranger@synthetic.test' },
@@ -43,7 +41,7 @@ function onlyTheStrangerIsLeft({ auth, files, tables }) {
 
 describe('a member of one test', () => {
   test('gets every part of the seed, and two tests on one backend get two members', async (t) => {
-    const fake = await setUp(t, { userIds: [ACCEPTED, SECOND] })
+    const fake = await setUp(t)
     const first = await fake.create('first')
     const second = await fake.create('second')
     assert.notEqual(first.seeded.userId, second.seeded.userId)
@@ -66,18 +64,8 @@ describe('a member of one test', () => {
     onlyTheStrangerIsLeft(fake)
   })
 
-  test('leaves nothing of a rejected draw behind', async (t) => {
-    const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED] })
-    const { seeded, remove } = await fake.create()
-    assert.equal(seeded.userId, ACCEPTED)
-    assert.ok(!fake.tables.User.some((row) => row.id === REJECTED))
-    await remove()
-    onlyTheStrangerIsLeft(fake)
-  })
-
-  test('leaves nothing behind when the seed fails after a rejected draw', async (t) => {
+  test('leaves nothing behind when the seed fails right after the signup', async (t) => {
     const fake = await setUp(t, {
-      userIds: [REJECTED, ACCEPTED],
       fail: { 'POST /api/v1/locations': true },
     })
     await assert.rejects(fake.create(), /^Error: member_seed_failed: .*\(500 .*planted/)
@@ -86,7 +74,6 @@ describe('a member of one test', () => {
 
   test('leaves nothing behind when the seed fails after its uploads', async (t) => {
     const fake = await setUp(t, {
-      userIds: [ACCEPTED],
       fail: { 'create OutfitCapsule': true },
     })
     await assert.rejects(fake.create(), /member_seed_failed: planted failure/)
@@ -96,7 +83,6 @@ describe('a member of one test', () => {
 
   test('keeps the seed error first when the cleanup fails too', async (t) => {
     const fake = await setUp(t, {
-      userIds: [ACCEPTED],
       fail: { 'create OutfitCapsule': true, 'remove file': true },
     })
     await assert.rejects(
@@ -106,7 +92,7 @@ describe('a member of one test', () => {
   })
 
   test('is still found, and still removed, when the test never got to its cleanup', async (t) => {
-    const fake = await setUp(t, { userIds: [REJECTED, ACCEPTED] })
+    const fake = await setUp(t)
     await fake.create()
     const owned = readOwned(fake.backend.directory)
     const [left, ...others] = await fake.backend.survivors(owned)
@@ -122,7 +108,6 @@ describe('a member of one test', () => {
 
   test('tries every part of the cleanup when an earlier one fails', async (t) => {
     const fake = await setUp(t, {
-      userIds: [ACCEPTED],
       fail: { 'delete AuditLog': true },
     })
     const { remove } = await fake.create()
@@ -132,7 +117,7 @@ describe('a member of one test', () => {
   })
 
   test('can be removed again after an interruption between two steps', async (t) => {
-    const fake = await setUp(t, { userIds: [ACCEPTED] })
+    const fake = await setUp(t)
     const { seeded, remove } = await fake.create()
     fake.auth.delete(seeded.authUserId)
     await remove()
@@ -144,9 +129,9 @@ describe('a member of one test', () => {
     ['capsule', 'OutfitCapsule'],
   ])
     test(`fails by name when one ${kind} survives, whoever owns it now`, async (t) => {
-      const fake = await setUp(t, { userIds: [ACCEPTED] })
-      const { remove } = await fake.create()
-      const row = fake.tables[table].find((entry) => entry.user_id === ACCEPTED)
+      const fake = await setUp(t)
+      const { seeded, remove } = await fake.create()
+      const row = fake.tables[table].find((entry) => entry.user_id === seeded.userId)
       await remove()
       const owned = readOwned(fake.backend.directory)
       assert.deepEqual(await fake.backend.survivors(owned), [])
@@ -155,13 +140,13 @@ describe('a member of one test', () => {
     })
 
   test('takes the photo of an unpublished community draft along', async (t) => {
-    const fake = await setUp(t, { userIds: [ACCEPTED] })
-    const { remove } = await fake.create()
+    const fake = await setUp(t)
+    const { seeded, remove } = await fake.create()
     // What the API stores when the app asks for an upload. No path names the member.
     const image = 'community/post-1/upload-1.png'
     fake.tables.LookbookPost.push({
       id: 'post-1',
-      user_id: ACCEPTED,
+      user_id: seeded.userId,
       image_object_path: image,
     })
     fake.files.add(image)

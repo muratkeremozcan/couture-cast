@@ -5,9 +5,9 @@ import path from 'node:path'
 import { fakeMobileBackend } from '../../scripts/lib/fixtures/fake-mobile-backend.mjs'
 import { ownership } from './ownership.mjs'
 
-/** @param {{ after: (fn: () => void) => void }} t @param {{ userIds: string[], fail?: object }} options */
-export async function fakeBackend(t, { userIds, fail = {} }) {
-  const fake = await fakeMobileBackend(t, { userIds, fail })
+/** @param {{ after: (fn: () => void) => void }} t @param {{ fail?: object, hang?: object }} [options] */
+export async function fakeBackend(t, { fail = {}, hang = {} } = {}) {
+  const fake = await fakeMobileBackend(t, { fail, hang })
   const { url, auth, files, withPrisma } = fake
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-member-'))
   fs.writeFileSync(path.join(directory, 'created-identities.json'), '[]')

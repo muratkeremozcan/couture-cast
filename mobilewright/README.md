@@ -79,9 +79,10 @@ test(
 - Give every test a `@P0` to `@P3` tag. `--grep @P0` selects by it.
 - Name each screenshot the test owes in an `evidence` annotation. The test fails when one is missing.
 
-- `member` is new for every test. It has a Chicago location, a ritual, a weather alert, one top,
-  bottom, outerwear and shoes, and one capsule. `scripts/lib/mobile-e2e-identity.mjs` seeds it, and
-  the Maestro runner uses the same file.
+- `member` is new for every test, and always on the `auto` arm of the community beta. It has a
+  Chicago location, a ritual, a weather alert, one top, bottom, outerwear and shoes, and one
+  capsule. `scripts/lib/mobile-e2e-identity.mjs` seeds it, and the Maestro runner uses the same
+  file.
 - The app starts cleared and signed out. `signIn()` goes through the real email and code screens.
 - Everything a test creates is listed in the run's `owned-resources.jsonl` as soon as its id is known.
   When the test ends, the kit deletes what the list names. It then searches the database, Auth and

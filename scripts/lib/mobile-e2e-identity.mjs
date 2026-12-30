@@ -17,7 +17,8 @@
  *   deadline?: number,
  * }} MobileE2EContext
  *   `newEmail` and `onOwned` let a caller list everything this module creates, as soon as its id is
- *   known. `deadline` ends the whole seed; without it each garment has its own minute.
+ *   known. `deadline` ends the whole seed, requests and database writes included; without it the
+ *   seed has five minutes.
  *
  * @typedef {{
  *   accessToken: string,
@@ -27,7 +28,7 @@
  *   garmentIds?: string[],
  * }} MobileE2EMember
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import {
   mobileE2EBaselineLocationRequestBody,
@@ -35,7 +36,12 @@ import {
 } from './mobile-e2e-flow-state.mjs'
 import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
 import { syntheticEmail } from './synthetic-account.mjs'
-import { deleteAuthUser, signUpVerifiedMember } from './verified-signup.mjs'
+import {
+  VerifiedSignupError,
+  createVerifiedIdentity,
+  deleteAuthUser,
+  finishSignup,
+} from './verified-signup.mjs'
 
 /**
  * The bucket and path behind a signed upload address, as a resource to record. Wardrobe and
@@ -51,17 +57,53 @@ export const uploadedFile = (uploadUrl) => {
   return { kind: 'file', bucket: match[1], id: decodeURIComponent(match[2]) }
 }
 
-const requestJson = async (url, init) => {
-  const response = await fetch(url, init)
-  const body = await response.json().catch(() => undefined)
+const SEED_LIMIT_MS = 300_000
+/** What the cleanup inside a failed signup may take, whatever the seed has left. */
+const CLEANUP_REQUEST_MS = 10_000
 
-  if (!response.ok) {
-    throw new Error(
-      `Mobile E2E setup request failed (${response.status} ${url}): ${JSON.stringify(body)}`
+/**
+ * The only two ways the seed reaches the backend. Both end at its deadline, in flight or not, and
+ * both note the step, so an error can say where the seed stopped.
+ */
+const seedClient = ({ withPrisma }, deadline) => {
+  const progress = { step: 'start' }
+  const enter = (step) => {
+    progress.step = step
+    const left = deadline - Date.now()
+    if (left <= 0) throw new Error('Mobile E2E seed deadline passed')
+    return left
+  }
+  /** @type {typeof fetch} */
+  const request = (url, init = {}) => {
+    // A signup that fails deletes its Auth user, also when the deadline is what failed it.
+    if (init.method === 'DELETE')
+      return fetch(url, { ...init, signal: AbortSignal.timeout(CLEANUP_REQUEST_MS) })
+    const left = enter(`${init.method ?? 'GET'} ${new URL(url).pathname}`)
+    return fetch(url, { ...init, signal: AbortSignal.timeout(left) })
+  }
+  /** One transaction. Postgres cancels a statement at the deadline, and nothing is written. */
+  const write = (step, work) => {
+    const left = enter(step)
+    return withPrisma((prisma) =>
+      prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${left}`)
+          return work(tx)
+        },
+        { maxWait: left, timeout: left }
+      )
     )
   }
-
-  return body
+  const requestJson = async (url, init) => {
+    const response = await request(url, init)
+    const text = await response.text()
+    if (!response.ok)
+      throw new Error(
+        `Mobile E2E setup request failed (${response.status} ${url}): ${text}`
+      )
+    return text ? JSON.parse(text) : undefined
+  }
+  return { progress, request, requestJson, write, deadline }
 }
 
 /**
@@ -96,8 +138,8 @@ const requestJson = async (url, init) => {
  */
 export const mobileE2EWeatherAlertId = (userId) => `alert-777-${userId}`
 
-const seedMobileE2EWeatherAlert = ({ withPrisma }, identity) =>
-  withPrisma(async (prisma) => {
+const seedMobileE2EWeatherAlert = ({ write }, identity) =>
+  write('weather alert', async (prisma) => {
     const payload = {
       version: '1.0.0',
       timestamp: new Date().toISOString(),
@@ -170,10 +212,10 @@ const readPngDimensions = (bytes) => {
  * is still in flight.
  */
 const waitForGarmentAnalysis = async (
+  { requestJson, deadline },
   apiBaseUrl,
   authorization,
-  garmentId,
-  deadline = Date.now() + 60_000
+  garmentId
 ) => {
   let lastStatus = 'unknown'
   while (Date.now() < deadline) {
@@ -195,7 +237,8 @@ const waitForGarmentAnalysis = async (
   )
 }
 
-const seedMobileE2EGarments = async ({ apiBaseUrl, onOwned, deadline }, identity) => {
+const seedMobileE2EGarments = async (client, { apiBaseUrl, onOwned }, identity) => {
+  const { request, requestJson } = client
   const createdGarmentIds = []
   const bytes = fs.readFileSync(MOBILE_E2E_GARMENT_FIXTURE)
   const { widthPx, heightPx } = readPngDimensions(bytes)
@@ -228,7 +271,7 @@ const seedMobileE2EGarments = async ({ apiBaseUrl, onOwned, deadline }, identity
     onOwned?.(uploadedFile(uploadUrl))
 
     // The storage signed upload URL, used as given, with the headers the apps send.
-    const uploadResponse = await fetch(uploadUrl, {
+    const uploadResponse = await request(uploadUrl, {
       method: 'PUT',
       headers: {
         authorization,
@@ -264,7 +307,7 @@ const seedMobileE2EGarments = async ({ apiBaseUrl, onOwned, deadline }, identity
     // GARMENT_ANALYSIS_PENDING until it has produced suggestions. The mobile app
     // polls for exactly this (`pollGarmentUntilSettled`), so the seed does too
     // rather than sleeping a hopeful fixed interval.
-    await waitForGarmentAnalysis(apiBaseUrl, authorization, garmentId, deadline)
+    await waitForGarmentAnalysis(client, apiBaseUrl, authorization, garmentId)
 
     // Confirm tags, which is what moves a garment to `ready`.
     //
@@ -324,8 +367,8 @@ export const mobileE2ECapsuleId = (userId) => `mobile-e2e-capsule-${userId}`
  */
 const MOBILE_E2E_CAPSULE_CREATED_AT = new Date('2026-12-02T12:00:00.000Z')
 
-const seedMobileE2ECapsule = ({ withPrisma, onOwned }, identity, garmentIds) =>
-  withPrisma(async (prisma) => {
+const seedMobileE2ECapsule = ({ write }, { onOwned }, identity, garmentIds) =>
+  write('capsule', async (prisma) => {
     const capsuleId = mobileE2ECapsuleId(identity.userId)
     onOwned?.({ kind: 'capsule', id: capsuleId })
     await prisma.outfitCapsule.upsert({
@@ -401,59 +444,86 @@ const communityExperimentArm = (userId) =>
     : 'all'
 
 /**
- * Story 1.2b: the run's member is always on the `auto` arm. Only `auto` serves
- * the viewer's band, so only there can `location-capture.yaml` read the band a
- * saved location resolves, and only there is the no-location notice reachable.
- * A random signup lands on `all` half the time, which made that proof a coin
- * flip (run 39881035993 shard 1). Signing up again until the arm is `auto` is
- * bounded: twelve independent fair draws all landing on `all` is 1 in 4096.
- *
- * Story 8.1: a signup is a verified Supabase identity on the local Auth the API
- * verifies against, then the finish step (`scripts/lib/verified-signup.mjs`).
- * An `all`-arm draw is removed at once, app user and Auth user; the Auth Admin key
- * stays in this process.
- *
- * @param {MobileE2EContext} context
+ * A new app user id on the `auto` arm, in the shape the database gives them. Only `auto` serves the
+ * viewer's band, so only there can `location-capture.yaml` read the band a saved location resolves,
+ * and only there is the no-location notice reachable.
  */
-const signUpAutoArmMobileE2EMember = async (context) => {
-  const { apiBaseUrl, auth, newEmail = () => syntheticEmail('mobile-e2e-') } = context
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop -- one draw at a time
-    const member = await signUpVerifiedMember({
-      apiBaseUrl,
-      email: newEmail(),
-      birthdate: '2000-01-15',
-      config: auth(),
-    })
-    context.onOwned?.({ kind: 'auth', id: member.authUserId })
-    context.onOwned?.({ kind: 'user', id: member.userId })
-    if (communityExperimentArm(member.userId) === 'auto')
-      return { userId: member.userId, authUserId: member.authUserId, email: member.email }
-    // eslint-disable-next-line no-await-in-loop -- one draw at a time
-    await removeMobileE2EMember(context, {
-      userId: member.userId,
-      authUserId: member.authUserId,
-      accessToken: buildMobileE2EAccessToken(member.userId),
-    })
+const autoArmUserId = () => {
+  for (let tried = 0; tried < 1000; tried += 1) {
+    const userId = `c${randomBytes(12).toString('hex')}`
+    if (communityExperimentArm(userId) === 'auto') return userId
   }
-  throw new Error('No auto-arm mobile E2E member after 12 signups; the arm hash changed.')
+  throw new Error('None of 1000 random user ids is on the auto arm')
+}
+
+/**
+ * Signs the member up under an app user id chosen before the signup, so its arm is known.
+ *
+ * The API finishes a signup on an existing row when the verified address already has one without a
+ * birthdate. An accepted guardian invitation leaves such a row. The seed writes that row, and the
+ * real signup then binds the Auth user, stores the birthdate and answers with the same id. The API
+ * still assigns the arm from the id, as it does for everyone.
+ *
+ * Story 8.1: a signup is a verified Supabase identity on the local Auth the API verifies against,
+ * then the finish step (`scripts/lib/verified-signup.mjs`). The Auth Admin key stays in this process.
+ */
+const signUpMobileE2EMember = async ({ request, write }, context, identity) => {
+  const { userId, email } = identity
+  context.onOwned?.({ kind: 'user', id: userId })
+  await write('app user row', (tx) => tx.user.create({ data: { id: userId, email } }))
+  const { authUserId, accessToken } = await createVerifiedIdentity(
+    email,
+    context.auth(),
+    { fetchImpl: request }
+  )
+  identity.authUserId = authUserId
+  context.onOwned?.({ kind: 'auth', id: authUserId })
+  const { status, body } = await finishSignup({
+    apiBaseUrl: context.apiBaseUrl,
+    accessToken,
+    body: { birthdate: '2000-01-15' },
+    fetchImpl: request,
+  })
+  const signup = /** @type {any} */ (body)
+  if (status !== 201 || !signup?.userId) throw new VerifiedSignupError('finish', status)
+  if (signup.userId === userId) return
+  context.onOwned?.({ kind: 'user', id: signup.userId })
+  await removeMobileE2EMember(context, {
+    userId: signup.userId,
+    accessToken: buildMobileE2EAccessToken(signup.userId),
+  })
+  throw new Error(
+    `Mobile E2E signup answered user ${signup.userId} (${communityExperimentArm(signup.userId)} arm)`
+  )
 }
 
 /**
  * A new member with a location, a ritual, an alert, garments and one capsule. A seed step that
- * throws removes the member before the error leaves here.
+ * throws removes the member before the error leaves here. The error names the step, the time and
+ * the member's id.
  *
  * @param {MobileE2EContext} context
  * @returns {Promise<Required<MobileE2EMember>>}
  */
 export const createMobileE2EMember = async (context) => {
-  const { apiBaseUrl } = context
-  const signup = await signUpAutoArmMobileE2EMember(context)
-  const accessToken = buildMobileE2EAccessToken(signup.userId)
+  const { apiBaseUrl, newEmail = () => syntheticEmail('mobile-e2e-') } = context
+  const started = Date.now()
+  const client = seedClient(context, context.deadline ?? started + SEED_LIMIT_MS)
+  const { requestJson } = client
+  const userId = autoArmUserId()
+  const accessToken = buildMobileE2EAccessToken(userId)
   const authorization = `Bearer ${accessToken}`
-  const identity = { ...signup, accessToken, garmentIds: [] }
+  const identity = {
+    userId,
+    authUserId: '',
+    email: newEmail(),
+    accessToken,
+    garmentIds: [],
+  }
 
   try {
+    await signUpMobileE2EMember(client, context, identity)
+
     // The same place `restoreMobileE2EBaselineLocation` puts back after a flow
     // that changes it, so every flow reads one baseline whatever ran before it.
     await requestJson(`${apiBaseUrl}/api/v1/locations`, {
@@ -469,9 +539,9 @@ export const createMobileE2EMember = async (context) => {
       headers: { authorization },
     })
 
-    await seedMobileE2EWeatherAlert(context, identity)
-    const garmentIds = await seedMobileE2EGarments(context, identity)
-    await seedMobileE2ECapsule(context, identity, garmentIds)
+    await seedMobileE2EWeatherAlert(client, identity)
+    const garmentIds = await seedMobileE2EGarments(client, context, identity)
+    await seedMobileE2ECapsule(client, context, identity, garmentIds)
 
     // Hand two specific garment ids to the flows, the same way WEATHER_ALERT_ID
     // is handed over. Flows that need "two different garments" were selecting
@@ -484,15 +554,17 @@ export const createMobileE2EMember = async (context) => {
     identity.garmentIds = garmentIds
 
     return identity
-  } catch (error) {
+  } catch (cause) {
+    const facts = `at ${client.progress.step} after ${Date.now() - started} ms, user ${userId}`
+    const message = `${cause.message} (${facts})`
     try {
       await removeMobileE2EMember(context, identity)
     } catch (cleanupError) {
-      throw new Error(`${error.message}; its cleanup failed: ${cleanupError.message}`, {
-        cause: error,
+      throw new Error(`${message}; its cleanup failed: ${cleanupError.message}`, {
+        cause,
       })
     }
-    throw error
+    throw new Error(message, { cause })
   }
 }
 
@@ -538,6 +610,12 @@ const deleteCascadingRows = async (tx, userId) => {
 const deleteMemberRows = ({ withPrisma, cleanupComments }, identity) =>
   withPrisma((prisma) =>
     prisma.$transaction(async (tx) => {
+      // The seed can stop while the API still works on its last request. This lock waits for that
+      // request's rows, and a later one can add none.
+      await tx.$executeRawUnsafe(
+        'SELECT id FROM "User" WHERE id = $1 FOR UPDATE',
+        identity.userId
+      )
       const garments = await tx.garmentItem.findMany({
         where: { user_id: identity.userId },
         select: { id: true },
