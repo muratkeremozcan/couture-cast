@@ -1,0 +1,593 @@
+/**
+ * The synthetic member every mobile end-to-end runner signs in as: created through the real API,
+ * seeded, and removed. `scripts/run-maestro.mjs` and the Mobilewright `member` fixture both use it,
+ * so one change to the seed reaches both. Callers pass a context, because the Prisma client and the
+ * shared packages exist only after the caller has prepared them.
+ *
+ * @typedef {{
+ *   apiBaseUrl: string,
+ *   auth: () => { url: string, anonKey: string, serviceRoleKey: string },
+ *   withPrisma: <T>(work: (prisma: any) => Promise<T>) => Promise<T>,
+ *   cleanupComments: (tx: any, commentIds: string[]) => Promise<void>,
+ *   newEmail?: () => string,
+ *   onSignup?: (signup: { userId: string, authUserId: string, email: string }) => void,
+ * }} MobileE2EContext
+ *   `newEmail` lets a caller list an address before its Auth user exists, and `onSignup` lets it
+ *   list the member before any seed step can fail.
+ *
+ * @typedef {{
+ *   accessToken: string,
+ *   userId: string,
+ *   authUserId?: string,
+ *   email?: string,
+ *   garmentIds?: string[],
+ * }} MobileE2EMember
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import {
+  mobileE2EBaselineLocationRequestBody,
+  removeMobileE2EPremiumRows,
+} from './mobile-e2e-flow-state.mjs'
+import { buildMobileE2EAccessToken } from './mobile-e2e-token.mjs'
+import { syntheticEmail } from './synthetic-account.mjs'
+import { deleteAuthUser, signUpVerifiedMember } from './verified-signup.mjs'
+
+const requestJson = async (url, init) => {
+  const response = await fetch(url, init)
+  const body = await response.json().catch(() => undefined)
+
+  if (!response.ok) {
+    throw new Error(
+      `Mobile E2E setup request failed (${response.status} ${url}): ${JSON.stringify(body)}`
+    )
+  }
+
+  return body
+}
+
+/**
+ * Seed the one event `deep-link-handling.yaml` needs.
+ *
+ * That flow opens `?source=notification&type=severe_weather&alertId=alert-777`
+ * and expects the Home screen to focus the matching alert. The app resolves the
+ * target from `GET /api/v1/events/poll`, matching on the event id, so an
+ * `alert:weather` envelope with exactly that id has to exist for the fixture
+ * user. Nothing produced one: real envelopes come from the weather-alert fanout
+ * worker, which needs a live alert to process, and `alert-777` was only ever a
+ * fixture id in the mobile unit tests. The flow was asserting against data that
+ * has never existed on a real server.
+ *
+ * Seeding it here rather than in `packages/db/prisma/seeds` keeps it attached to
+ * the fixture user the runner creates and tears down, so it cannot leak into
+ * another flow or outlive the run. The payload matches `alertWeatherEventSchema`
+ * in `packages/api-client`; if that contract changes, `safeParse` in
+ * `resolveWeatherAlertDeepLinkTarget` drops the event and this flow fails loudly.
+ */
+/**
+ * The envelope id is per user, not a fixed literal.
+ *
+ * `alert-777` was a single hardcoded primary key, so two runners seeding at the
+ * same time would `upsert` the same row and the second would re-own the first
+ * shard's alert. `deep-link-handling.yaml` reads the id from `WEATHER_ALERT_ID`
+ * rather than hardcoding it, for the same reason the capsule id became
+ * per-user.
+ *
+ * @param {string} userId
+ * @returns {string}
+ */
+export const mobileE2EWeatherAlertId = (userId) => `alert-777-${userId}`
+
+const seedMobileE2EWeatherAlert = ({ withPrisma }, identity) =>
+  withPrisma(async (prisma) => {
+    const payload = {
+      version: '1.0.0',
+      timestamp: new Date().toISOString(),
+      userId: identity.userId,
+      data: {
+        alertType: 'severe',
+        location: 'Chicago',
+        message: 'Severe winter storm warning for the Chicago area.',
+        severity: 'critical',
+      },
+    }
+
+    await prisma.eventEnvelope.upsert({
+      where: { id: mobileE2EWeatherAlertId(identity.userId) },
+      update: { channel: 'alert:weather', payload, user_id: identity.userId },
+      create: {
+        id: mobileE2EWeatherAlertId(identity.userId),
+        channel: 'alert:weather',
+        payload,
+        user_id: identity.userId,
+      },
+    })
+  })
+
+/**
+ * Give the fixture user a small wardrobe, through the real upload path.
+ *
+ * The capsule flows need garments to select and the fixture user owns none.
+ * Garments only ever appeared because `garment-capture-flow` and
+ * `garment-smart-tagging-flow` create them, and both sort AFTER
+ * `garment-capsule-*` alphabetically, so in the suite's own stable order the
+ * capsule builder always opened on "Garments (0 of 10 selected)" and reported
+ * `garment-checkbox-.*` "not found" on a screen that was working perfectly.
+ * That is exactly the sibling-ordering dependency this runner's flow-discovery
+ * comment forbids.
+ *
+ * This deliberately drives the same three public endpoints the app itself uses
+ * -- declare, upload bytes, commit -- rather than inserting `GarmentItem` rows
+ * with Prisma. Inserting rows directly produced garments whose `object_path`
+ * pointed at storage objects that did not exist, and `toResponse` in
+ * `wardrobe.service.ts` signs a read URL for every garment with no fallback, so
+ * `GET /api/v1/wardrobe/garments` answered 503 STORAGE_PERMISSION_DENIED for
+ * the whole list. A fixture that cannot survive the app's own read path is not
+ * a fixture, and weakening that signing behaviour to accommodate one would have
+ * hidden a genuine failure mode.
+ *
+ * The bundled silhouette fixture is reused as the image: it is a real PNG and
+ * clears the contract's 256px minimum.
+ */
+const MOBILE_E2E_GARMENT_COUNT = 4
+// Members of the `GarmentCategory` enum in packages/db/prisma/schema.prisma.
+const MOBILE_E2E_GARMENT_CATEGORIES = ['top', 'bottom', 'outerwear', 'shoes']
+const MOBILE_E2E_GARMENT_FIXTURE = new URL(
+  '../../apps/mobile/assets/images/silhouette-my-form-fixture.png',
+  import.meta.url
+)
+
+const readPngDimensions = (bytes) => {
+  if (bytes.length < 24 || bytes.toString('ascii', 12, 16) !== 'IHDR') {
+    throw new Error('Mobile E2E garment fixture is not a PNG')
+  }
+  return { widthPx: bytes.readUInt32BE(16), heightPx: bytes.readUInt32BE(20) }
+}
+
+/**
+ * Poll the wardrobe list until a garment has left analysis.
+ *
+ * `awaiting_tags` means the worker has produced suggestions and the tags PATCH
+ * will be accepted; `ready` means someone already confirmed them. Anything else
+ * is still in flight.
+ */
+const waitForGarmentAnalysis = async (apiBaseUrl, authorization, garmentId) => {
+  const deadline = Date.now() + 60_000
+  let lastStatus = 'unknown'
+  while (Date.now() < deadline) {
+    const listed = await requestJson(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
+      headers: { authorization },
+    })
+    const garment = (listed?.data ?? []).find((item) => item?.id === garmentId)
+    lastStatus = garment?.status ?? 'missing'
+    if (lastStatus === 'awaiting_tags' || lastStatus === 'ready') {
+      return lastStatus
+    }
+    if (lastStatus === 'failed') {
+      throw new Error(`Mobile E2E garment ${garmentId} failed analysis`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  throw new Error(
+    `Mobile E2E garment ${garmentId} never left analysis (last status: ${lastStatus})`
+  )
+}
+
+const seedMobileE2EGarments = async ({ apiBaseUrl }, identity) => {
+  const createdGarmentIds = []
+  const bytes = fs.readFileSync(MOBILE_E2E_GARMENT_FIXTURE)
+  const { widthPx, heightPx } = readPngDimensions(bytes)
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const authorization = `Bearer ${identity.accessToken}`
+
+  for (let index = 0; index < MOBILE_E2E_GARMENT_COUNT; index += 1) {
+    const session = await requestJson(`${apiBaseUrl}/api/v1/wardrobe/upload-url`, {
+      method: 'POST',
+      headers: {
+        authorization,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+      },
+      body: JSON.stringify({
+        fileSizeBytes: bytes.length,
+        mimeType: 'image/png',
+        sha256,
+        widthPx,
+        heightPx,
+      }),
+    })
+
+    const { garmentId, uploadSessionId, uploadUrl, uploadToken } = session?.data ?? {}
+    if (!garmentId || !uploadSessionId || !uploadUrl || !uploadToken) {
+      throw new Error('Mobile E2E upload session response was missing fields')
+    }
+
+    // The storage signed upload URL, used as given, with the headers the apps send.
+    const uploadResponse = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        authorization,
+        'content-type': 'image/png',
+        'x-upload-token': uploadToken,
+      },
+      body: bytes,
+    })
+    if (!uploadResponse.ok) {
+      throw new Error(
+        `Mobile E2E garment upload failed (${uploadResponse.status} ${await uploadResponse.text()})`
+      )
+    }
+
+    await requestJson(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
+      method: 'POST',
+      headers: {
+        authorization,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+      },
+      body: JSON.stringify({
+        garmentId,
+        uploadSessionId,
+        hasCropping: false,
+        hasBgCleanup: false,
+      }),
+    })
+
+    // Wait for analysis to finish before confirming tags.
+    //
+    // The commit kicks off the tagging worker, and `PATCH .../tags` answers 409
+    // GARMENT_ANALYSIS_PENDING until it has produced suggestions. The mobile app
+    // polls for exactly this (`pollGarmentUntilSettled`), so the seed does too
+    // rather than sleeping a hopeful fixed interval.
+    await waitForGarmentAnalysis(apiBaseUrl, authorization, garmentId)
+
+    // Confirm tags, which is what moves a garment to `ready`.
+    //
+    // A committed-but-untagged garment is not "available": the capsule builder
+    // treats it as removed and blocks the save with "N garments are no longer
+    // available and have been removed. Choose replacements before saving."
+    // Committing alone therefore produced a seeded capsule that could never be
+    // saved. This is the same PATCH the tagging modal issues when a user
+    // confirms the suggestions.
+    await requestJson(`${apiBaseUrl}/api/v1/wardrobe/garments/${garmentId}/tags`, {
+      method: 'PATCH',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        category:
+          MOBILE_E2E_GARMENT_CATEGORIES[index % MOBILE_E2E_GARMENT_CATEGORIES.length],
+        material: 'cotton',
+        comfortRange: 'mild',
+      }),
+    })
+
+    createdGarmentIds.push(garmentId)
+  }
+
+  return createdGarmentIds
+}
+
+/**
+ * Give the fixture user one saved capsule.
+ *
+ * `garment-capsule-repair-flow` opens the capsule library and edits the first
+ * capsule it finds. The fixture user has none: `garment-capsule-create-flow` is
+ * the only flow that makes one, and it deletes it again through the UI as its
+ * own cleanup, so the repair flow found an empty library and reported
+ * `edit-capsule-button-.*` "not found" no matter which order the two ran in.
+ *
+ * Two garments, matching the flow's premise that a capsule holds a set it can
+ * repair. Deleted with the user: `OutfitCapsule` and `OutfitCapsuleGarment`
+ * both cascade from `User`, and the runner's teardown removes the user.
+ */
+/**
+ * Namespaced per user, never a fixed constant.
+ *
+ * A shared id meant each run's upsert re-pointed the SAME capsule row at the new
+ * fixture user while its existing `OutfitCapsuleGarment` rows still referenced
+ * the previous user's garments. That join's foreign key is composite on
+ * (garment_id, user_id), so re-owning the capsule orphaned them and the upsert
+ * died on `OutfitCapsuleGarment_garment_id_user_id_fkey`. Per-user ids cannot
+ * collide, and they are removed with the user by the existing cascade.
+ */
+export const mobileE2ECapsuleId = (userId) => `mobile-e2e-capsule-${userId}`
+
+/**
+ * The seeded capsule's saved date, fixed. Looks shows it as "Saved <month> <day>" (no year,
+ * `useLooksTileStateText`), so a run-day date moved the CC-7.9 Looks baselines every day
+ * (PR 347: Saved Nov 26 against Saved Dec 2). Noon UTC keeps the same day in every zone a
+ * device runs in. The 2026-12-02 baselines show this date.
+ */
+const MOBILE_E2E_CAPSULE_CREATED_AT = new Date('2026-12-02T12:00:00.000Z')
+
+const seedMobileE2ECapsule = ({ withPrisma }, identity, garmentIds) =>
+  withPrisma(async (prisma) => {
+    const capsuleId = mobileE2ECapsuleId(identity.userId)
+    await prisma.outfitCapsule.upsert({
+      where: { id: capsuleId },
+      update: {
+        name: 'Maestro seeded capsule',
+        user_id: identity.userId,
+        occasions: ['casual'],
+        created_at: MOBILE_E2E_CAPSULE_CREATED_AT,
+      },
+      create: {
+        id: capsuleId,
+        user_id: identity.userId,
+        created_at: MOBILE_E2E_CAPSULE_CREATED_AT,
+        name: 'Maestro seeded capsule',
+        description: 'Seeded so the repair flow has a capsule to open.',
+        // Required: `occasions` is a non-nullable `CapsuleOccasion[]`, so
+        // omitting it is a null-constraint violation rather than an empty list.
+        occasions: ['casual'],
+      },
+    })
+
+    // Garments are read back from the database rather than taken from the API
+    // responses. The join's foreign key is on (garment_id, user_id), so it can
+    // only be satisfied by rows this connection can actually see -- reading them
+    // back proves that, and fails loudly here rather than as an opaque FK
+    // violation if the API ever wrote somewhere else.
+    const ownedGarments = await prisma.garmentItem.findMany({
+      where: { user_id: identity.userId, retention_status: 'active' },
+      select: { id: true },
+      orderBy: { created_at: 'asc' },
+      take: 2,
+    })
+    if (ownedGarments.length < 2) {
+      throw new Error(
+        `Mobile E2E capsule seed expected 2 garments for ${identity.userId}, found ${ownedGarments.length}` +
+          ` (seeded ids: ${garmentIds.join(', ') || 'none'})`
+      )
+    }
+
+    for (const [index, garment] of ownedGarments.entries()) {
+      const garmentId = garment.id
+      await prisma.outfitCapsuleGarment.upsert({
+        where: {
+          capsule_id_garment_id: {
+            capsule_id: capsuleId,
+            garment_id: garmentId,
+          },
+        },
+        update: { garment_order: index },
+        create: {
+          capsule_id: capsuleId,
+          user_id: identity.userId,
+          garment_id: garmentId,
+          garment_order: index,
+        },
+      })
+    }
+  })
+
+/**
+ * The community beta arm, as `community-analytics.ts` assigns it:
+ * `sha256('community-experiment:' + userId)[0] % 2`, even is `auto`.
+ *
+ * @param {string} userId
+ * @returns {'auto' | 'all'}
+ */
+const communityExperimentArm = (userId) =>
+  createHash('sha256').update(`community-experiment:${userId}`).digest().readUInt8(0) %
+    2 ===
+  0
+    ? 'auto'
+    : 'all'
+
+/**
+ * Story 1.2b: the run's member is always on the `auto` arm. Only `auto` serves
+ * the viewer's band, so only there can `location-capture.yaml` read the band a
+ * saved location resolves, and only there is the no-location notice reachable.
+ * A random signup lands on `all` half the time, which made that proof a coin
+ * flip (run 39881035993 shard 1). Signing up again until the arm is `auto` is
+ * bounded: twelve independent fair draws all landing on `all` is 1 in 4096.
+ *
+ * Story 8.1: a signup is a verified Supabase identity on the local Auth the API
+ * verifies against, then the finish step (`scripts/lib/verified-signup.mjs`).
+ * An `all`-arm draw's Auth user is deleted at once; the Auth Admin key stays in
+ * this process.
+ *
+ * @param {MobileE2EContext} context
+ */
+const signUpAutoArmMobileE2EMember = async ({
+  apiBaseUrl,
+  auth: readAuth,
+  newEmail = () => syntheticEmail('mobile-e2e-'),
+}) => {
+  const auth = readAuth()
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    const member = await signUpVerifiedMember({
+      apiBaseUrl,
+      email: newEmail(),
+      birthdate: '2000-01-15',
+      config: auth,
+    })
+    if (communityExperimentArm(member.userId) === 'auto')
+      return { userId: member.userId, authUserId: member.authUserId, email: member.email }
+    // eslint-disable-next-line no-await-in-loop -- one draw at a time
+    await deleteAuthUser(auth, member.authUserId)
+  }
+  throw new Error('No auto-arm mobile E2E member after 12 signups; the arm hash changed.')
+}
+
+/**
+ * A new member with a location, a ritual, an alert, garments and one capsule. A seed step that
+ * throws removes the member before the error leaves here.
+ *
+ * @param {MobileE2EContext} context
+ * @returns {Promise<Required<MobileE2EMember>>}
+ */
+export const createMobileE2EMember = async (context) => {
+  const { apiBaseUrl } = context
+  const signup = await signUpAutoArmMobileE2EMember(context)
+  context.onSignup?.(signup)
+  const accessToken = buildMobileE2EAccessToken(signup.userId)
+  const authorization = `Bearer ${accessToken}`
+  const identity = { ...signup, accessToken, garmentIds: [] }
+
+  try {
+    // The same place `restoreMobileE2EBaselineLocation` puts back after a flow
+    // that changes it, so every flow reads one baseline whatever ran before it.
+    await requestJson(`${apiBaseUrl}/api/v1/locations`, {
+      method: 'POST',
+      headers: {
+        authorization,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(mobileE2EBaselineLocationRequestBody()),
+    })
+
+    await requestJson(`${apiBaseUrl}/api/v1/ritual?locale=en-US`, {
+      headers: { authorization },
+    })
+
+    await seedMobileE2EWeatherAlert(context, identity)
+    const garmentIds = await seedMobileE2EGarments(context, identity)
+    await seedMobileE2ECapsule(context, identity, garmentIds)
+
+    // Hand two specific garment ids to the flows, the same way WEATHER_ALERT_ID
+    // is handed over. Flows that need "two different garments" were selecting
+    // `garment-checkbox-.*` by `index: 0` and `index: 1`, and `index` resolves
+    // against what is CURRENTLY RENDERED: with ten seeded garments the list is
+    // virtualized, so the second tap was landing somewhere other than the second
+    // garment. Nothing caught it, because the flow asserted no count -- the
+    // builder sat on `Garments (1 of 10 selected)` while the flow believed it
+    // had selected two, and every later step still passed.
+    identity.garmentIds = garmentIds
+
+    return identity
+  } catch (error) {
+    try {
+      await removeMobileE2EMember(context, identity)
+    } catch (cleanupError) {
+      console.error('[mobile-e2e] Failed to clean partial mobile E2E identity')
+      console.error(cleanupError)
+    }
+    throw error
+  }
+}
+
+/**
+ * Deletes the member's garments through the API, then every row that names the member, then the
+ * Auth user.
+ *
+ * @param {MobileE2EContext} context
+ * @param {MobileE2EMember} identity
+ */
+export const removeMobileE2EMember = async (
+  { apiBaseUrl, auth, withPrisma, cleanupComments },
+  identity
+) => {
+  const authorization = `Bearer ${identity.accessToken}`
+  const wardrobeResponse = await fetch(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
+    headers: { authorization },
+  })
+  if (wardrobeResponse.ok) {
+    const wardrobe = await wardrobeResponse.json()
+    const garments = Array.isArray(wardrobe?.data) ? wardrobe.data : []
+    for (const garment of garments) {
+      if (typeof garment?.id !== 'string') continue
+      const deletionResponse = await fetch(
+        `${apiBaseUrl}/api/v1/wardrobe/garments/${garment.id}`,
+        { method: 'DELETE', headers: { authorization } }
+      )
+      if (deletionResponse.status !== 204) {
+        throw new Error(
+          `Mobile E2E garment cleanup failed (${deletionResponse.status} ${garment.id})`
+        )
+      }
+    }
+  }
+
+  await withPrisma((prisma) =>
+    prisma.$transaction(async (tx) => {
+      const garments = await tx.garmentItem.findMany({
+        where: { user_id: identity.userId },
+        select: { id: true },
+      })
+      const garmentIds = garments.map((garment) => garment.id)
+      const posts = await tx.lookbookPost.findMany({
+        where: { user_id: identity.userId },
+        select: { id: true },
+      })
+      const postIds = posts.map((post) => post.id)
+
+      const comments = await tx.communityComment.findMany({
+        where: { user_id: identity.userId },
+        select: { id: true },
+      })
+      await cleanupComments(
+        tx,
+        comments.map((row) => row.id)
+      )
+      // Replica-mode identity cleanup bypasses FK cascades; remove owned comment identities first.
+      await tx.communityCommentAnalyticsSubject.deleteMany({
+        where: { user_id: identity.userId },
+      })
+      await tx.communityCommentReceipt.deleteMany({ where: { user_id: identity.userId } })
+      await tx.communityCommentReport.updateMany({
+        where: { reporter_id: identity.userId },
+        data: { reporter_id: null },
+      })
+      await tx.moderationEvent.deleteMany({
+        where: {
+          OR: [
+            { flagged_by_id: identity.userId },
+            { reviewed_by_id: identity.userId },
+            { garment_item_id: { in: garmentIds } },
+            { post_id: { in: postIds } },
+          ],
+        },
+      })
+      await tx.eventEnvelope.deleteMany({ where: { user_id: identity.userId } })
+      await tx.telemetryEvent.deleteMany({
+        where: {
+          OR: [
+            { user_id: identity.userId },
+            ...garmentIds.map((garmentId) => ({
+              properties: { path: ['garment_id'], equals: garmentId },
+            })),
+          ],
+        },
+      })
+      await tx.engagementEvent.deleteMany({ where: { user_id: identity.userId } })
+      await tx.lookbookPost.deleteMany({ where: { user_id: identity.userId } })
+      await tx.pushToken.deleteMany({ where: { user_id: identity.userId } })
+      await tx.alertRule.deleteMany({ where: { user_id: identity.userId } })
+      await tx.notificationPreference.deleteMany({
+        where: { user_id: identity.userId },
+      })
+      await tx.savedLocation.deleteMany({ where: { user_id: identity.userId } })
+      await tx.outfitRecommendation.deleteMany({ where: { user_id: identity.userId } })
+      await tx.paletteInsights.deleteMany({ where: { user_id: identity.userId } })
+      await tx.garmentItem.deleteMany({ where: { user_id: identity.userId } })
+      await tx.comfortPreferences.deleteMany({ where: { user_id: identity.userId } })
+      await tx.userProfile.deleteMany({ where: { user_id: identity.userId } })
+      // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
+      // identity cleanup below would not cascade to them.
+      await removeMobileE2EPremiumRows(tx, identity.userId)
+
+      await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
+      let canDeleteImmutableAuditRows = false
+      try {
+        await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`
+        await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
+        canDeleteImmutableAuditRows = true
+      } catch {
+        await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT maestro_audit_cleanup')
+        await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
+        console.warn(
+          '[mobile-e2e] Database role cannot disable audit triggers; immutable audit rows and the linked user were retained'
+        )
+      }
+      if (canDeleteImmutableAuditRows) {
+        await tx.auditLog.deleteMany({ where: { user_id: identity.userId } })
+        await tx.user.deleteMany({ where: { id: identity.userId } })
+      }
+    })
+  )
+  // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
+  // Auth user is deleted by its own cleanup, which passes no authUserId.
+  if (identity.authUserId) await deleteAuthUser(auth(), identity.authUserId)
+}
