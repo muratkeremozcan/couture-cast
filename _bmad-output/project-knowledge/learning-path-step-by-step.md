@@ -18543,6 +18543,7 @@ Key takeaways:
 - Measure the cache before you add to it. The limit is shared, and old entries leave slowly.
 - A cache key can miss an input. A nightly build from scratch compares its native code with the cached
   copy.
+- A digest only shows that two copies agree. The source map shows that the export read this commit.
 
 Story/Task mapping:
 
@@ -18577,7 +18578,9 @@ Task owner map:
 Tests that cover this step:
 
 - [standalone-app.test.mjs](../../scripts/ci/standalone-app.test.mjs) covers a stale app, a wrong commit,
-  a debuggable build, foreign addresses, secrets in the app and the CI wiring.
+  a debuggable build, foreign addresses, secrets in the app, the CI wiring and the time limit.
+- `standalone-app.mjs prove` runs every night on the real tools. It changes a screen text and looks for
+  it in the signed app.
 - [native-build-cache.test.mjs](../../scripts/ci/native-build-cache.test.mjs) covers every input that
   must change the key.
 - [cache-policy.test.mjs](../../scripts/ci/cache-policy.test.mjs) covers the cache family and the 7 GB
