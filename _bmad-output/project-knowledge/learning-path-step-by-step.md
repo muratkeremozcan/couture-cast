@@ -220,6 +220,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
 - [Step 131](#step-131-shared-mobilewright-test-kit) records CC-10.1, the kit every ported spec uses.
 - [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
+- [Step 135](#step-135-mobilewright-on-a-hosted-mac) records CC-10.5, the proof run of the iOS specs on a hosted Mac.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18649,3 +18650,66 @@ Tests that cover this step:
   must change the key.
 - [cache-policy.test.mjs](../../scripts/ci/cache-policy.test.mjs) covers the cache family and the 7 GB
   budget against the measured listing.
+
+## Step 135: Mobilewright on a hosted Mac
+
+User/business impact:
+
+The owner learns early, and with numbers, whether iOS tests can run in GitHub Actions. No job is
+scheduled that cannot pass.
+
+Key takeaways:
+
+- Ask the hardest question first and by hand. A schedule comes after five green runs in a row.
+- A hosted Mac has three cores and no Docker. The standalone app removes Metro, and the services run
+  as native processes.
+- An app built before its backend exists needs a key both sides know. Only this lane asks for the
+  published local secret; every other stack keeps a random one.
+- A control has to fail for its own reason. The runner checks the failed line and the message, so a
+  crash does not count as a caught fault.
+- A picture cannot be redacted. A screen that shows an address or a code is described by its element
+  tree, and the picture stays private.
+- Setup owns every download. The driver fetches its simulator agent from the internet, so that happens
+  before the first test, under its own error name.
+- Rebuild a hosted service on your own machine before you pay for a hosted run. That showed that the
+  `postgres` role could not read the sign-in sessions there.
+
+Story/Task mapping:
+
+Story CC-10.5.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.5.
+
+Sequence to follow:
+
+1. Read the comment at the top of `mobilewright-ios.yml`.
+2. Follow the three jobs: the app, the services, and the run that uses both.
+3. Read `judge` in `mobilewright-ios.mjs` to see what makes a run green, with and without a fault.
+4. Build the app once and run the specs on your Mac:
+
+   ```sh
+   node scripts/ci/standalone-app.mjs shell --platform ios
+   node scripts/ci/standalone-app.mjs prepare --platform ios
+   node scripts/ci/mobilewright-ios.mjs run --app test-results/standalone-app/app --out /tmp/mw-ios
+   ```
+
+5. Add `--fault wrong-material` with a new output folder. Read the evidence it leaves there.
+
+Task owner map:
+
+- CI jobs: [mobilewright-ios.yml](../../.github/workflows/mobilewright-ios.yml).
+- Run, measurements and faults: [mobilewright-ios.mjs](../../scripts/ci/mobilewright-ios.mjs).
+- Limits and settling after a boot: [native-ios-host-load.mjs](../../scripts/ci/native-ios-host-load.mjs).
+- What may be published: [public-text.mjs](../../mobilewright/support/public-text.mjs).
+- Failure evidence: [failure-evidence.mjs](../../mobilewright/support/failure-evidence.mjs).
+
+Tests that cover this step:
+
+- [mobilewright-ios.test.mjs](../../scripts/ci/mobilewright-ios.test.mjs) covers the events that may
+  reach a Mac, the verdict on a run, and complete and clean evidence.
+- [failure-evidence.test.mjs](../../mobilewright/support/failure-evidence.test.mjs) and
+  [public-text.test.mjs](../../mobilewright/support/public-text.test.mjs) cover what is published.
+- [native-ios-host-load.test.mjs](../../scripts/ci/native-ios-host-load.test.mjs) covers settling.
+- [fill.spec.ts](../../mobilewright/tests/ios/fill.spec.ts) fills one field ten times per test.
