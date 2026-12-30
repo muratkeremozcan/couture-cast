@@ -37,6 +37,8 @@ export class Driver extends MobilecliDriver {
     const roots = await super.getViewHierarchy()
     const dialog = foreignNotRespondingDialog(roots, this.appLabel)
     if (!dialog) return roots
+    // Locators read this same method, so the driver can only touch the button by its position.
+    // The position comes from the tree just read, on any screen size.
     await this.tap(dialog.x, dialog.y)
     test.info().annotations.push({ type: 'answered-dialog', description: dialog.title })
     return super.getViewHierarchy()

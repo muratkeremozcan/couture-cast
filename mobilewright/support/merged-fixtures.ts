@@ -1,10 +1,5 @@
 import { mergeTests, test as base } from '@playwright/test'
 import { expect } from '@mobilewright/test'
-import {
-  apiRequest as rawApiRequest,
-  type ApiRequestParams,
-  type ApiRequestResponse,
-} from '@seontechnologies/playwright-utils/api-request'
 import { captureTestContext, log } from '@seontechnologies/playwright-utils/log'
 import { test as logFixture } from '@seontechnologies/playwright-utils/log/fixtures'
 import { test as recurseFixture } from '@seontechnologies/playwright-utils/recurse/fixtures'
@@ -12,28 +7,17 @@ import { test as appFixture } from '../fixtures/app'
 import { test as evidenceFixture } from '../fixtures/evidence'
 import { test as memberFixture } from '../fixtures/member'
 import { signIn } from './actions/sign-in'
+import { nativeApiRequest, type NativeApiRequest } from './api-request'
 
-type NativeApiRequestParams = Omit<ApiRequestParams, 'request' | 'page' | 'uiMode'>
-
-// playwright-utils deviation: its apiRequest fixture asks for Playwright's browser `page`, which
-// collides with Mobilewright's `screen`. This passes the same function the run's API address.
-const apiRequestFixture = memberFixture.extend<{
-  apiRequest: <T = unknown>(
-    params: NativeApiRequestParams
-  ) => Promise<ApiRequestResponse<T>>
-}>({
-  apiRequest: async ({ request, backend }, use) => {
-    await use((params) =>
-      rawApiRequest({
-        ...params,
-        request,
-        baseUrl: params.baseUrl ?? backend.apiBaseUrl,
-        body: params.body ?? null,
-        uiMode: false,
-      })
-    )
-  },
-})
+interface Fixtures {
+  apiRequest: NativeApiRequest
+  /** Every test starts by reading the exact health status of the run's API. */
+  healthyApi: void
+  /** Adds a check that runs after the test, once the app is closed and before the member goes. */
+  beforeRemoval: (check: () => Promise<void>) => void
+  /** Signs the member in through the app. */
+  signIn: () => Promise<void>
+}
 
 /**
  * The one `test` every spec imports: Mobilewright's screen and device, playwright-utils, and this
@@ -43,14 +27,40 @@ const apiRequestFixture = memberFixture.extend<{
 export const test = mergeTests(
   base,
   appFixture,
-  apiRequestFixture,
+  memberFixture,
   recurseFixture,
   logFixture,
   evidenceFixture
-).extend<{ signIn: () => Promise<void> }>({
-  signIn: async ({ screen, recurse, backend, member, platform }, use) => {
+).extend<Fixtures>({
+  apiRequest: async ({ request, backend }, use) => {
+    await use(nativeApiRequest(request, backend.apiBaseUrl))
+  },
+  healthyApi: [
+    async ({ apiRequest }, use) => {
+      const { status } = await apiRequest({ method: 'GET', path: '/api/health' })
+      expect(status, 'health of the local API').toBe(200)
+      await use()
+    },
+    { auto: true },
+  ],
+  // It asks for the member, so Playwright ends it before the member is removed.
+  beforeRemoval: async ({ member, device, bundleId }, use, testInfo) => {
+    const checks: (() => Promise<void>)[] = []
+    await use((check) => checks.push(check))
+    if (testInfo.errors.length || !member || !bundleId) return
+    await device.terminateApp(bundleId)
+    for (const check of checks) await check()
+  },
+  signIn: async ({ screen, recurse, backend, member, platform, beforeRemoval }, use) => {
     await use(() =>
-      signIn({ screen, recurse, backend, member, platform: platform ?? 'android' })
+      signIn({
+        screen,
+        recurse,
+        backend,
+        member,
+        beforeRemoval,
+        platform: platform ?? 'android',
+      })
     )
   },
 })

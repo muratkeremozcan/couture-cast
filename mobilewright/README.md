@@ -57,24 +57,41 @@ import { openTab } from '../../support/actions/navigation'
 import { expect, test } from '../../support/merged-fixtures'
 
 test(
-  '[P1] a member opens a seeded garment',
-  { annotation: { type: 'replaces', description: 'maestro/some-flow.yaml' } },
-  async ({ screen, member, signIn }) => {
+  'a member opens a seeded garment',
+  {
+    tag: '@P1',
+    annotation: [
+      { type: 'replaces', description: 'maestro/some-flow.yaml' },
+      { type: 'evidence', description: 'garment-detail' },
+    ],
+  },
+  async ({ screen, member, signIn, saveScreenshot }) => {
     await signIn()
     await openTab(screen, 'wardrobe')
     await screen.getByTestId(`garment-open-${member.garments.top}`).tap()
     await expect(screen.getByTestId('garment-detail-category')).toHaveText('Top')
+    saveScreenshot('garment-detail', await screen.screenshot({ format: 'png' }))
   }
 )
 ```
+
+- `signIn()` is setup. The spec asserts its own outcome after that.
+- Give every test a `@P0` to `@P3` tag. `--grep @P0` selects by it.
+- Name each screenshot the test owes in an `evidence` annotation. The test fails when one is missing.
 
 - `member` is new for every test. It has a Chicago location, a ritual, a weather alert, one top,
   bottom, outerwear and shoes, and one capsule. `scripts/lib/mobile-e2e-identity.mjs` seeds it, and
   the Maestro runner uses the same file.
 - The app starts cleared and signed out. `signIn()` goes through the real email and code screens.
-- When the test ends, the member's rows, Auth user and files are deleted. Anything left behind fails
-  the run with `member_leak` and the name of the spec.
+- Everything a test creates is listed in the run's `owned-resources.jsonl` as soon as its id is known.
+  When the test ends, the kit deletes what the list names. It then searches the database, Auth and
+  storage again, and anything left fails the test with `member_leak` and the name of the spec.
+- The member's own rows, and the photos of its community posts, need no extra step. For a file, garment,
+  capsule or post that a test creates another way, call `own({ kind, id })`.
+- To check saved state after the app has closed, pass the check to `beforeRemoval(check)`. It runs
+  before the member is deleted. `signIn()` uses it to prove that the session count did not change.
 - Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
+  `apiRequest` never retries here. A call that needs a retry passes `retryConfig` and says why.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -95,7 +112,8 @@ node mobilewright/run.mjs emulator-5574 "$APP" "$HASH"
 node mobilewright/run.mjs emulator-5574 "$APP" "$HASH" wardrobe --repeat-each=10
 ```
 
-Arguments after the hash go to Playwright, so a path or `--grep` picks the specs.
+Arguments after the hash go to Playwright, so a path, `--grep` or `--shard` picks the specs. The run
+passes only when every test they select ran and passed.
 A run stops after 12 minutes. Set `MW_RUN_TIMEOUT_MS` for a longer burn-in.
 
 For iOS, pass `ios` as the device, the simulator zip as the app, and one spec. The simulator keeps

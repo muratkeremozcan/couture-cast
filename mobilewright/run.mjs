@@ -5,13 +5,14 @@ import { join, resolve } from 'node:path'
 import { once } from 'node:events'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { stripVTControlCharacters } from 'node:util'
 import { cleanup } from '../scripts/e2e-share-card/cleanup.mjs'
 import { localSupabaseApiUrl } from '../scripts/lib/local-supabase-ports.mjs'
 import { androidDevice, iosDevice, digest } from './support/device.mjs'
 import { openBackend } from './support/local-backend.mjs'
-import { readMembers } from './support/members.mjs'
+import { attemptAll } from './support/attempts.mjs'
+import { readOwned } from './support/owned.mjs'
 import { hostPorts } from './support/ports.mjs'
+import { listTests, testsIn, verifyReport } from './support/tests.mjs'
 
 const framework = import.meta.dirname
 const root = resolve(framework, '..')
@@ -147,7 +148,7 @@ async function ready() {
       (await fetch(`http://127.0.0.1:${ports.api}/api/health`, {
         signal: AbortSignal.timeout(1000),
       })
-        .then((response) => response.ok)
+        .then((response) => response.status === 200)
         .catch(() => false))
     )
       return
@@ -193,53 +194,37 @@ async function exercise() {
   report.setupMs = Date.now() - started
   deadline = Date.now() + runTimeout
   // Playwright's own command accepts every reporter and shard argument; Mobilewright's does not.
-  const project = testArgs.some((arg) => arg.startsWith('--project'))
-    ? []
-    : [`--project=${platform}`]
+  const args = testArgs.some((arg) => arg.startsWith('--project'))
+    ? testArgs
+    : [`--project=${platform}`, ...testArgs]
+  const selected = listTests(framework, args)
+  if (!selected.length) throw new Error('no_tests_ran')
   try {
     await run(
       'tests',
       bin('playwright'),
-      ['test', '--config=mobilewright.config.ts', ...project, ...testArgs],
+      ['test', '--config=mobilewright.config.ts', ...args],
       { cwd: framework }
     )
   } catch (error) {
-    if (!interrupted) verifyReport()
+    if (!interrupted) checkReport(selected)
     throw error
   }
-  verifyReport()
+  checkReport(selected)
   report.passed = true
 }
 
-/** Playwright's own report decides the result; its exit code alone could hide an empty run. */
-function verifyReport() {
+/** Checks Playwright's report against the tests these arguments select. */
+function checkReport(selected) {
   const file = join(directory, 'report.json')
   if (!fs.existsSync(file)) throw new Error('no_test_report')
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-  const { expected = 0, unexpected = 0, skipped = 0, flaky = 0 } = parsed.stats ?? {}
-  report.tests = { expected, unexpected, skipped, flaky }
-  report.answeredDialogs = inReport(parsed, 'tests')
-    .flatMap((tests) => tests.flatMap((test) => test.annotations))
+  report.tests = { selected: selected.length, ...parsed.stats }
+  report.answeredDialogs = testsIn(parsed)
+    .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')
     .map((annotation) => annotation.description)
-  if (expected + unexpected + skipped + flaky === 0) throw new Error('no_tests_ran')
-  if (unexpected || flaky) throw new Error(`tests_failed: ${firstFailure(parsed)}`)
-  if (skipped) throw new Error('tests_skipped')
-}
-
-/** Every value in the report under one key, in order. */
-function inReport(parsed, wanted) {
-  const found = []
-  JSON.parse(JSON.stringify(parsed), (key, value) => {
-    if (key === wanted) found.push(value)
-    return value
-  })
-  return found
-}
-
-function firstFailure(parsed) {
-  const message = inReport(parsed, 'error').find((error) => error?.message)?.message
-  return stripVTControlCharacters(message ?? 'unknown').replace(/\s+/g, ' ')
+  verifyReport(parsed, selected)
 }
 
 function redact(raw) {
@@ -300,19 +285,48 @@ function saveFailureLogs() {
   )
 }
 
-/** Each test deletes its own member. One that is still here fails the run by its test's name. */
-async function removeLeftMembers() {
-  const members = readMembers(directory)
-  report.memberSetupMs = members.flatMap((row) => row.setupMs ?? [])
-  const left = await backend.leftovers()
-  for (const { appUserId } of members)
-    if (appUserId) await backend.removeStoredObjects(appUserId)
-  if (!left.length) return
-  report.passed = false
-  report.error = [report.error, `member_leak: ${left.join(', ')}`]
-    .filter(Boolean)
-    .join('; ')
-  process.exitCode = 1
+/** Each test deletes what it owns. Anything still here is named first, and deleted after that. */
+async function removeOwned() {
+  const owned = readOwned(directory)
+  const errors = await attemptAll([
+    async () => {
+      const left = await backend.survivors(owned)
+      if (left.length) throw new Error(`member_leak: ${left.join(', ')}`)
+    },
+    async () => owned.push(...(await backend.findFiles(owned))),
+    () => backend.removeOwned(owned),
+    async () => {
+      if (!read('resources').cleanedAt) await cleanup(directory)
+    },
+    async () => {
+      const left = await backend.survivors(owned)
+      if (left.length) throw new Error(`not_removed: ${left.join(', ')}`)
+      if (await backend.databaseExists()) throw new Error('database_leak')
+    },
+  ])
+  if (errors.length)
+    throw new AggregateError(errors, errors.map((error) => error.message).join('; '))
+}
+
+async function stopServices() {
+  await Promise.all(
+    services.map(async (child) => {
+      if (!active.has(child)) return
+      const exited = once(child, 'exit')
+      stop(child)
+      const timer = setTimeout(() => kill(child), 10_000)
+      try {
+        await exited
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  )
+  if (
+    fs.existsSync(join(directory, 'auth-harness.json')) &&
+    fs.existsSync(read('auth-harness').otpDir)
+  )
+    throw new Error('otp_cleanup')
 }
 
 try {
@@ -328,55 +342,30 @@ try {
   }
 } finally {
   const teardownStart = Date.now()
-  const results = await Promise.allSettled([
-    (async () => {
-      device?.close()
-    })(),
-    (async () => {
-      await Promise.all(
-        services.map(async (child) => {
-          if (!active.has(child)) return
-          const exited = once(child, 'exit')
-          stop(child)
-          const timer = setTimeout(() => kill(child), 10_000)
-          try {
-            await exited
-          } finally {
-            clearTimeout(timer)
-          }
-        })
-      )
-      try {
-        if (backend) await removeLeftMembers()
-      } finally {
-        if (
-          fs.existsSync(join(directory, 'resources.json')) &&
-          !read('resources').cleanedAt
-        )
-          await cleanup(directory)
-      }
-      if (backend && !(await backend.databaseRemoved())) throw new Error('database_leak')
-      const left = backend ? await backend.leftovers() : []
-      if (left.length) throw new Error(`member_not_removed: ${left.join(', ')}`)
-      if (
-        fs.existsSync(join(directory, 'auth-harness.json')) &&
-        fs.existsSync(read('auth-harness').otpDir)
-      )
-        throw new Error('otp_cleanup')
-    })(),
+  const errors = await attemptAll([
+    () => device?.close(),
+    stopServices,
+    // A run that failed inside `prepare` still owns its database and Redis.
+    async () => {
+      if (backend) await removeOwned()
+      else if (fs.existsSync(join(directory, 'resources.json'))) await cleanup(directory)
+    },
   ])
   report.teardownMs = Date.now() - teardownStart
-  report.cleanup = results.every((item) => item.status === 'fulfilled')
-  if (!report.cleanup) {
+  report.cleanup = errors.length === 0
+  report.memberSetupMs = fs.existsSync(join(directory, 'member-setup.jsonl'))
+    ? fs
+        .readFileSync(join(directory, 'member-setup.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map(Number)
+    : []
+  if (errors.length) {
     report.passed = false
-    report.error ??= 'cleanup_failed'
-    report.cleanupErrors = results
-      .filter((item) => item.status === 'rejected')
-      .map((item) =>
-        sanitizePublicError(
-          item.reason instanceof Error ? item.reason.message : String(item.reason)
-        )
-      )
+    // The first failure stays first, and nothing the cleanup found hides behind it.
+    report.error = [report.error, ...errors.map((error) => redact(error.message))]
+      .filter(Boolean)
+      .join('; ')
   }
   report.end = new Date().toISOString()
   report.durationMs = Date.now() - started

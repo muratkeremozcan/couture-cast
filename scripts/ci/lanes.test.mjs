@@ -298,25 +298,37 @@ test('a JavaScript-only mobile change or a package change wakes no Swift rules j
 })
 
 // Story 6.15 D15: the scan exports the whole app, so any mobile source can carry a Test Store key.
-test('a Mobilewright-only pull request runs typecheck and no other lane here', () => {
-  const lanes = running([
-    'mobilewright/run.mjs',
-    'mobilewright/tests/navigation/sanity.spec.ts',
-    'mobilewright/package-lock.json',
-    'mobilewright/README.md',
-  ])
-  assert.deepEqual(lanes, ['typecheck'])
-  // Its own workflow runs the specs, and its path filter must cover what the lanes leave to it.
-  const { on } = parse(
+// Lint runs on every pull request, and mobilewright.yml runs on every path of the folder. Its
+// Markdown is text like any other README, so it wakes no lane here, typecheck included.
+for (const [file, lanes] of [
+  ['mobilewright/run.mjs', ['typecheck']],
+  ['mobilewright/tests/navigation/sanity.spec.ts', ['typecheck']],
+  ['mobilewright/coverage/pending/CC-10.9.json', ['typecheck']],
+  ['mobilewright/package-lock.json', ['typecheck']],
+  ['mobilewright/README.md', []],
+])
+  test(`a pull request that changes only ${file} runs ${lanes[0] ?? 'nothing'} here`, () => {
+    assert.deepEqual(running([file]), lanes)
+  })
+
+test('the Mobilewright workflow runs for its whole folder, through ci.sh', () => {
+  const { on, jobs } = parse(
     readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
   )
   assert.ok(on.pull_request.paths.includes('mobilewright/**'))
-  const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const scripts = Object.values(jobs)
+    .flatMap((job) => job.steps)
+    .map((step) => step.with?.script)
+  assert.ok(scripts.includes('bash mobilewright/ci.sh'))
+  const { scripts: npm } = JSON.parse(
+    readFileSync(path.join(root, 'package.json'), 'utf8')
+  )
   const ci = readFileSync(path.join(root, 'mobilewright/ci.sh'), 'utf8')
   assert.match(ci, /^npm run test:mobilewright:unit$/m)
+  assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
   for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
     assert.ok(
-      scripts['test:mobilewright:unit'].includes(`node ${test.replace('.test.', '.')} `),
+      npm['test:mobilewright:unit'].includes(`node ${test.replace('.test.', '.')} `),
       test
     )
 })

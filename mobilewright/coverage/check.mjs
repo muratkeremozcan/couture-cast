@@ -1,10 +1,13 @@
-// Every Maestro flow in the root of `maestro/` is replaced by a spec, pending, or retained. A spec
-// names what it replaces in its `replaces` annotations. A story that has not ported its flows yet
-// lists them in `pending/<story>.json`, and a flow or journey that stays is in `retained/`, each as
-// { "flow": "reason" }. So no two stories edit the same file.
+// Every Maestro flow in the root of `maestro/` is replaced by a spec, pending, or retained. A test
+// names what it replaces in its `replaces` annotations, and only a test Playwright really selects
+// counts. A story that has not ported its flows yet lists them in `pending/<story>.json`, and a
+// flow or journey that stays is in `retained/`, each as { "flow": "reason" }. So no two stories
+// edit the same file.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseAllDocuments } from 'yaml'
+import { listTests } from '../support/tests.mjs'
 
 const files = (directory, pattern) =>
   fs.existsSync(directory)
@@ -14,32 +17,29 @@ const files = (directory, pattern) =>
         .sort()
     : []
 
-/** The files a spec replaces, read from its source. */
-export function replacedBy(source) {
-  const named = [
-    ...source.matchAll(/type:\s*'replaces',\s*description:\s*'([^']+)'/g),
-  ].map((match) => match[1])
-  const written = source.match(/['"]replaces['"]/g)?.length ?? 0
-  return { named, readable: written > 0 && written === named.length }
-}
-
 /** Every claim on a flow, as [flow, claimed by], with the problems found on the way. */
-function readClaims(root) {
+function readClaims(root, tests) {
   const claims = []
   const problems = []
-  const tests = path.join(root, 'mobilewright/tests')
-  for (const spec of files(tests, /\.spec\.ts$/)) {
-    const { named, readable } = replacedBy(
-      fs.readFileSync(path.join(tests, spec), 'utf8')
+  const bySpec = Map.groupBy(tests, (test) => test.file)
+  for (const spec of files(path.join(root, 'mobilewright/tests'), /\.spec\.ts$/)) {
+    if (!bySpec.has(spec)) problems.push(`tests/${spec}: Playwright does not select it`)
+  }
+  for (const [spec, selected] of bySpec) {
+    const replaced = new Set(
+      selected
+        .flatMap((test) => test.annotations)
+        .filter((annotation) => annotation.type === 'replaces')
+        .map((annotation) => path.posix.normalize(annotation.description ?? ''))
     )
-    if (!readable) problems.push(`tests/${spec}: no readable 'replaces' annotation`)
-    for (const flow of named) claims.push([flow, `tests/${spec}`])
+    if (!replaced.size) problems.push(`tests/${spec}: no 'replaces' annotation`)
+    for (const flow of replaced) claims.push([flow, `tests/${spec}`])
   }
   const coverage = path.join(root, 'mobilewright/coverage')
   for (const name of files(coverage, /^(?:pending|retained)\/.*\.json$/)) {
     const list = JSON.parse(fs.readFileSync(path.join(coverage, name), 'utf8'))
     for (const [flow, reason] of Object.entries(list)) {
-      claims.push([flow, `coverage/${name}`])
+      claims.push([path.posix.normalize(flow), `coverage/${name}`])
       if (typeof reason !== 'string' || !reason.trim())
         problems.push(`${flow}: no reason in coverage/${name}`)
     }
@@ -47,14 +47,34 @@ function readClaims(root) {
   return { claims, problems }
 }
 
-/** @param {string} root the repository @returns {string[]} the problems, empty when all is mapped */
-export function checkCoverage(root) {
-  const { claims, problems } = readClaims(root)
+/** Whether a claimed file is a Maestro flow: its settings, then a list of steps. */
+function isFlow(file) {
+  try {
+    const documents = parseAllDocuments(fs.readFileSync(file, 'utf8'))
+    return (
+      documents.every((document) => document.errors.length === 0) &&
+      Array.isArray(documents.at(-1)?.toJS()) &&
+      documents.at(-1).toJS().length > 0
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * @param {string} root the repository
+ * @param {{ file: string, annotations: { type: string, description?: string }[] }[]} tests
+ * @returns {string[]} the problems, empty when all is mapped
+ */
+export function checkCoverage(root, tests) {
+  const { claims, problems } = readClaims(root, tests)
   const claimedBy = Map.groupBy(claims, ([flow]) => flow)
   for (const [flow, entries] of claimedBy) {
     const by = entries.map(([, name]) => name).join(' and ')
     if (!flow.startsWith('maestro/') || !fs.existsSync(path.join(root, flow)))
       problems.push(`${flow}: missing file, named by ${by}`)
+    else if (!isFlow(path.join(root, flow)))
+      problems.push(`${flow}: not a readable Maestro flow, named by ${by}`)
     if (entries.length > 1) problems.push(`${flow}: claimed twice, by ${by}`)
   }
   for (const flow of fs.readdirSync(path.join(root, 'maestro')).sort())
@@ -67,7 +87,8 @@ if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])
 ) {
-  const problems = checkCoverage(path.resolve(import.meta.dirname, '../..'))
+  const root = path.resolve(import.meta.dirname, '../..')
+  const problems = checkCoverage(root, listTests(path.join(root, 'mobilewright')))
   for (const problem of problems) console.error(problem)
   if (problems.length) process.exitCode = 1
   else console.log('Every Maestro root flow is mapped.')

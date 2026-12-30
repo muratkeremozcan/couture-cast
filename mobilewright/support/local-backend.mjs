@@ -11,9 +11,24 @@ import {
   localSupabaseApiUrl,
 } from '../../scripts/lib/local-supabase-ports.mjs'
 import { story68PublicBuildEnv } from '../../scripts/lib/story68-public-build-env.mjs'
-import { readMembers } from './members.mjs'
+import { deleteAuthUser } from '../../scripts/lib/verified-signup.mjs'
+import { ownership } from './ownership.mjs'
 
 const require = createRequire(import.meta.url)
+
+/**
+ * The code in one of the auth proxy's files if it was issued between a moment and now. A file the
+ * proxy is still writing reads as no code yet.
+ */
+export function readCode(file, since, now = Date.now()) {
+  try {
+    const { code, issuedAt } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const fresh = issuedAt >= since && issuedAt <= now
+    return fresh && /^\d{6,10}$/.test(code) ? code : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** @param {string} directory the run's private directory, filled by `prepare.mjs` */
 export function openBackend(directory) {
@@ -50,45 +65,92 @@ export function openBackend(directory) {
     }
   }
 
-  const storedObjects = (userIds) =>
+  const ids = (rows, ...kinds) =>
+    rows.filter((row) => kinds.includes(row.kind)).map((row) => row.id)
+
+  /** Stored files at a recorded path, or under the id of a recorded member or post. */
+  const storedFiles = (rows) =>
     supabase(
-      `SELECT bucket_id, name FROM storage.objects
-       WHERE split_part(name, '/', 2) = ANY($1::text[])`,
-      [userIds]
+      `SELECT bucket_id AS bucket, name AS id FROM storage.objects
+       WHERE name = ANY($1::text[]) OR split_part(name, '/', 2) = ANY($2::text[])`,
+      [ids(rows, 'file'), ids(rows, 'user', 'post')]
     )
+  const authUsers = (rows) =>
+    supabase(
+      'SELECT id::text, email FROM auth.users WHERE id::text = ANY($1) OR email = ANY($2)',
+      [ids(rows, 'auth'), ids(rows, 'address')]
+    )
+  const auth = () => ({
+    url: env.SUPABASE_URL,
+    anonKey: env.SUPABASE_ANON_KEY,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  })
+  async function removeFile({ bucket, id }) {
+    const { storage } = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { error } = await storage.from(bucket).remove([id])
+    if (error) throw new Error(`file_not_removed: ${error.message}`)
+  }
+  const databaseExists = async () => {
+    const rows = await supabase('SELECT 1 FROM pg_database WHERE datname = $1', [
+      manifest.database,
+    ])
+    return rows.length === 1
+  }
+
+  /**
+   * @template T
+   * @param {(prisma: import('@prisma/client').PrismaClient) => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  async function withPrisma(work) {
+    const { PrismaClient } = require('@prisma/client')
+    const prisma = new PrismaClient({ datasourceUrl: database.href })
+    try {
+      return await work(prisma)
+    } finally {
+      await prisma.$disconnect()
+    }
+  }
 
   return {
     directory,
     apiBaseUrl: `http://127.0.0.1:${manifest.apiPort}`,
-    auth: () => ({
-      url: env.SUPABASE_URL,
-      anonKey: env.SUPABASE_ANON_KEY,
-      serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
-    }),
+    auth,
+    withPrisma,
     /**
-     * @template T
-     * @param {(prisma: import('@prisma/client').PrismaClient) => Promise<T>} work
-     * @returns {Promise<T>}
+     * The Auth sessions of a member, oldest first. Throws unless the Auth user, its address and
+     * the app user still belong together.
+     * @param {{ authUserId: string, email: string, userId: string }} member
+     * @returns {Promise<{ id: string, createdAt: number }[]>}
      */
-    async withPrisma(work) {
-      const { PrismaClient } = require('@prisma/client')
-      const prisma = new PrismaClient({ datasourceUrl: database.href })
-      try {
-        return await work(prisma)
-      } finally {
-        await prisma.$disconnect()
-      }
-    },
-    /**
-     * When each of the member's Auth sessions began, oldest first.
-     * @returns {Promise<number[]>}
-     */
-    async sessions(authUserId) {
-      const rows = await supabase(
-        'SELECT created_at FROM auth.sessions WHERE user_id = $1 ORDER BY created_at',
-        [authUserId]
+    async sessions(member) {
+      const users = await supabase(
+        `SELECT email, raw_app_meta_data->>'app_user_id' AS app_user_id
+         FROM auth.users WHERE id = $1`,
+        [member.authUserId]
       )
-      return rows.map((row) => row.created_at.getTime())
+      const bound = await withPrisma((prisma) =>
+        prisma.user.findMany({
+          where: { auth_user_id: member.authUserId },
+          select: { id: true, email: true },
+        })
+      )
+      if (
+        users.length !== 1 ||
+        users[0].email !== member.email ||
+        (users[0].app_user_id ?? member.userId) !== member.userId ||
+        bound.length !== 1 ||
+        bound[0].id !== member.userId ||
+        bound[0].email !== member.email
+      )
+        throw new Error('identity_unproven')
+      const rows = await supabase(
+        'SELECT id::text, created_at FROM auth.sessions WHERE user_id = $1 ORDER BY created_at',
+        [member.authUserId]
+      )
+      return rows.map((row) => ({ id: row.id, createdAt: row.created_at.getTime() }))
     },
     /**
      * The requests the auth proxy answered with 200 since a moment, as `path mode`.
@@ -104,52 +166,16 @@ export function openBackend(directory) {
      */
     signInCode(email, since) {
       const code = path.join(read('auth-harness').otpDir, otpFileName(email))
-      if (!fs.existsSync(code)) return undefined
-      const { code: value, issuedAt } = JSON.parse(fs.readFileSync(code, 'utf8'))
-      return issuedAt >= since && /^\d{6,10}$/.test(value) ? value : undefined
+      return readCode(code, since)
     },
-    /** Deletes a member's files. Deleting a garment only asks a worker to do that later. */
-    async removeStoredObjects(userId) {
-      const { storage } = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      })
-      for (const { bucket_id, name } of await storedObjects([userId])) {
-        const { error } = await storage.from(bucket_id).remove([name])
-        if (error) throw error
-      }
-    },
-    /**
-     * The labels of listed members that still have an Auth user, a stored file or, while the run's
-     * database exists, an app user.
-     * @returns {Promise<string[]>}
-     */
-    async leftovers(rows = readMembers(directory)) {
-      const ids = rows.flatMap((row) => row.appUserId ?? [])
-      const authUsers = await supabase(
-        'SELECT email FROM auth.users WHERE email = ANY($1)',
-        [rows.map((row) => row.email)]
-      )
-      const objects = await storedObjects(ids)
-      const appUsers = read('resources').cleanedAt
-        ? []
-        : await this.withPrisma((prisma) =>
-            prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true } })
-          )
-      const left = new Set([
-        ...authUsers.map((row) => row.email),
-        ...objects.map((row) => row.name.split('/')[1]),
-        ...appUsers.map((row) => row.id),
-      ])
-      return rows
-        .filter((row) => left.has(row.email) || left.has(row.appUserId))
-        .map((row) => row.label)
-    },
-    /** Whether the run's database is gone. */
-    async databaseRemoved() {
-      const rows = await supabase('SELECT 1 FROM pg_database WHERE datname = $1', [
-        manifest.database,
-      ])
-      return rows.length === 0
-    },
+    databaseExists,
+    ...ownership({
+      authUsers,
+      files: storedFiles,
+      databaseExists,
+      withPrisma,
+      removeAuthUser: (id) => deleteAuthUser(auth(), id),
+      removeFile,
+    }),
   }
 }

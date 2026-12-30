@@ -6,8 +6,14 @@ import { relaunchToHome } from '../../support/actions/navigation'
 import { expect, log, test } from '../../support/merged-fixtures'
 
 test(
-  '[P0] a signed-in member reopens the app and reaches Profile',
-  { annotation: { type: 'replaces', description: 'maestro/sanity.yaml' } },
+  'a signed-in member reopens the app and reaches Profile',
+  {
+    tag: '@P0',
+    annotation: [
+      { type: 'replaces', description: 'maestro/sanity.yaml' },
+      { type: 'evidence', description: 'tab-navigation' },
+    ],
+  },
   async ({ screen, device, bundleId, signIn, saveScreenshot }) => {
     const id = (name: string) => screen.getByTestId(name)
     await signIn()

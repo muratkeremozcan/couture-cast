@@ -18,6 +18,7 @@ export interface SignInContext {
   backend: Backend
   member: Member
   platform: string
+  beforeRemoval: (check: () => Promise<void>) => void
 }
 
 /**
@@ -31,13 +32,19 @@ export async function signIn({
   backend,
   member,
   platform,
+  beforeRemoval,
 }: SignInContext) {
   const id = (name: string) => screen.getByTestId(name)
   const started = Date.now()
 
   await log.step('Confirm the signed-out Home and the en-US language')
-  await expect(id('home-signed-out-welcome')).toBeVisible()
   await expect(id('tab-home')).toBeVisible()
+  try {
+    await expect(id('home-signed-out-welcome')).toBeVisible()
+  } catch (cause) {
+    // Home is up without the welcome, so the app kept a session of an earlier member.
+    throw new Error('stale_session: the app did not start signed out', { cause })
+  }
   await openTab(screen, 'settings')
   await chooseLocale(screen, 'en-US')
 
@@ -86,20 +93,28 @@ export async function signIn({
   await submit.tap()
 
   await expect(id('notification-settings-screen')).toBeVisible()
-  const controls = screen.getByText('Engagement notifications', { exact: true })
+  // The label and its switch share this name, so the role picks one of the two.
+  const controls = screen.getByRole('switch', { name: 'Engagement notifications' })
   const retry = id('notification-settings-retry')
   await expect(controls.or(retry)).toBeVisible({ timeout: SETTINGS_LOAD_MS })
   await expect(retry).not.toBeVisible()
+  await expect(controls).toHaveCount(1)
   await expect(controls).toBeVisible()
   await id('app-top-bar-back').tap()
   await expect(id('tab-home')).toBeVisible()
 
   await log.step('Confirm one new session for exactly this member')
-  const newSessions = (await backend.sessions(member.authUserId)).filter(
-    (createdAt) => createdAt >= started
-  )
-  expect(newSessions).toHaveLength(1)
+  const sessions = await backend.sessions(member)
+  const added = sessions.filter((session) => session.id !== member.signupSession)
+  expect(added).toHaveLength(1)
+  expect(sessions).toHaveLength(2)
+  expect(added[0]?.createdAt).toBeGreaterThanOrEqual(started)
   const requests = backend.authRequests(started)
   expect(requests).toContain('/auth/v1/otp owned-admin-generateLink')
   expect(requests).toContain('/auth/v1/verify real-local-auth')
+
+  // A relaunch must reuse the session. A second one would show up here.
+  beforeRemoval(async () => {
+    expect(await backend.sessions(member)).toEqual(sessions)
+  })
 }

@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, test } from 'node:test'
+import { listTests, selection, verifyReport } from './tests.mjs'
+
+const framework = path.resolve(import.meta.dirname, '..')
+
+/** A Playwright report over these tests. */
+const report = (...tests) => ({
+  suites: [
+    {
+      suites: [],
+      specs: tests.map(({ id, status = 'expected', error }) => ({
+        id,
+        file: `${id}.spec.ts`,
+        title: id,
+        tests: [
+          {
+            status,
+            annotations: [],
+            results: [{ errors: error ? [{ message: error }] : [] }],
+          },
+        ],
+      })),
+    },
+  ],
+})
+const selected = (...ids) => ids.map((id) => ({ id, file: `${id}.spec.ts`, title: id }))
+
+describe('the result of a run', () => {
+  test('passes when every selected test ran and passed', () => {
+    verifyReport(report({ id: 'auth' }, { id: 'sanity' }), selected('auth', 'sanity'))
+  })
+
+  for (const [name, actual, wanted, error] of [
+    ['a run without tests', report(), selected(), /^Error: no_tests_ran$/],
+    [
+      'a selected test that never ran',
+      report({ id: 'auth' }),
+      selected('auth', 'sanity'),
+      /^Error: tests_missing: sanity\.spec\.ts › sanity$/,
+    ],
+    [
+      'a skipped test',
+      report({ id: 'auth', status: 'skipped' }),
+      selected('auth'),
+      /^Error: tests_missing: auth/,
+    ],
+    [
+      'a test nobody selected',
+      report({ id: 'auth' }, { id: 'other' }),
+      selected('auth'),
+      /^Error: tests_unselected$/,
+    ],
+    ...[
+      'member_seed_failed: refused',
+      'stale_session',
+      'member_leak: a.spec.ts › a (capsule)',
+    ].map((cause) => [
+      `the cause of a failed test, ${cause.split(':')[0]}`,
+      report({
+        id: 'auth',
+        status: 'unexpected',
+        error: `\u001b[31mError: ${cause}\u001b[39m`,
+      }),
+      selected('auth'),
+      new RegExp(`^Error: tests_failed: Error: ${cause.replace(/[.()]/g, '\\$&')}$`),
+    ]),
+  ])
+    test(`names ${name}`, () => {
+      assert.throws(() => verifyReport(actual, wanted), error)
+    })
+})
+
+describe('the tests a run selects', () => {
+  test('follow filters, shards and repeats', () => {
+    const all = listTests(framework, ['--project=android'])
+    assert.equal(new Set(all.map((entry) => entry.id)).size, all.length)
+    assert.ok(all.some((entry) => entry.file === 'navigation/sanity.spec.ts'))
+    const only = listTests(framework, ['--project=android', 'sanity', '--repeat-each=2'])
+    assert.deepEqual(
+      only.map((entry) => entry.file),
+      ['navigation/sanity.spec.ts', 'navigation/sanity.spec.ts']
+    )
+    const shards = [1, 2].flatMap((shard) =>
+      listTests(framework, ['--project=android', `--shard=${shard}/2`])
+    )
+    assert.deepEqual(
+      shards.map((entry) => entry.id).sort(),
+      all.map((entry) => entry.id).sort()
+    )
+    assert.deepEqual(listTests(framework, ['--project=android', 'no-such-spec']), [])
+  })
+
+  test('do not depend on the reporters', () => {
+    assert.deepEqual(
+      selection(['--reporter=blob', '--add-reporter', 'x.js', 'auth', '--shard=1/2']),
+      ['auth', '--shard=1/2']
+    )
+  })
+
+  test('include no test that is commented out, and carry real annotations only', (t) => {
+    const folder = fs.mkdtempSync(path.join(framework, 'test-list-'))
+    t.after(() => fs.rmSync(folder, { recursive: true }))
+    fs.writeFileSync(
+      path.join(folder, 'mobilewright.config.ts'),
+      "export default { testDir: '.' }"
+    )
+    fs.writeFileSync(
+      path.join(folder, 'a.spec.ts'),
+      `import { test } from '@playwright/test'
+       // test('gone', () => {})
+       test('kept', {
+         // annotation: { type: 'replaces', description: 'maestro/sanity.yaml' },
+       }, () => {})`
+    )
+    assert.deepEqual(
+      listTests(folder).map(({ title, annotations }) => ({ title, annotations })),
+      [{ title: 'kept', annotations: [] }]
+    )
+  })
+})

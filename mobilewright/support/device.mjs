@@ -8,6 +8,7 @@ import {
   restoreAndroidReverse,
 } from '../../scripts/lib/story68-native-safety.mjs'
 import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
+import { hermesStrings } from './hermes-strings.mjs'
 import { DEVICE_PORTS } from './ports.mjs'
 
 export const bundle = 'com.couturecast.story68'
@@ -26,12 +27,13 @@ export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
   if (!/^[a-f0-9]{64}$/.test(hash) || digest(bytes) !== hash)
     throw new Error('app_hash_mismatch')
   if (appId !== bundle || debuggable) throw new Error('invalid_release')
+  const strings = hermesStrings(js)
   for (const key of [
     'EXPO_PUBLIC_API_BASE_URL',
     'EXPO_PUBLIC_SUPABASE_URL',
     'EXPO_PUBLIC_SUPABASE_ANON_KEY',
   ]) {
-    if (!env[key] || !js.includes(env[key])) throw new Error('local_bundle_required')
+    if (!env[key] || !strings.has(env[key])) throw new Error('local_bundle_required')
   }
 }
 

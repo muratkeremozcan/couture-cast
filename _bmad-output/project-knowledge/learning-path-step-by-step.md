@@ -18541,7 +18541,10 @@ Key takeaways:
 
 - Create the test's data in a fixture and delete it in the same fixture. Then check that it is gone,
   because a cleanup that fails quietly fills a shared database.
-- List a new account before you create it. A run that dies in between can still find it.
+- List a new account before you create it, and each file as soon as its path is known. A run that dies
+  in between can still find them, and one cleanup and one leak check can read the same list.
+- Compare the tests that ran with the tests that were selected. An exit code of zero cannot show a
+  test that never started.
 - Seed from one module when two runners need the same member.
 - Look for hidden sharing before you run two suites side by side. Host ports were easy to see. The
   driver's own server was not, and the first run to end would have stopped it for the other.
@@ -18569,6 +18572,9 @@ Task owner map:
 - Backend and ports: [local-backend.mjs](../../mobilewright/support/local-backend.mjs) and
   [ports.mjs](../../mobilewright/support/ports.mjs).
 - Driver: [driver.mjs](../../mobilewright/support/os/driver.mjs).
+- Owned resources: [owned.mjs](../../mobilewright/support/owned.mjs) lists them, and
+  [ownership.mjs](../../mobilewright/support/ownership.mjs) deletes them and searches for leftovers.
+- Selected tests: [tests.mjs](../../mobilewright/support/tests.mjs).
 - Coverage: [check.mjs](../../mobilewright/coverage/check.mjs).
 
 Tests that cover this step:
@@ -18577,6 +18583,8 @@ Tests that cover this step:
   actions on a device.
 - [mobile-e2e-identity.test.mjs](../../scripts/lib/mobile-e2e-identity.test.mjs) covers a seed that
   fails halfway.
+- [member.test.mjs](../../mobilewright/support/member.test.mjs) covers what a test leaves behind.
+- [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers a run that skips a selected test.
 - [check.test.mjs](../../mobilewright/coverage/check.test.mjs) covers unmapped, duplicate and missing
   flows.
 - [driver.test.mjs](../../mobilewright/support/os/driver.test.mjs) covers which dialogs are answered.
