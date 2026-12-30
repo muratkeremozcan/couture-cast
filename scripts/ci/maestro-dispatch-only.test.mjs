@@ -356,6 +356,43 @@ describe('the hooks npm runs when a job installs', () => {
     assert.match(problems[0], /through scripts\/planted\/install\.sh > node scripts/)
   })
 
+  // npm works in the folder the command runs in. A file's own folder only places the files it names.
+  test('a script in another folder installs in the folder the step runs in', () => {
+    const files = {
+      ...hooked('package.json', 'postinstall'),
+      'tools/planted/package.json': manifest({}),
+      'tools/planted/scripts/install.sh': 'npm ci\n',
+    }
+    const problems = planted(install('bash tools/planted/scripts/install.sh'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+    const inside = { 'working-directory': 'tools/planted' }
+    assert.deepEqual(planted(install('bash scripts/install.sh', inside), files), [])
+  })
+
+  test('a script in another folder resolves --prefix from the folder the step runs in', () => {
+    const files = {
+      ...hooked('tools/planted/package.json', 'postinstall'),
+      'scripts/ci/install.sh': 'npm --prefix tools/planted ci\n',
+    }
+    const problems = planted(install('bash scripts/ci/install.sh'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+  })
+
+  test('an npm script that calls a file keeps the folder of its package', () => {
+    const files = {
+      ...hooked('apps/mobile/package.json', 'postinstall'),
+      'apps/mobile/scripts/planted/install.sh': 'npm ci\n',
+      'apps/mobile/package.json': manifest({
+        postinstall: 'node scripts/planted/b.mjs',
+        planted: 'bash scripts/planted/install.sh',
+      }),
+      // The script's own folder has a package without hooks.
+      'apps/mobile/scripts/planted/package.json': manifest({}),
+    }
+    const problems = planted(install('npm run planted'), files)
+    assert.equal(problems.length, 1, problems.join('\n'))
+  })
+
   for (const [title, run, files] of [
     ['--ignore-scripts', 'npm ci --ignore-scripts', hooked('package.json', 'prepare')],
     [

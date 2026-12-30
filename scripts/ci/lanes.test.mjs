@@ -311,6 +311,16 @@ for (const [file, lanes] of [
     assert.deepEqual(running([file]), lanes)
   })
 
+// ESLint reads the types of `mobilewright/`, whose packages only its own install brings.
+for (const name of ['lint', 'lint:fix'])
+  test(`npm run ${name} installs the Mobilewright packages before ESLint reads the folder`, () => {
+    const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+    const steps = scripts[name].split(' && ')
+    const eslint = steps.findIndex((step) => /^eslint .* mobilewright\b/.test(step))
+    const prepare = steps.indexOf('npm run prepare:mobilewright')
+    assert.ok(eslint > 0 && prepare >= 0 && prepare < eslint, scripts[name])
+  })
+
 test('the Mobilewright workflow runs for its whole folder, through ci.sh', () => {
   const { on, jobs } = parse(
     readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')

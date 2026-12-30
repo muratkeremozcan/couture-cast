@@ -189,15 +189,18 @@ function packageFolder(directory, repo) {
   }
 }
 
-/** The hooks the npm installs of a text run, unless `--ignore-scripts` turns them off. */
-function installHooks(text, base, repo) {
+/**
+ * The hooks the npm installs of a text run, unless `--ignore-scripts` turns them off. `cwd` is the
+ * directory the text runs in, where npm finds its package and resolves `--prefix`.
+ */
+function installHooks(text, cwd, repo) {
   return npmCommands(text).flatMap((words) => {
     const command = words.find((word) => INSTALLS.test(word) || OTHER_COMMANDS.test(word))
     if (!command || !INSTALLS.test(command) || ignoresScripts(words)) return []
     const prefix = /(?:^|\s)(?:--prefix|-C)(?:=|\s+)(\S+)/.exec(words.join(' '))?.[1]
     const folder = prefix
-      ? path.normalize(path.join(base, prefix))
-      : packageFolder(base, repo)
+      ? path.normalize(path.join(cwd, prefix))
+      : packageFolder(cwd, repo)
     if (folder === null) return []
     const hooksOf = (file, names) => {
       const { scripts = {} } = JSON.parse(repo.read(file) ?? '{}')
@@ -237,26 +240,33 @@ function npmScripts(text, repo) {
   })
 }
 
-/** The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. */
-export function maestroPath(text, base, repo) {
+/**
+ * The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. `start` is
+ * the directory the text runs in. A file a text names is read with two directories: `base` is its
+ * own, for the files it names in turn, and `cwd` is still the one of the command that called it.
+ */
+export function maestroPath(text, start, repo) {
   const seen = new Set()
-  const queue = [{ text: withoutComments(text), base, chain: [] }]
+  const queue = [{ text: withoutComments(text), base: start, cwd: start, chain: [] }]
   while (queue.length > 0) {
-    const { text: body, base: directory, chain } = queue.shift()
+    const { text: body, base, cwd, chain } = queue.shift()
     if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
-    const scripts = [...npmScripts(body, repo), ...installHooks(body, directory, repo)]
+    const scripts = [...npmScripts(body, repo), ...installHooks(body, cwd, repo)]
     for (const script of scripts) {
       const key = `npm:${script.base}:${script.body}`
       if (seen.has(key)) continue
       seen.add(key)
-      queue.push({ text: script.body, base: script.base, chain: [...chain, script.body] })
+      const { body: text, base: folder } = script
+      queue.push({ text, base: folder, cwd: folder, chain: [...chain, text] })
     }
-    for (const file of referencedFiles(body, directory, repo)) {
-      if (seen.has(file) || NEVER_LAUNCH.has(file)) continue
-      seen.add(file)
+    for (const file of referencedFiles(body, base, repo)) {
+      const key = `${cwd}:${file}`
+      if (seen.has(key) || NEVER_LAUNCH.has(file)) continue
+      seen.add(key)
       queue.push({
         text: withoutComments(repo.read(file)),
         base: path.dirname(file),
+        cwd,
         chain: [...chain, file],
       })
     }

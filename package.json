@@ -42,7 +42,7 @@
     "typecheck:clear-cache": "find . -name \"*.tsbuildinfo\" -delete && rm -rf node_modules/.cache/typescript",
     "prelint": "npm run build:packages",
     "lint": "npm run --workspaces lint && npm run prepare:mobilewright && eslint --max-warnings=0 --ext .ts,.tsx,.mts,.mjs,.cjs,.js playwright pact scripts k6 tools mobilewright && npm run prettier:ci -- --check \"**/*.{ts,tsx,mts,js,mjs,cjs,json,md}\"",
-    "lint:fix": "npm run --workspaces --if-present lint -- --fix && eslint --max-warnings=0 --ext .ts,.tsx,.mts,.mjs,.cjs,.js apps playwright pact scripts k6 tools mobilewright --fix && npm run format",
+    "lint:fix": "npm run --workspaces --if-present lint -- --fix && npm run prepare:mobilewright && eslint --max-warnings=0 --ext .ts,.tsx,.mts,.mjs,.cjs,.js apps playwright pact scripts k6 tools mobilewright --fix && npm run format",
     "prettier:ci": "prettier --ignore-path .prettierignore",
     "format": "npm run prettier:ci -- --write \"**/*.{ts,tsx,mts,js,mjs,cjs,json,md}\"",
     "lint:staged": "lint-staged",
