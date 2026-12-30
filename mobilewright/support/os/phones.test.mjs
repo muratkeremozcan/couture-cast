@@ -85,7 +85,7 @@ function fakeAndroid(
       /^input keyevent BACK$/,
       () => {
         assert.equal(state.warning, 'open', 'BACK goes to the warning')
-        state.warning = 'closed'
+        if (warnings !== 'stuck') state.warning = 'closed'
       },
     ],
     [
@@ -269,6 +269,13 @@ describe('what a test changes on an Android phone', () => {
       assert.deepEqual(errors, [])
       assert.equal(waited, 0)
     })
+
+  test('fails when BACK leaves the warning open', async () => {
+    const { errors } = await use((phone) => phone.setLocation(CHICAGO), undefined, {
+      warnings: 'stuck',
+    })
+    assert.match(errors.join(), /location_warning_not_closed/)
+  })
 
   test('goes on when a warning that is due does not open', async () => {
     const { state, waited, errors } = await use(

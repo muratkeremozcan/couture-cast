@@ -73,6 +73,7 @@ export function androidPhone(
     if (!warningOpen()) return
     shell('input keyevent BACK')
     await until(() => !warningOpen())
+    if (warningOpen()) throw new Error('location_warning_not_closed')
   }
   let placed = false
   return {
