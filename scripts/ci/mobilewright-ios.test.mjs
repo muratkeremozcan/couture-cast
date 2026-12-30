@@ -211,7 +211,7 @@ describe('planting a fault', () => {
       )
   })
 
-  test('stopped-api ends the API of this run', async (t) => {
+  test('stopped-api ends the API of this run', { timeout: 20_000 }, async (t) => {
     const directory = folder(t)
     const api = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
     t.after(() => api.kill('SIGKILL'))
@@ -545,6 +545,7 @@ describe('the command', () => {
            report({ passed: false, error: ${js(RED['stopped-api'].error)} })
            process.exitCode = 1
          })
+         setTimeout(() => { api.kill(); process.exit(1) }, 10_000).unref()
        })`,
       { fault: 'stopped-api' }
     )

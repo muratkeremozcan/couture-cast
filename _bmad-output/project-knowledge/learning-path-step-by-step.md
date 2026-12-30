@@ -18667,6 +18667,8 @@ Key takeaways:
   published local secret; every other stack keeps a random one.
 - A control has to fail for its own reason. The runner checks the failed line and the message, so a
   crash does not count as a caught fault.
+- Name the tests that have to pass. A minimum count stays green when one test replaces another.
+- Check evidence in a private folder and copy it out when it is clean. An upload step cannot tell.
 - A picture cannot be redacted. A screen that shows an address or a code is described by its element
   tree, and the picture stays private.
 - Setup owns every download. The driver fetches its simulator agent from the internet, so that happens
