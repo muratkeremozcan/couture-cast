@@ -66,11 +66,32 @@ test('names the text and the kind when it refuses one, and never the value', (t)
   assert.throws(
     () => refusePrivate('report.json', `112233 ${email}`, directory, REPORT),
     {
-      message: 'private_value_in_report: report.json (email, own address, issued code)',
+      message:
+        'private_value_in_report: report.json (email, own address, issued code) at line 1',
     }
   )
   refusePrivate('report.json', '112234', directory, REPORT)
 })
+
+for (const [title, report, place] of [
+  [
+    'a field',
+    { config: { metadata: { gitCommit: { author: { email: 'a@synthetic.test' } } } } },
+    '$.config.metadata.gitCommit.author.email',
+  ],
+  [
+    'an attachment',
+    { suites: [{ contentType: 'text/plain', body: btoa('to a@synthetic.test') }] },
+    '$.suites[0].body',
+  ],
+  ['a key', { seen: { 'a@synthetic.test': 1 } }, '$.seen (a key)'],
+])
+  test(`names the place of a private value in ${title}`, (t) => {
+    const text = JSON.stringify(report)
+    assert.throws(() => refusePrivate('report.json', text, run(t), REPORT), {
+      message: `private_value_in_report: report.json (email) at ${place}`,
+    })
+  })
 
 test('a device log may name an app service like an address, and not a member', (t) => {
   const directory = run(t)

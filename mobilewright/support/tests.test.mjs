@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import { listTests, selection, verifyReport } from './tests.mjs'
@@ -91,6 +93,43 @@ describe('the tests a run selects', () => {
       all.map((entry) => entry.id).sort()
     )
     assert.deepEqual(listTests(framework, ['--project=android', 'no-such-spec']), [])
+  })
+
+  test('carry no commit author, whom Playwright adds to the report in CI', (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-ci-'))
+    t.after(() => fs.rmSync(folder, { recursive: true }))
+    const output = path.join(folder, 'report.json')
+    const { status, stdout, stderr } = spawnSync(
+      path.join(framework, 'node_modules/.bin/playwright'),
+      // `--list` skips the step that reads the commit. A run without tests has it, and needs no
+      // device.
+      [
+        'test',
+        '--config=mobilewright.config.ts',
+        '--reporter=json',
+        '--pass-with-no-tests',
+        '--grep=no-such-test',
+      ],
+      {
+        cwd: framework,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          CI: 'true',
+          GITHUB_ACTIONS: 'true',
+          PLAYWRIGHT_JSON_OUTPUT_FILE: output,
+          CC68_HARNESS_DIR: path.join(folder, 'mobilewright/private-ci'),
+          MW_DEVICE: 'list',
+          MW_TARGET: 'emulator-5554',
+          MW_RUN_TIMEOUT_MS: '60000',
+        },
+      }
+    )
+    assert.equal(status, 0, stderr || stdout)
+    const { metadata } = JSON.parse(fs.readFileSync(output, 'utf8')).config
+    // `ci` shows that Playwright saw the CI. Only names here: a failure of this test is public too.
+    const names = Object.keys(metadata).filter((name) => /^(?:ci|git)/.test(name))
+    assert.deepEqual(names, ['ci'])
   })
 
   test('do not depend on the reporters', () => {
