@@ -159,11 +159,23 @@ function referencedFiles(text, base, repo) {
   })
 }
 
-/** The npm scripts a text runs, from every package.json that defines the name. */
+/**
+ * The npm scripts a text runs, from every package.json that defines the name. npm also runs the
+ * script's pre and post hooks unless `--ignore-scripts` turns them off.
+ */
 function npmScripts(text, repo) {
-  return [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].flatMap(([, rest]) =>
-    rest.split(/\s+/).flatMap((word) => repo.scripts.get(word) ?? [])
-  )
+  return [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].flatMap(([, rest]) => {
+    const words = rest.split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
+    const hooks = !words.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
+    return words.flatMap((word) => {
+      const own = repo.scripts.get(word) ?? []
+      if (!hooks) return own
+      const bases = new Set(own.map(({ base }) => base))
+      return [`pre${word}`, word, `post${word}`].flatMap((name) =>
+        (repo.scripts.get(name) ?? []).filter(({ base }) => bases.has(base))
+      )
+    })
+  })
 }
 
 /** The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. */
@@ -192,18 +204,25 @@ export function maestroPath(text, base, repo) {
   return null
 }
 
-/** How one step reaches Maestro, through its action, its text or a local composite action. */
-function stepPath(step, repo) {
+/**
+ * How one step reaches Maestro, through its action, its text or a local composite action.
+ * `directory` is the default a `run` step without its own working directory starts in.
+ */
+function stepPath(step, repo, directory = '.') {
   const uses = String(step.uses ?? '')
   if (/maestro/i.test(uses.replace(/^\.\/.*/, ''))) return [uses]
-  const base = step['working-directory'] ?? '.'
+  const base = step['working-directory'] ?? (step.run ? directory : '.')
   // The step's name and condition start nothing.
   const text = strings({ ...step, name: '', if: '', uses: '' }).join('\n')
   const own = maestroPath(text, base, repo)
   if (own) return own
   if (!uses.startsWith('./')) return null
-  const action = `${path.normalize(uses)}/action.yml`
-  for (const inner of parse(repo.read(action) ?? '{}')?.runs?.steps ?? []) {
+  const action = ['action.yml', 'action.yaml']
+    .map((name) => path.join(uses, name))
+    .find((file) => repo.read(file) !== null)
+  if (!action) return null
+  // A composite action's own steps ignore the caller's default directory.
+  for (const inner of parse(repo.read(action))?.runs?.steps ?? []) {
     const nested = stepPath(inner, repo)
     if (nested) return [action, ...nested]
   }
@@ -215,6 +234,9 @@ const eventsOf = (workflow) => {
   if (typeof on === 'string') return [on]
   return Array.isArray(on) ? on : Object.keys(on ?? {})
 }
+/** The working directory a job or a workflow sets for its `run` steps. */
+const defaultDirectory = (holder) => holder?.defaults?.run?.['working-directory']
+
 /** Whether a job's or a step's `if` can hold only on a manual dispatch. */
 export const requiresDispatch = (condition) => requiresTerm(condition, DISPATCH_TEST)
 
@@ -227,9 +249,10 @@ export function maestroSteps(workflows, repo) {
   for (const [file, workflow] of Object.entries(workflows)) {
     const events = eventsOf(workflow)
     const byHand = events.length > 0 && events.every((event) => event === DISPATCH)
-    for (const [id, job] of Object.entries(workflow?.jobs ?? {}))
+    for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+      const directory = defaultDirectory(job) ?? defaultDirectory(workflow)
       for (const [index, step] of (job.steps ?? []).entries()) {
-        const via = stepPath(step, repo)
+        const via = stepPath(step, repo, directory)
         if (!via) continue
         rows.push({
           job: `${file}:${id}`,
@@ -238,6 +261,7 @@ export function maestroSteps(workflows, repo) {
           dispatchOnly: byHand || requiresDispatch(job.if) || requiresDispatch(step.if),
         })
       }
+    }
   }
   return rows
 }
