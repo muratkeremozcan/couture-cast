@@ -18862,9 +18862,13 @@ member with a small phone sees it.
 Key takeaways:
 
 - Run on the smallest phone you support. The first run there found that the keyboard covered "Verify
-  code" and the sign-in screen did not scroll. The larger phone never showed it.
+  code" and the sign-in screen did not scroll. The larger phone never showed it. Five more forms had the
+  same fault, and one of them asks a guardian for consent.
 - Read what a pixel limit can miss. With a limit of 1%, a storm warning that moves by 24 px fails and a
-  Sign out button that moves by 24 px passes. A position that matters gets its own assertion.
+  Sign out button that moves by 24 px passes. A position that matters gets its own assertion. A small
+  picture that matters gets a close-up with the same limit of its own.
+- Swap two approved pictures and see the comparison fail. Today with and without the photo of the top
+  passed as each other until the close-up.
 - Take a picture when two in a row are the same. A fixed wait is too short on one machine and too long
   on another.
 - Set up the phone before the app's first launch, and put it back after the device is released. A
@@ -18894,7 +18898,7 @@ Sequence to follow:
 3. Read `smallPhone` in `small-phone.mjs`: the way back comes first, then the changes.
 4. Read `fixtures.ts`: the phone, the fixed Today and the pictures.
 5. Run `node --test mobilewright/support/visual/pictures.test.mjs`. It moves one element by 24 px and
-   swaps the themes, and expects the comparison to name the picture.
+   swaps pictures, and expects the comparison to name the picture.
 
 Task owner map:
 
@@ -18904,12 +18908,14 @@ Task owner map:
 - The fixed Today: [today-visual-fixtures.mjs](../../scripts/lib/today-visual-fixtures.mjs).
 - The comparison, shared with the Maestro flow:
   [compare-native.mjs](../../scripts/visual-baselines/compare-native.mjs).
-- The keyboard on the sign-in screen: [signin.tsx](../../apps/mobile/app/signin.tsx).
+- The keyboard on a form: [keyboard-scroll.tsx](../../apps/mobile/components/keyboard-scroll.tsx), used by
+  sign-in, guardian acceptance, the last signup step, account deletion, notification settings and the
+  guest age check.
 
 Tests that cover this step:
 
-- [pictures.test.mjs](../../mobilewright/support/visual/pictures.test.mjs) plants a moved element and a
-  wrong theme.
+- [pictures.test.mjs](../../mobilewright/support/visual/pictures.test.mjs) plants a moved element, a wrong
+  theme and a wrong Today.
 - [small-phone.test.mjs](../../mobilewright/support/visual/small-phone.test.mjs) covers the way back when
   a command or the setup fails.
 - [today-visual-fixtures.test.mjs](../../scripts/lib/today-visual-fixtures.test.mjs) covers the fixed
@@ -18917,7 +18923,8 @@ Tests that cover this step:
 - [scroll.test.mjs](../../mobilewright/support/actions/scroll.test.mjs) covers a button past the end of a
   form while the keyboard is open.
 - [signin-keyboard.test.tsx](../../apps/mobile/src/screens/signin-keyboard.test.tsx) covers the sign-in
-  screen itself.
+  screen itself. The other forms use the same check,
+  [keyboard-scroll.tsx](../../apps/mobile/src/test-utils/keyboard-scroll.tsx), in their own tests.
 
 ## Step 138: A sharded Mobilewright lane with burn-in
 

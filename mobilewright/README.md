@@ -143,9 +143,11 @@ project. Import `test` from `support/visual/fixtures`. It fixes the status bar a
 size changes, and shows the same Today at any hour. When the test ends, passed or failed, it puts back
 the theme, text size, status bar, app data and API address.
 
-- `pictures.take('light-home')` saves the screen once it stands still. `pictures.expectBaselines()`
-  compares all twelve and names each one that differs. A channel may move by 16, and 1% of the pixels
-  may change.
+- `pictures.take('light-home')` saves the screen once it stands still. Each name works once.
+  `pictures.expectBaselines()` compares all twelve and names each one that differs. A channel may move by
+  16, and 1% of the pixels may change. A picture that is not one of the twelve fails too.
+- `snapshots/shell-visual/close-ups.json` lists small parts that are also compared on their own, with the
+  same limits. The photo of the top on Today is one: it covers 0.15% of the screen.
 - `look.setTheme()`, `look.setEnlargedText()` and `look.setToday()` change the phone or Today while the
   app is open.
 - A small element can move without changing 1% of the pixels. Give a position that matters its own
