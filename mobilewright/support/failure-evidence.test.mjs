@@ -81,6 +81,11 @@ for (const [name, trees, seen] of [
     { tree: WOOL, before: '[{"text":"me@example.test"}]' },
     'Wool',
   ],
+  [
+    'an address right after',
+    { tree: '[{"text":"me@example.test"}]', before: WOOL },
+    '[redacted-email]',
+  ],
   ['no tree read before the picture', { tree: WOOL, before: '' }, 'Wool'],
 ])
   test(`publishes no picture of a screen with ${name}`, (t) => {

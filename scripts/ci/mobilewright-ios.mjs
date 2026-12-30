@@ -285,7 +285,8 @@ async function sampleUntilEnd(running, started) {
   const samples = []
   while (!running.ended) {
     samples.push(await sampleHost(started))
-    await Promise.race([running.finished, delay(5000)])
+    // The last wait must not hold up the end of this process.
+    await Promise.race([running.finished, delay(5000, undefined, { ref: false })])
   }
   return samples
 }
