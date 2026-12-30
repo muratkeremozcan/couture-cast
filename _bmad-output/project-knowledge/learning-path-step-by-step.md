@@ -18666,8 +18666,10 @@ Key takeaways:
 - An address that signs up in the app has no Auth user yet. Record the address before the request, so
   the cleanup can find whatever the signup made.
 - Scan for the exact values a run used. A report holds many numbers that only look like a code.
-- Judge a rate over all runners together. Each runner alone sees too few sign-ins.
-- A tap can land on the keyboard. Close it before you tap a button it covers.
+- Judge a rate over all runners together. Each runner alone sees too few sign-ins. Count what
+  started, so a test that broke earlier is no sign-in.
+- Print named fields only, and scan the exact line you print.
+- A flaky tap can be an app fault. The keyboard covered the Verify button for people too.
 
 Story/Task mapping:
 
@@ -18693,8 +18695,11 @@ Task owner map:
 - Guest accounts: [guest.ts](../../mobilewright/fixtures/guest.ts) and
   [guest.mjs](../../mobilewright/support/guest.mjs).
 - Preview steps: [guest-preview.ts](../../mobilewright/screens/guest-preview.ts).
-- Scan of the reports: [report-scan.mjs](../../mobilewright/support/report-scan.mjs).
+- What may be published: [public-text.mjs](../../mobilewright/support/public-text.mjs) and
+  [public-report.mjs](../../mobilewright/support/public-report.mjs).
+- What a killed run left: [recovery.mjs](../../mobilewright/support/recovery.mjs).
 - Verdict on the sign-ins: [sign-in-result.mjs](../../mobilewright/support/sign-in-result.mjs).
+- Forms above the keyboard: [keyboard-scroll.tsx](../../apps/mobile/components/keyboard-scroll.tsx).
 
 Tests that cover this step:
 
@@ -18705,6 +18710,12 @@ Tests that cover this step:
 - [guest-preview-conversion.spec.ts](../../mobilewright/tests/guest/guest-preview-conversion.spec.ts)
   covers the signup from the preview, the mailed code and the rows in the database.
 - [guest.test.mjs](../../mobilewright/support/guest.test.mjs) covers the cleanup of guest accounts.
-- [report-scan.test.mjs](../../mobilewright/support/report-scan.test.mjs) covers codes, addresses and
-  tokens in the reports.
-- [sign-in-result.test.mjs](../../mobilewright/support/sign-in-result.test.mjs) covers the limits.
+- [public-text.test.mjs](../../mobilewright/support/public-text.test.mjs) and
+  [public-report.test.mjs](../../mobilewright/support/public-report.test.mjs) cover codes, addresses and
+  tokens in what a run writes and prints.
+- [recovery.test.mjs](../../mobilewright/support/recovery.test.mjs) covers killed and live runs.
+- [sign-ins.test.mjs](../../mobilewright/support/sign-ins.test.mjs) and
+  [sign-in-result.test.mjs](../../mobilewright/support/sign-in-result.test.mjs) cover the attempts and
+  the limits.
+- [signup-screen.keyboard.test.tsx](../../apps/mobile/src/features/signup/signup-screen.keyboard.test.tsx)
+  covers the signup form while the keyboard is open.

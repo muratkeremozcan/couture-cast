@@ -85,8 +85,9 @@ test(
   file.
 - The app starts cleared and signed out. `signIn()` goes through the real email and code screens.
 - A test without an account asks for `guest`. It starts on the signed-out Home of a first launch.
-  `guest.newAddress()` gives an address to sign up with. Local Auth mails the code, and
-  `backend.mailedCode()` reads it from Mailpit. The account is deleted when the test ends.
+  `guest.newAddress()` gives an address to sign up with, and `guest.accounts()` the app users that
+  have it. Local Auth mails the code, and `backend.mailedCode()` reads it from Mailpit. Every account
+  is deleted when the test ends.
 - To start over inside a test, call `firstLaunch()`. It also empties the iOS keychain, where the app
   keeps its session.
 - Everything a test creates is listed in the run's `owned-resources.jsonl` as soon as its id is known.
@@ -99,9 +100,12 @@ test(
 - Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
   `apiRequest` never retries here. A call that needs a retry passes `retryConfig` and says why.
 - Never put a code or an address in a step name or a plain `toHaveText`. Use `fillPrivately` and
-  `expectPrivately`. When a run ends, it searches its reports and the device log for the codes,
-  addresses and tokens it used, and fails with `private_value_in_report` when it finds one.
-- When the Android keyboard covers the button you need, call `closeAndroidKeyboard`.
+  `expectPrivately`. When a run ends, `support/public-text.mjs` reads its reports, the device log and
+  the line it prints. A code, an address or a token fails the run with `private_value_in_report`.
+- The run prints and uploads only the fields that `support/public-report.mjs` names.
+- `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
+  iOS, use `scrollDownTo`.
+- Animations are off on every device. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -127,7 +131,6 @@ passes only when every test they select ran and passed.
 A run stops after 12 minutes. Set `MW_RUN_TIMEOUT_MS` for a longer burn-in.
 
 For iOS, pass `ios` as the device and the simulator zip as the app.
-The two specs in `tests/guest/` do not pass on iOS yet.
 
 Two emulators can run at the same time. Each run has its own database, Redis, host ports and driver
 server, and `adb reverse` leads the ports built into the app to them.
@@ -139,11 +142,17 @@ In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by ha
 
 To measure the sign-in, start the workflow by hand with `sign-ins` set to 15. Each of 20 fresh runners
 signs in 15 times, 300 in all, and the last job judges them together: at most one failure, a 95th
-percentile of 25 seconds or less, and a cause for every failure.
+percentile of 25 seconds or less, and a cause for every failure. A runner that had only a sign-in
+failure with a known cause stays green, so the last job decides. The `guests` input runs both guest
+specs on the same 20 runners.
 
 ```sh
 gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
+gh workflow run mobilewright.yml --ref <branch> -f guests=1
 ```
+
+A run that was killed leaves its members and its database behind. The next run in the same checkout
+removes them and leaves runs that are still going alone.
 
 ## When Android says an app isn't responding
 
