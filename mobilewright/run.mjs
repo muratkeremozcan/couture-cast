@@ -12,7 +12,10 @@ import { openBackend } from './support/local-backend.mjs'
 import { attemptAll } from './support/attempts.mjs'
 import { readOwned } from './support/owned.mjs'
 import { hostPorts } from './support/ports.mjs'
-import { listTests, testsIn, verifyReport } from './support/tests.mjs'
+import { redact as redactFor } from './support/public-text.mjs'
+import { keepProxyCodes, scanReports } from './support/report-scan.mjs'
+import { readSignIns } from './support/sign-in-times.mjs'
+import { failuresIn, listTests, testsIn, verifyReport } from './support/tests.mjs'
 
 const framework = import.meta.dirname
 const root = resolve(framework, '..')
@@ -224,31 +227,11 @@ function checkReport(selected) {
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')
     .map((annotation) => annotation.description)
+  report.failures = failuresIn(parsed).map(sanitizePublicError)
   verifyReport(parsed, selected)
 }
 
-function redact(raw) {
-  let text = String(raw ?? 'unknown')
-  const ownedPath = join(directory, 'owned-env.json')
-  if (fs.existsSync(ownedPath)) {
-    try {
-      const owned = JSON.parse(fs.readFileSync(ownedPath, 'utf8'))
-      for (const value of Object.values(owned)) {
-        if (typeof value === 'string' && value.length >= 12)
-          text = text.split(value).join('[redacted]')
-      }
-    } catch {
-      // Fall through to pattern scrubbing if owned-env is unreadable.
-    }
-  }
-  return text
-    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted-jwt]')
-    .replace(/(?:postgres(?:ql)?|rediss?):\/\/\S+/gi, '[redacted-url]')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
-    .replace(/\/[^\s"']+\/private-[A-Za-z0-9]+[^\s"']*/g, '[private-dir]')
-    .replace(/\b\d{6,10}\b/g, '[redacted-code]')
-}
-
+const redact = (raw) => redactFor(raw, directory)
 const sanitizePublicError = (raw) => redact(raw).slice(0, 200)
 
 /** The element tree Mobilewright attached to its JSON report when the test failed. */
@@ -283,6 +266,35 @@ function saveFailureLogs() {
     join(destination, `${platform}-${started}.log`),
     [`stage=${report.stage} error=${report.error}`, ...body].join('\n\n') + '\n'
   )
+}
+
+/**
+ * Looks for a code, an address or a token in what the run wrote: the reports of a run that passed,
+ * the device log, and the failure logs CI would upload. A failed run's own report shows the screen
+ * and stays in the private directory. A failure log with a finding is deleted.
+ */
+async function scanWritten() {
+  const files = (names) => names.map((name) => join(directory, name))
+  const published = process.env.MW_FAILURE_DIR
+  const errors = await attemptAll([
+    () => report.passed && scanReports(directory, files(['report.json', 'tests.log'])),
+    () => {
+      const log = device?.log?.()
+      if (log === undefined) return
+      fs.writeFileSync(join(directory, 'device.log'), log)
+      scanReports(directory, files(['device.log']), { codes: false })
+    },
+    () => {
+      if (!published || !fs.existsSync(published)) return
+      try {
+        scanReports(directory, [published])
+      } catch (error) {
+        fs.rmSync(published, { recursive: true })
+        throw error
+      }
+    },
+  ])
+  if (errors.length) throw new Error(errors.map((error) => error.message).join('; '))
 }
 
 /** Each test deletes what it owns. Anything still here is named first, and deleted after that. */
@@ -343,6 +355,9 @@ try {
 } finally {
   const teardownStart = Date.now()
   const errors = await attemptAll([
+    // Before the auth proxy deletes its codes and the device is cleaned.
+    () => keepProxyCodes(directory),
+    scanWritten,
     () => device?.close(),
     stopServices,
     // A run that failed inside `prepare` still owns its database and Redis.
@@ -360,6 +375,7 @@ try {
         .split('\n')
         .map(Number)
     : []
+  report.signInMs = readSignIns(directory)
   if (errors.length) {
     report.passed = false
     // The first failure stays first, and nothing the cleanup found hides behind it.

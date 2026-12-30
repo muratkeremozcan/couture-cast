@@ -77,6 +77,15 @@ export function listTests(framework, args = []) {
 
 const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ')
 
+const failedIn = (report) =>
+  testsIn(report).filter((test) => ['unexpected', 'flaky'].includes(test.status))
+
+/** One line per failed test, with its first error. */
+export const failuresIn = (report) =>
+  failedIn(report).map(
+    ({ title, errors }) => `${title}: ${oneLine(errors[0]?.message ?? 'unknown')}`
+  )
+
 /**
  * Throws unless every selected test ran once and passed. Playwright's exit code alone could hide
  * a test that never started.
@@ -86,7 +95,7 @@ const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ')
 export function verifyReport(report, selected) {
   const ran = testsIn(report)
   if (!selected.length || !ran.length) throw new Error('no_tests_ran')
-  const failed = ran.filter((test) => ['unexpected', 'flaky'].includes(test.status))
+  const failed = failedIn(report)
   if (failed.length) {
     const message = failed.flatMap((test) => test.errors)[0]?.message ?? 'unknown'
     throw new Error(`tests_failed: ${oneLine(message)}`)

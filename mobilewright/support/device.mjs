@@ -18,7 +18,7 @@ const exec = (command, ...args) =>
     encoding: 'utf8',
     timeout: 120_000,
     stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 8 * 1024 * 1024,
+    maxBuffer: 64 * 1024 * 1024,
   }).trim()
 const sim = (...args) => exec('xcrun', 'simctl', ...args)
 const plist = (file, key) => exec('/usr/libexec/PlistBuddy', '-c', 'Print :' + key, file)
@@ -162,6 +162,8 @@ export function androidDevice(serial, apk, hash, env, host) {
       }
       throw new Error('device_not_responding')
     },
+    /** Everything in the device log, from every app. */
+    log: () => shell('logcat', '-d'),
     /** What the device itself says about the front window and recent crashes. */
     diagnose() {
       const read = (...args) => {
