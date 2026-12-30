@@ -44,7 +44,7 @@ export default defineConfig({
   projects: [
     {
       name: 'android',
-      testIgnore: 'visual/**',
+      testIgnore: ['visual/**', 'share/**'],
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {
@@ -53,8 +53,13 @@ export default defineConfig({
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {
+      name: 'share',
+      testMatch: 'share/**/*.spec.ts',
+      use: { platform: 'android', deviceType: 'emulator' },
+    },
+    {
       name: 'ios',
-      testIgnore: 'visual/**',
+      testIgnore: ['visual/**', 'share/**'],
       use: { platform: 'ios', deviceType: 'simulator' },
     },
   ],
