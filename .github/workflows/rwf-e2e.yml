@@ -200,6 +200,19 @@ jobs:
           history-key: e2e-${{ inputs.test_env }}
           publish-history: 'true'
 
+      # Specs that need a new member create a confirmed Auth user on the Supabase project the
+      # preview API verifies against (playwright/support/helpers/verified-signup.ts). Its keys
+      # are the API project's own preview variables on Vercel, masked and exported to the later
+      # steps. A later step env of the same name would replace them.
+      - name: Read the preview Supabase keys
+        if: inputs.test_env == 'preview'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_SLUG: ${{ inputs.vercel_team_slug }}
+          VERCEL_API_PROJECT_SLUG: ${{ inputs.vercel_api_project_slug }}
+          GIT_REF: ${{ steps.resolve_branch.outputs.branch }}
+        run: node scripts/ci/preview-supabase-env.mjs
+
       - name: Run Playwright
         shell: bash
         env:
@@ -214,12 +227,6 @@ jobs:
           PROD_SYNTHETIC_MEMBER_EMAIL: ${{ inputs.test_env == 'prod' && vars.PROD_SYNTHETIC_MEMBER_EMAIL || '' }}
           PROD_SUPABASE_URL: ${{ inputs.test_env == 'prod' && vars.PROD_SUPABASE_URL || '' }}
           PROD_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.test_env == 'prod' && vars.PROD_SUPABASE_PUBLISHABLE_KEY || '' }}
-          # Preview only: specs that need a new member create a confirmed Auth user on the preview
-          # Supabase project (playwright/support/helpers/verified-signup.ts). Fork pull requests get
-          # no secrets. Production keys never reach these names.
-          SUPABASE_URL: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_URL || '' }}
-          SUPABASE_ANON_KEY: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_ANON_KEY || '' }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.test_env == 'preview' && secrets.PREVIEW_SUPABASE_SERVICE_ROLE_KEY || '' }}
           EXPECTED_SHA: ${{ steps.expected_sha.outputs.sha }}
           EXPECTED_WEB_SHA: ${{ inputs.expected_web_sha || steps.expected_sha.outputs.sha }}
           GITHUB_SHA: ${{ steps.expected_sha.outputs.sha }}
@@ -329,7 +336,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           node scripts/check-artifact-secrets.mjs
-          --names VERCEL_AUTOMATION_BYPASS_SECRET,VERCEL_TOKEN,DATABASE_URL_PROD,PROD_SYNTHETIC_MEMBER_PASSWORD,GH_TOKEN
+          --names VERCEL_AUTOMATION_BYPASS_SECRET,VERCEL_TOKEN,DATABASE_URL_PROD,PROD_SYNTHETIC_MEMBER_PASSWORD,GH_TOKEN${{ inputs.test_env == 'preview' && ',SUPABASE_SERVICE_ROLE_KEY' || '' }}
           ${{ inputs.test_env == 'prod' && '--reject-jwt' || '' }}
           --storage-state playwright/.auth/vercel-bypass.json
           playwright/artifacts playwright/playwright-report

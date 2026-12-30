@@ -313,7 +313,7 @@ export async function previewDeployment(input) {
 }
 
 /** Vercel's REST API, every request bounded by the job deadline and 30 s. */
-function vercelClient(token, fetchImpl, deadline, now) {
+export function vercelClient(token, fetchImpl, deadline, now) {
   return async (method, pathAndQuery, body) => {
     const budget = Math.min(30_000, deadline - now())
     if (budget <= 0)
