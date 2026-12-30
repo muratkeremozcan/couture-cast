@@ -27,8 +27,13 @@ export async function ownedRows(prisma, rows) {
     for (const { id } of matches) found.push({ id, place: table.replaceAll('"', '') })
   }
   await look('"User"', 'id', users)
-  // A signup could have given the address another id.
-  await look('"User"', 'email', ids(rows, 'address'))
+  // A signup could have given the address another id, or another spelling.
+  const addressed = await prisma.user.findMany({
+    where: { email: { in: ids(rows, 'address'), mode: 'insensitive' } },
+    select: { email: true },
+  })
+  for (const { email } of addressed)
+    found.push({ id: email.toLowerCase(), place: 'User' })
   for (const { table, column } of columns) await look(table, column, users)
   for (const [kind, table] of Object.entries(TABLES))
     await look(

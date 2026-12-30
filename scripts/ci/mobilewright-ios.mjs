@@ -375,7 +375,7 @@ export async function run(
       }),
       ...publishEvidence(staging, out, evidence, directory),
     ].filter(Boolean)
-    const { simulator, setupMs, steps, tests, error } = report ?? {}
+    const { simulator, setupSeconds, steps, tests, error, evidenceError } = report ?? {}
     publishSummary(
       out,
       {
@@ -388,10 +388,11 @@ export async function run(
         cpus: os.cpus().length,
         memoryGB: Math.round(os.totalmem() / 2 ** 30),
         simulator,
-        setupMs,
+        setupSeconds,
         steps,
         tests,
         error,
+        evidenceError,
         host: hostPeaks(samples),
         samples,
       },

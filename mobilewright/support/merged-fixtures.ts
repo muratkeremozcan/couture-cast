@@ -5,9 +5,11 @@ import { test as logFixture } from '@seontechnologies/playwright-utils/log/fixtu
 import { test as recurseFixture } from '@seontechnologies/playwright-utils/recurse/fixtures'
 import { test as appFixture } from '../fixtures/app'
 import { test as evidenceFixture } from '../fixtures/evidence'
+import { test as guestFixture } from '../fixtures/guest'
 import { test as memberFixture } from '../fixtures/member'
 import { signIn } from './actions/sign-in'
 import { nativeApiRequest, type NativeApiRequest } from './api-request'
+import { startSignIn } from './sign-ins.mjs'
 
 interface Fixtures {
   apiRequest: NativeApiRequest
@@ -28,6 +30,7 @@ export const test = mergeTests(
   base,
   appFixture,
   memberFixture,
+  guestFixture,
   recurseFixture,
   logFixture,
   evidenceFixture
@@ -51,9 +54,14 @@ export const test = mergeTests(
     await device.terminateApp(bundleId)
     for (const check of checks) await check()
   },
-  signIn: async ({ screen, recurse, backend, member, platform, beforeRemoval }, use) => {
-    await use(() =>
-      signIn({
+  signIn: async (
+    { screen, recurse, backend, member, platform, beforeRemoval },
+    use,
+    testInfo
+  ) => {
+    await use(async () => {
+      const signedIn = startSignIn(backend.directory, testInfo)
+      await signIn({
         screen,
         recurse,
         backend,
@@ -61,7 +69,8 @@ export const test = mergeTests(
         beforeRemoval,
         platform: platform ?? 'android',
       })
-    )
+      signedIn()
+    })
   },
 })
 

@@ -24,7 +24,7 @@ const exec = (command, ...args) =>
     encoding: 'utf8',
     timeout: 120_000,
     stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 8 * 1024 * 1024,
+    maxBuffer: 64 * 1024 * 1024,
   }).trim()
 
 export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
@@ -107,17 +107,17 @@ export function androidDevice(serial, apk, hash, env, host) {
   const ports = androidReversePorts(Object.values(DEVICE_PORTS))
   const hostPort = (port) =>
     ({ [DEVICE_PORTS.api]: host.api, [DEVICE_PORTS.auth]: host.auth })[port] ?? port
+  // Mobilewright turns these off for the run (`animations` in mobilewright.config.ts).
+  const animations = [
+    'window_animation_scale',
+    'transition_animation_scale',
+    'animator_duration_scale',
+  ].map((key) => ({ key, value: shell('settings', 'get', 'global', key) }))
   return {
     id,
     serial,
     abi,
     install() {
-      for (const key of [
-        'window_animation_scale',
-        'transition_animation_scale',
-        'animator_duration_scale',
-      ])
-        shell('settings', 'put', 'global', key, '0')
       restoreAndroidReverse({
         adb: 'adb',
         device: serial,
@@ -166,6 +166,8 @@ export function androidDevice(serial, apk, hash, env, host) {
       }
       throw new Error('device_not_responding')
     },
+    /** Everything in the device log, from every app. */
+    log: () => shell('logcat', '-d'),
     /** What the device itself says about the front window and recent crashes. */
     diagnose() {
       const read = (...args) => {
@@ -214,6 +216,12 @@ export function androidDevice(serial, apk, hash, env, host) {
       }
       for (const port of ports)
         bestEffort(() => adb('reverse', '--remove', 'tcp:' + port))
+      for (const { key, value } of animations)
+        bestEffort(() =>
+          value === 'null'
+            ? shell('settings', 'delete', 'global', key)
+            : shell('settings', 'put', 'global', key, value)
+        )
       if (hasPackage()) errors.push('uninstall_failed')
       if (servers().length || forwards().length) errors.push('device_server_leak')
       if (errors.length) throw new Error(errors.join('; '))

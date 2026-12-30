@@ -7,13 +7,19 @@ import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
 import { otpFileName } from '../../scripts/e2e-real-session/auth-primitives.mjs'
 import {
+  extractSignInCode,
+  readMailpitCode,
+} from '../../scripts/lib/guest-preview-conversion.mjs'
+import {
   localDatabaseUrl,
+  localMailpitUrl,
   localSupabaseApiUrl,
 } from '../../scripts/lib/local-supabase-ports.mjs'
 import { story68PublicBuildEnv } from '../../scripts/lib/story68-public-build-env.mjs'
 import { cleanupFetch } from '../../scripts/lib/cleanup-fetch.mjs'
 import { deleteAuthUser } from '../../scripts/lib/verified-signup.mjs'
 import { ownership } from './ownership.mjs'
+import { guestAddresses, recordCode } from './owned.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -31,8 +37,11 @@ export function readCode(file, since, now = Date.now()) {
   }
 }
 
-/** @param {string} directory the run's private directory, filled by `prepare.mjs` */
-export function openBackend(directory) {
+/**
+ * @param {string} directory the run's private directory, filled by `prepare.mjs`
+ * @param {{ ended?: boolean }} [options] `ended` also opens a run whose database is gone
+ */
+export function openBackend(directory, { ended = false } = {}) {
   const read = (name) =>
     JSON.parse(fs.readFileSync(path.join(directory, name + '.json'), 'utf8'))
   const manifest = read('resources')
@@ -43,7 +52,7 @@ export function openBackend(directory) {
     manifest.owner !== 'cc68-impl' ||
     !/^tea_community_[a-f0-9]{32}$/.test(manifest.database) ||
     !manifest.createdDatabase ||
-    manifest.cleanedAt ||
+    (manifest.cleanedAt && !ended) ||
     env.DATABASE_URL !== database.href ||
     env.SUPABASE_URL !== localSupabaseApiUrl() ||
     JSON.stringify(read('public-build-env')) !==
@@ -78,7 +87,7 @@ export function openBackend(directory) {
     )
   const authUsers = (rows) =>
     supabase(
-      'SELECT id::text, email FROM auth.users WHERE id::text = ANY($1) OR email = ANY($2)',
+      'SELECT id::text, email FROM auth.users WHERE id::text = ANY($1) OR lower(email) = ANY($2)',
       [ids(rows, 'auth'), ids(rows, 'address')]
     )
   const auth = () => ({
@@ -169,6 +178,28 @@ export function openBackend(directory) {
     signInCode(email, since) {
       const code = path.join(read('auth-harness').otpDir, otpFileName(email))
       return readCode(code, since)
+    },
+    /**
+     * The code local Auth mailed to a new address, read from Mailpit.
+     * @returns {Promise<string>}
+     */
+    mailedCode: (email, sinceMs) =>
+      readMailpitCode({ mailpitUrl: localMailpitUrl(), email, sinceMs }),
+    /** Lists every code mailed to an address of this run, read by a test or not. */
+    async recordMailedCodes() {
+      const read = async (route) => {
+        const response = await cleanupFetch(`${localMailpitUrl()}/api/v1/${route}`)
+        if (!response.ok) throw new Error(`mailpit_unreadable: ${response.status}`)
+        return response.json()
+      }
+      for (const email of guestAddresses(directory)) {
+        const query = encodeURIComponent(`to:"${email}"`)
+        for (const { ID } of (await read(`search?query=${query}`)).messages) {
+          const { Text, HTML } = await read(`message/${ID}`)
+          const code = extractSignInCode(`${Text ?? ''}\n${HTML ?? ''}`)
+          if (code) recordCode(directory, code)
+        }
+      }
     },
     databaseExists,
     ...ownership({

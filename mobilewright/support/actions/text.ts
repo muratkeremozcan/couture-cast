@@ -12,20 +12,29 @@ export type Recurse = <T>(
 export const fieldText = (field: Locator, platform: string) =>
   platform === 'ios' ? field.getValue() : field.getText()
 
+export interface ScreenContext {
+  screen: Screen
+  recurse: Recurse
+  platform: string
+}
+
 /**
- * Fills a field and waits until it holds exactly this value. The value never reaches the report.
- * The keyboard stays open: `keyboard.hide()` timed out in the driver on both platforms, and the
- * button below the field can be tapped without it.
+ * Waits until a field or a line of text holds exactly this value. The value never reaches the
+ * report. iOS gives a field's content as its value and a line of text as its text.
  */
-export async function fillPrivately(
-  { screen, recurse, platform }: { screen: Screen; recurse: Recurse; platform: string },
+export async function expectPrivately(
+  { screen, recurse, platform }: ScreenContext,
   testId: string,
   value: string
 ) {
-  const field = screen.getByTestId(testId)
-  await field.fill(value, { mask: true })
   await recurse(
-    async () => (await fieldText(field, platform)) === value,
+    async () => {
+      const element = screen.getByTestId(testId)
+      return (
+        (await fieldText(element, platform)) === value ||
+        (await element.getText()) === value
+      )
+    },
     (matches) => matches,
     {
       timeout: 15_000,
@@ -34,6 +43,20 @@ export async function fillPrivately(
       error: `${testId} does not hold the expected value`,
     }
   )
+}
+
+/**
+ * Fills a field and waits until it holds exactly this value. The value never reaches the report.
+ * The keyboard stays open, as it does for a person. The app keeps the button below the field in
+ * reach. `keyboard.hide()` timed out in the driver on both platforms.
+ */
+export async function fillPrivately(
+  context: ScreenContext,
+  testId: string,
+  value: string
+) {
+  await context.screen.getByTestId(testId).fill(value, { mask: true })
+  await expectPrivately(context, testId, value)
 }
 
 /**

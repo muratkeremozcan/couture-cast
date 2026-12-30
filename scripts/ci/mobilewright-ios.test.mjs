@@ -478,7 +478,7 @@ function command(t, script, options = {}) {
   }
 }
 const js = JSON.stringify
-const GREEN = `report({ passed: true, setupMs: 137605, tests: { passed: ${js(SUITES.specs.tests)} } })`
+const GREEN = `report({ passed: true, setupSeconds: 137605, tests: { passed: ${js(SUITES.specs.tests)} } })`
 const failWith = (evidence) => `
   fs.writeFileSync(out + '/ios-1.log', ${js(evidence)})
   fs.writeFileSync(out + '/ios-1-1.png', 'PNG')
@@ -490,7 +490,7 @@ describe('the command', () => {
     const { status, files, summary } = command(t, GREEN)
     assert.deepEqual([status, files], [0, ['summary.json']])
     assert.deepEqual(
-      [summary.ok, summary.problems, summary.exit, summary.setupMs],
+      [summary.ok, summary.problems, summary.exit, summary.setupSeconds],
       [true, [], 0, 137605]
     )
   })

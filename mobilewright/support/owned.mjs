@@ -11,7 +11,17 @@ import path from 'node:path'
 import { syntheticEmail } from '../../scripts/lib/synthetic-account.mjs'
 
 const registry = (directory) => path.join(directory, 'owned-resources.jsonl')
+const codes = (directory) => path.join(directory, 'issued-codes.jsonl')
 const accounts = (directory) => path.join(directory, 'created-identities.json')
+
+const readLines = (file) =>
+  fs.existsSync(file)
+    ? fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : []
 
 /** @typedef {{ test: string, kind: string, id: string, bucket?: string }} Owned */
 
@@ -21,14 +31,13 @@ export function recordOwned(directory, resource) {
 }
 
 /** @param {string} directory @returns {Owned[]} */
-export function readOwned(directory) {
-  if (!fs.existsSync(registry(directory))) return []
-  return fs
-    .readFileSync(registry(directory), 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
-}
+export const readOwned = (directory) => readLines(registry(directory))
+
+/** Every sign-in code of the run. The auth proxy adds its own to the same file. */
+export const recordCode = (directory, code) =>
+  fs.appendFileSync(codes(directory), JSON.stringify(code) + '\n', { mode: 0o600 })
+/** @param {string} directory @returns {string[]} */
+export const readCodes = (directory) => [...new Set(readLines(codes(directory)))]
 
 function writeAccounts(directory, rows) {
   const next = `${accounts(directory)}.next`
@@ -40,13 +49,24 @@ function writeAccounts(directory, rows) {
 const readAccounts = (directory) =>
   JSON.parse(fs.readFileSync(accounts(directory), 'utf8'))
 
-/** A new address in the only shape the auth proxy and the harness cleanup accept. */
-export function newAddress(directory, test) {
+/** The addresses that sign up in the app, whose codes local Auth mails. */
+export const guestAddresses = (directory) =>
+  readAccounts(directory)
+    .filter((row) => row.issueMode === 'real-email')
+    .map((row) => row.email)
+
+/**
+ * A new address in the only shape the auth proxy and the harness cleanup accept. For `generated`
+ * the proxy makes the code itself, once `openAccount` named the Auth user. For `real-email` it
+ * passes the request on at once, so local Auth makes the user and mails the code.
+ * @param {string} directory @param {string} test @param {'generated' | 'real-email'} [issueMode]
+ */
+export function newAddress(directory, test, issueMode = 'generated') {
   const email = syntheticEmail('story65-real-')
   recordOwned(directory, { test, kind: 'address', id: email })
   writeAccounts(directory, [
     ...readAccounts(directory),
-    { label: test, email, issueMode: 'generated', pending: true },
+    { label: test, email, issueMode, pending: true },
   ])
   return email
 }
