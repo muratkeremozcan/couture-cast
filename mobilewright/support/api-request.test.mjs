@@ -47,4 +47,16 @@ describe('the kit apiRequest', () => {
     assert.equal(status, 200)
     assert.equal(calls.length, 2)
   })
+
+  test('checks an answer against a schema, as the library does', async (t) => {
+    const { apiRequest } = await recoveringApi(t)
+    const call = (schema) =>
+      apiRequest({
+        method: 'GET',
+        path: '/api/health',
+        testStep: false,
+      }).validateSchema(schema)
+    await assert.rejects(call({ type: 'object', required: ['data'] }), /data/)
+    assert.equal((await call({ type: 'object' })).status, 200)
+  })
 })
