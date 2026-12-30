@@ -21,7 +21,17 @@ test(
       { type: 'evidence', description: 'location-capture-settings' },
     ],
   },
-  async ({ screen, platform, backend, member, signIn, apiRequest, saveScreenshot }) => {
+  async ({
+    screen,
+    platform,
+    recurse,
+    phone,
+    backend,
+    member,
+    signIn,
+    apiRequest,
+    saveScreenshot,
+  }) => {
     const id = (name: string) => screen.getByTestId(name)
     const double = weatherDouble(apiRequest)
     // The double answers this name with a place of its own, so no other test has saved it. Its
@@ -49,11 +59,14 @@ test(
     // Android raises its keyboard with the focus, and a touch before that can land on a key.
     if (platform === 'android') await expect(search).toBeFocused()
     await search.fill(query)
-    await savePlace(screen, platform!, {
-      place: new RegExp(`^${place.name}, ${place.state}`),
-      city: place.name,
-      name: 'Home',
-    })
+    await savePlace(
+      { screen, recurse, phone, platform: platform! },
+      {
+        place: new RegExp(`^${place.name}, ${place.state}`),
+        city: place.name,
+        name: 'Home',
+      }
+    )
 
     await log.step('Today shows an outfit for the forecast of that place')
     await expect(id('outfit-recommendation-card')).toBeVisible({

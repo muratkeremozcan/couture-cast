@@ -12,6 +12,7 @@ import {
   openSaveSheet,
   passAgeGate,
 } from '../../screens/guest-preview'
+import { scrollAboveKeyboard } from '../../support/actions/scroll'
 import { expectPrivately, fillPrivately } from '../../support/actions/text'
 import { expect, log, test } from '../../support/merged-fixtures'
 
@@ -35,7 +36,7 @@ test(
       },
     ],
   },
-  async ({ screen, platform, recurse, backend, guest }) => {
+  async ({ screen, platform, recurse, phone, backend, guest }) => {
     const id = (name: string) => screen.getByTestId(name)
     const context = { screen, recurse, platform: platform ?? 'android' }
 
@@ -76,12 +77,11 @@ test(
       await backend.mailedCode(email, requested)
     )
     // The keyboard covered this button once. It stays open, and one tap has to work.
-    await recurse(
-      () => screen.keyboard.isVisible(),
-      (open) => open,
-      { timeout: 15_000, error: 'The keyboard did not open' }
+    await scrollAboveKeyboard(
+      { ...context, phone },
+      id('signup-screen'),
+      id('signup-submit')
     )
-    await id('signup-submit').scrollIntoViewIfNeeded()
     await id('signup-submit').tap()
     await expect(id('finish-signup-birthdate')).toBeVisible({ timeout: 45_000 })
     await expectPrivately(context, 'finish-signup-email', email)

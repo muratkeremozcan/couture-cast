@@ -24,6 +24,7 @@ test(
     device,
     bundleId,
     platform,
+    recurse,
     backend,
     member,
     signIn,
@@ -77,11 +78,14 @@ test(
     }
     await expectAfterPosition(screen, id('location-search-option-0'))
     await expect(id('location-error')).not.toBeVisible()
-    await savePlace(screen, platform!, {
-      place: /^Chicago, Illinois/,
-      city: 'Chicago',
-      name: 'Home',
-    })
+    await savePlace(
+      { screen, recurse, phone, platform: platform! },
+      {
+        place: /^Chicago, Illinois/,
+        city: 'Chicago',
+        name: 'Home',
+      }
+    )
     await expectPrimaryPlace(screen, { name: 'Home', address: /^Chicago, / })
     saveScreenshot(
       'location-use-my-location-saved',

@@ -1,0 +1,103 @@
+// Learning path Step 134: Permissions, location, photos and links on a real phone screen.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { Screen } from '@mobilewright/core'
+import { scrollAboveKeyboard } from './scroll.ts'
+
+const WIDTH = 1080
+const KEYBOARD_TOP = 1517
+const HEADER = 275
+const SAVE = { top: 1525, height: 126 }
+
+/** Polls like the library, on a short leash. */
+async function recurse(command, predicate, { error }) {
+  for (let turn = 0; turn < 8; turn++) {
+    const value = await command()
+    if (predicate(value)) return value
+  }
+  throw new Error(error)
+}
+
+/**
+ * The form in Places as Android reports it: a part outside the form is cut off, and an element
+ * wholly outside is missing. `end` is where the form ends, and `room` how far it scrolls.
+ */
+function places({ end, room, closesOnSwipe = false }) {
+  const state = { scrolled: 0, swipes: [], keyboard: KEYBOARD_TOP }
+  const node = (identifier, y, height, children = []) => ({
+    type: 'View',
+    identifier,
+    isVisible: true,
+    isEnabled: true,
+    bounds: { x: 0, y, width: WIDTH, height },
+    children,
+  })
+  const driver = {
+    getViewHierarchy() {
+      const top = SAVE.top - state.scrolled
+      const height = Math.min(end, top + SAVE.height) - top
+      const save = height > 0 ? [node('save', top, height)] : []
+      return Promise.resolve([node('form', HEADER, end - HEADER, save)])
+    },
+    getScreenSize: () => Promise.resolve({ width: WIDTH, height: 2400 }),
+    swipe(direction, { startX = WIDTH / 2, startY, distance }) {
+      assert.equal(direction, 'up')
+      assert.ok(
+        startX >= 0 && startX < WIDTH && startY >= HEADER && startY < end,
+        `swipe starts outside the form at (${startX}, ${startY})`
+      )
+      state.swipes.push(startY)
+      state.scrolled = Math.min(room, state.scrolled + distance)
+      if (closesOnSwipe) state.keyboard = undefined
+      return Promise.resolve()
+    },
+  }
+  const screen = new Screen(driver, { timeout: 100 })
+  const scroll = (platform = 'android') =>
+    scrollAboveKeyboard(
+      { screen, recurse, platform, phone: { keyboardTop: () => state.keyboard } },
+      screen.getByTestId('form'),
+      screen.getByTestId('save')
+    )
+  return { scroll, state }
+}
+
+describe('scrolling a form while the keyboard is open', () => {
+  test('finds a button that is past the end of the form', async () => {
+    const { scroll, state } = places({ end: KEYBOARD_TOP, room: 260 })
+    await scroll()
+    assert.equal(state.scrolled, 260)
+    assert.ok(state.swipes.every((y) => y < KEYBOARD_TOP))
+  })
+
+  test('leaves a button alone that is clear already', async () => {
+    const { scroll, state } = places({ end: KEYBOARD_TOP, room: 260 })
+    state.scrolled = 260
+    await scroll()
+    assert.deepEqual(state.swipes, [])
+  })
+
+  test('fails on a form that runs on behind the keyboard, and does not touch it', async () => {
+    const { scroll, state } = places({ end: 2400, room: 0 })
+    await assert.rejects(scroll(), /does not end above an open keyboard/)
+    assert.deepEqual(state.swipes, [])
+  })
+
+  test('fails while a part of the button stays past the end', async () => {
+    const { scroll } = places({ end: KEYBOARD_TOP, room: 60 })
+    await assert.rejects(scroll(), /did not reach the element/)
+  })
+
+  test('fails when the swipe closes the keyboard', async () => {
+    const { scroll } = places({ end: KEYBOARD_TOP, room: 260, closesOnSwipe: true })
+    await assert.rejects(scroll(), /above the open keyboard/)
+  })
+
+  test('on iOS, with no keyboard on the screen, needs the button inside the form', async () => {
+    const { scroll, state } = places({ end: 2400, room: 0 })
+    state.keyboard = undefined
+    await scroll('ios')
+    assert.deepEqual(state.swipes, [])
+  })
+})
