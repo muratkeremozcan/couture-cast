@@ -44,7 +44,7 @@ Three differences from Playwright on the web:
 | `fixtures/`             | What a test asks for: `backend`, `member`, a cleared app, `saveScreenshot`    |
 | `screens/`              | Steps and checks that belong to one app area                                  |
 | `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`           | What the kit adds to Mobilewright's driver                                    |
+| `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
 | `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
 | `ci.sh`                 | What CI runs on the emulator                                                  |
@@ -96,6 +96,29 @@ test(
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
+
+## Use the phone around the app
+
+The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
+phone's own screens. They are in `support/os/system-screens.ts`.
+
+| You need                      | Use                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                              |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)`          |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, platform!, name, () => button.tap())` |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                    |
+| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed             |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`                      |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                        |
+
+- Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
+  Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
+  app again.
+- Use `phone.setLocation()` in place of `device.setGeolocation()`. On Android the driver moves the GPS
+  alone, and the app's low accuracy request never reads the GPS.
+- The keyboard can cover a button, and the element tree still calls that button visible. The touch
+  then lands on a key. Close the keyboard with `screen.pressButton('ENTER')` in the field first.
 
 ## Run it
 

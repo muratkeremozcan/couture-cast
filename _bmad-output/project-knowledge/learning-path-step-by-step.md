@@ -220,6 +220,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 130](#step-130-native-tests-with-mobilewright) records the move of native tests from Maestro to Mobilewright.
 - [Step 131](#step-131-shared-mobilewright-test-kit) records CC-10.1, the kit every ported spec uses.
 - [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
+- [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18649,3 +18650,59 @@ Tests that cover this step:
   must change the key.
 - [cache-policy.test.mjs](../../scripts/ci/cache-policy.test.mjs) covers the cache family and the 7 GB
   budget against the measured listing.
+
+## Step 134: Permissions, location, photos and links on a real phone screen
+
+User/business impact:
+
+Members meet the phone's own screens in the middle of a task: a permission question, the photo picker,
+the in-app browser. The tests now go through those same screens on the app members install.
+
+Key takeaways:
+
+- Drive the real screen where you can. A fixture button proves less than the picker a member uses.
+- Know which source the app reads. This app asks for a rough position, and Android never uses the GPS
+  for that, so a test that moves only the GPS changes nothing.
+- Compare the result with what you put in. The saved garment is checked pixel by pixel against a known
+  picture, so another picture cannot pass.
+- State what is on screen before a link opens. Without that, a link that does nothing can pass.
+- The element tree does not know about the keyboard. A button under it reads as visible, and the touch
+  lands on a key.
+- Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
+
+Story/Task mapping:
+
+Story CC-10.4.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.4.
+
+Sequence to follow:
+
+1. Read "Use the phone around the app" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `phone.ts` for what changes on the phone, and `system-screens.ts` for how its screens are
+   answered.
+3. Follow the location spec from the refused question to the saved place.
+4. Follow the garment spec from the drawn picture to the comparison with the saved image.
+5. Make a spec fail on purpose: refuse the second location question, or move the phone out of Chicago.
+
+Task owner map:
+
+- Position, photo library and browser: [phone.ts](../../mobilewright/support/os/phone.ts).
+- Permission, picker and browser screens:
+  [system-screens.ts](../../mobilewright/support/os/system-screens.ts).
+- The known picture: [picture.mjs](../../mobilewright/support/os/picture.mjs).
+- Locations screen: [locations.ts](../../mobilewright/screens/locations.ts).
+
+Tests that cover this step:
+
+- [location-use-my-location.spec.ts](../../mobilewright/tests/location/location-use-my-location.spec.ts)
+  covers a refused and an allowed location, and the rounded lookup.
+- [location-capture.spec.ts](../../mobilewright/tests/location/location-capture.spec.ts) covers the
+  search, the forecast on Today, the climate in Community and the primary place.
+- [garment-capture-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-capture-flow.spec.ts) covers
+  the photo picker, crop, background removal, the saved image and the import review.
+- [deep-link-handling.spec.ts](../../mobilewright/tests/links/deep-link-handling.spec.ts) covers links
+  into the open and the closed app, a link that is not valid, and the in-app browser.
+- [picture.test.mjs](../../mobilewright/support/os/picture.test.mjs) covers the picture comparison.
