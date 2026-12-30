@@ -2,7 +2,7 @@
 # Learning path Step 55: Expo SDK 58 upgrade for live font-scale layout.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 #
-# Story 6.15 S2-06 (TEA-12), nightly in android-native.yml: maestro/network-timeout/
+# Story 6.15 S2-06 (TEA-12), on dispatch in android-native.yml: maestro/network-timeout/
 # dev-client-timeout.yaml on the app's own debug development client, against
 # scripts/lib/network-tarpit.mjs, the run steps the flow's header documents. The tarpit listens on
 # 4010 and never answers; Metro serves the bundle with EXPO_PUBLIC_API_BASE_URL pointing at it

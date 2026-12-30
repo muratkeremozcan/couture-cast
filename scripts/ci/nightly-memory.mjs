@@ -7,6 +7,10 @@
 // so what the nightly has measured since must count too. It only reads recorded results and takes
 // seconds. A run that proves nothing (a crash, a missing reading) is passed over for an older one.
 // With no measurement left in the artifacts' seven days, the lift stands.
+//
+// The nightly measurement is off (owner, 2026-12-29): the two memory runs drive Maestro, so they
+// start by manual dispatch only until story CC-10.20 brings the nightly one back. Until then the
+// lift stands once the last measurement expires, and a manual run of main still counts here.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

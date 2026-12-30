@@ -14,7 +14,7 @@
 //   the menu with the menu key consumes it, so a late onboarding sheet could take the next tap.
 //   The wait costs seconds; the Tools branch leaves the flag alone.
 //
-// The flows run only on devices (nightly and dispatch), so their wiring is read from the YAML.
+// The flows run only on devices (locally and by dispatch), so their wiring is read from the YAML.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

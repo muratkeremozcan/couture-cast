@@ -7,6 +7,9 @@
 **Project Level:** Level 3  
 **Target Scale:** 2–3 cross-functional squads with shared moderation support
 
+_Updated: 2026-12-29: added Epic 10, native UI tests on Mobilewright; the owner approved the
+migration after the pilot._
+
 _Updated: 2026-12-26: closed CC-8.11 at a 7.2% held rate for ordinary photos, closed CC-8.12 without a
 new caption holdout, and closed CC-8.10 without its readiness re-run, all by owner decision._
 
@@ -48,6 +51,7 @@ This document expands the CoutureCast PRD into epics and stories sized for 200k-
 - **Epic 5** unlocks commerce and premium monetization pathways.
 - **Epic 6** builds the community flywheel and moderation controls.
 - **Epic 7** makes the app calm, reliable and useful before the first upload.
+- **Epic 10** moves the native UI tests from Maestro to Mobilewright.
 
 ---
 
@@ -2282,6 +2286,489 @@ As a member, I want one review screen for imported pieces, so that I choose what
 
 ---
 
+## Epic 10: Native UI tests on Mobilewright
+
+Move the native UI tests from Maestro to Mobilewright, one proven group at a time. The owner chose
+this on 2026-12-29 after the pilot; the numbers and the open questions are in
+[the decision](../test-artifacts/mobilewright/decision.md). The flow map, waves, file ownership,
+stage rules and cost estimate are in [the migration plan](mobilewright-migration-plan.md).
+
+**Rules for every story in this epic**
+
+1. No Maestro job runs automatically (owner decision, 2026-12-29). The flows and runners stay in the
+   repository as a case study. A Mobilewright spec gates pull requests once it has the same
+   assertions, its negative control and 10 of 10 on fresh emulators.
+2. No macOS job runs on a pull request or a merge gate. No pull request job runs over 20 minutes.
+   No scheduled job stays in CI if it cannot pass on GitHub runners.
+3. One pull request and one review round per story. Every new or changed test
+   file is written with `bmad-tea-automate` and passes `bmad-tea-test-review` before it is committed.
+   A replaced or loosened assertion also gets an independent review.
+4. Tests run with retries off. A failure gets a cause before the story merges.
+5. No token, key or sign-in code goes into an app, a launch argument, a log or an artifact.
+6. Each story adds its own learning-path step, using the number reserved for it in the plan.
+
+**Out of scope**
+
+Real devices and device clouds, watchOS and widget unit tests, Swift and Robolectric tests, web
+Playwright tests, and product changes beyond what a story names.
+
+**Stories**
+
+**Story CC-10.1: Shared Mobilewright test kit**
+As a developer adding a native test, I want one shared kit for the backend, the member and the
+device, so that several stories can add specs at once without editing the same files.
+**Acceptance Criteria**
+
+1. Given the merged pilot, when this story lands, then the folders in section 6 of the migration
+   plan exist, `signin.spec.ts` is split into `tests/auth/signin.spec.ts`,
+   `tests/navigation/sanity.spec.ts` and `tests/wardrobe/garment-detail-tag-edit-flow.spec.ts`,
+   and every assertion of the pilot is still present.
+2. Given one job, when it runs several specs, then the database, API, workers, weather double and
+   auth proxy start once, and each test gets its own new member through the `member` fixture. The
+   fixture seeds the same location, ritual, alert, ten garments and capsule as
+   `scripts/run-maestro.mjs`, from one extracted module that both runners import.
+3. Given a passing, failing or interrupted test, when it ends, then its member, Auth user,
+   garments and storage objects are gone. A leak fails the run by name.
+4. Given two Android emulators on one Mac, when two runs start together, then each has its own
+   host ports through `adb reverse` and both pass.
+5. Given a spec, when the coverage check runs, then it reads the Maestro file named in the spec's
+   `replaces` annotation and fails on an unmapped root flow, a duplicate claim or a missing file.
+   It passes for a flow listed as pending or retained with a reason.
+6. Given a pull request that changes only `mobilewright/**`, when lanes are planned, then only the
+   Mobilewright, typecheck and lint work runs.
+7. Negative control: a seed that throws, a wrong APK hash, a stale session, an empty test list and
+   a test that leaves a member behind each turn the run red with a distinct error.
+   **Prerequisites:** The pilot pull request (branch `test/mobilewright-android-poc`) merged.
+
+**Story CC-10.2: Build the standalone app once and reuse it**
+As a developer waiting for native tests, I want the app built once and shared by every shard, so
+that a JavaScript change does not wait for a 13 to 17 minute native build.
+**Acceptance Criteria**
+
+1. Given unchanged native inputs, when a job needs the app, then it restores the cached native
+   shell, exports this commit's JavaScript, puts it in the app, signs it and finishes in at most 6
+   minutes at p95 over ten runs.
+2. Given a changed native fingerprint, generator version, harness build file or toolchain, when
+   the key is computed, then it differs from the cached one and a full build runs. The key reuses
+   `scripts/ci/native-build-cache.mjs`, with a new family for the Release shell.
+3. Given a prepared app, when shards download it, then all of them verify one SHA-256, the commit
+   it was built from, the package id, the non-debuggable flag and the local URLs.
+4. Given the prepared app, when the secret scan reads it, then no token, service key or Test Store
+   key is present. The scan reads the final signed file.
+5. Given the cache policy, when its tests run, then the new family is listed, main plus seven pull
+   requests stays within 7 GB, and the measured listing is in the spec. Main measured 8.09 GB on
+   2026-12-29, so superseded Gradle entries are removed first.
+6. Negative control: a text change in one screen appears in the reused app, and a shell whose
+   JavaScript was not replaced fails the commit check.
+   **Prerequisites:** The pilot pull request merged.
+
+**Story CC-10.3: Real sign-in and first launch in every test**
+As a test author, I want each test to start signed out or signed in through the real email code,
+so that no token is built into the app.
+**Acceptance Criteria**
+
+1. Given a member test, when it starts on cleared app data, then the fixture signs in through the
+   email and code fields and the backend confirms a new session for that exact member. No token is
+   in the app, launch arguments or logs.
+2. Given 300 sign-ins across at least three GitHub runners with retries off, when they finish,
+   then at most one fails, p95 is at most 25 s, and every failure has a cause. If two or more
+   fail, one session per shard becomes the default and tests that need cleared data sign in again.
+3. Given a guest test on Android, when it starts, then app data is clear and Home shows the
+   signed-out welcome. `guest-preview` and `guest-preview-conversion` are ported with every
+   assertion, including the database proof and account cleanup.
+4. Given an iOS simulator that held a session, when it is reset with `simctl keychain reset` and
+   cleared app data, then the first launch is signed out, 20 times in a row. If that fails, a new
+   simulator per guest test is the rule.
+5. Given a finished run, when the artifact scan reads the reports, then no issued code or email
+   address is present.
+6. Negative control: a member session left in the keychain or in app data fails the guest test at
+   the signed-out welcome.
+   **Prerequisites:** CC-10.1 and CC-10.2.
+
+**Story CC-10.4: Permissions, location, photos and links**
+As a test author, I want proven helpers for the phone's own dialogs and services, so that flows
+that need them can move without weaker checks.
+**Acceptance Criteria**
+
+1. Given location access denied and then granted, when `location-use-my-location` runs, then the
+   denial message, the kept search field, the Chicago result, the saved place and the rounded
+   reverse lookup are all checked.
+2. Given `location-capture`, when it runs, then the sentinel temperature, climate band, primary
+   place and the weather double's search and forecast calls are all checked.
+3. Given a known picture placed in the device library, when `garment-capture-flow` runs, then the
+   test picks it through the real system picker and checks crop, cleanup, commit and the import
+   review of three pieces. The committed image matches the known picture.
+4. Given `deep-link-handling`, when the app's own URL scheme opens an owned alert and then an
+   invalid link, then the focused alert and the fallback banner appear. One case starts with the
+   app closed.
+5. Given the in-app browser, when a partner link opens, then the helper reads the partner host
+   from the address bar and closes the browser.
+6. Negative control: a denied permission where the test expects a grant, a coordinate outside
+   Chicago and a different picture each fail at the matching assertion.
+   **Prerequisites:** CC-10.1 and CC-10.2.
+
+**Story CC-10.5: Mobilewright on iOS in GitHub Actions**
+As the owner, I want proof that iOS tests can pass on a hosted Mac, so that we schedule only jobs
+that can work.
+**Acceptance Criteria**
+
+1. Given a manual run on a hosted Mac, when it uses the standalone app with no Metro server, then
+   sign-in, sanity and the garment edit pass in five separate runs in a row, retries off.
+2. Given the shared fill action, which never calls `keyboard.hide()` because it timed out in the
+   driver, when 100 fills run on iOS, then all pass. A flow that needs the keyboard closed closes it
+   through the app.
+3. Given criterion 1 passes, when the workflow merges, then a nightly job runs the iOS specs.
+   Given it fails, then the workflow stays manual only, the plan's iOS rule applies, and the
+   reason is recorded.
+4. Given any trigger, when workflows are checked, then no Mobilewright macOS job runs on a pull
+   request, a push or a merge gate.
+5. Given a failed run, when its evidence is read, then the step, screen, element tree and
+   simulator log are there and contain no code or address.
+6. Negative control: a wrong material in the database and a stopped API each turn the iOS run red
+   at the matching step.
+   **Prerequisites:** CC-10.1 and CC-10.2.
+
+**Story CC-10.6: Debug client, share sheet and image export**
+As the maintainer of the nightly lanes, I want proof that Mobilewright can drive the debug app and
+the system share sheet, so that native journeys can move too.
+**Acceptance Criteria**
+
+1. Given the debug development client and Metro, when Mobilewright opens the app by its
+   development link, signs in and opens the tabs, then it passes 20 of 20 on API 36.
+2. Given the standalone app, when `share-card-export` runs, then the saved picture in the device
+   library matches the approved preview by hash, is one new valid PNG, and the feature cache is
+   empty.
+3. Given the share sheet, when it opens and is cancelled, then the app shows the cancelled state.
+   When a receiver app is chosen, then the bytes it received match the preview.
+4. Given a Node script, when it uses Mobilewright as a library, then one device connection serves
+   several steps with `adb` work between them. The step API in `mobilewright/native/` replaces
+   `maestro(flow)` calls one for one.
+5. Given TalkBack is on, when a step reads the screen, then TalkBack keeps focus. If it does not,
+   the plan keeps TalkBack journeys free of a live driver session, as today.
+6. Negative control: a changed picture byte, a second new picture and a receiver that got nothing
+   each fail.
+   **Prerequisites:** CC-10.1 and CC-10.2.
+
+**Story CC-10.7: Small-phone visual snapshots**
+As a designer, I want the shell pictures checked on the smallest phone as they are today, so that
+layout changes stay visible.
+**Acceptance Criteria**
+
+1. Given `small_phone` at 360 x 640 dp on API 34, when the visual spec runs, then it takes the
+   same twelve pictures and compares them with `scripts/visual-baselines/compare-native.mjs` at
+   channel tolerance 16 and at most 1% changed pixels, with the same masks.
+2. Given the flow's other checks, when the spec runs, then the hourly ribbon, wear log, saved
+   look, both outfit figures, enlarged German text and live theme change are all checked.
+3. Given new baselines from the standalone app, when they replace the Expo Go ones, then a
+   reviewer who did not make them opens all twelve and lists each difference from the old picture.
+4. Given a passing or failing run, when it ends, then theme, text size, status bar and locale are
+   back to normal.
+5. Negative control: a 24 px shift of one element and a wrong theme each fail the comparison.
+   **Prerequisites:** CC-10.1, CC-10.2 and CC-10.3.
+
+**Story CC-10.8: Sharded Mobilewright lane**
+As a developer, I want the Mobilewright suite split by measured time with one clear report, so
+that it can become the pull request gate within the time limit.
+**Acceptance Criteria**
+
+1. Given the runner, when shards start, then they use `playwright-smart-parallelization` with
+   unquoted `$PSP_ARGS`, `history-key: mobilewright-android` and `working-directory:
+mobilewright`, and the finish job reports that every test ran exactly once.
+2. Given Mobilewright's own command rejects `--add-reporter`, when CI runs, then it calls
+   `playwright test -c mobilewright.config.ts` from the pinned package, and a test proves that
+   device allocation, fixtures, reports and exit codes match the Mobilewright command.
+3. Given a pull request that adds or changes specs, when CI runs, then a burn-in job picks them with
+   `runBurnIn` from `@seontechnologies/playwright-utils`, as the web suite does, and runs each five
+   times on fresh emulators with retries off. A change to shared Mobilewright files runs the whole
+   suite once. A planted spec that fails one time in three turns the burn-in red.
+4. Given main, when the nightly runs, then the whole suite runs once, plus one build from scratch.
+   A manual run accepts a spec filter and a repeat count.
+5. Given a finished run, when the report is posted, then it names each failing test, step and
+   reason. The visual project runs as its own shard. No job may run longer than 20 minutes.
+6. Given the shard count, when ten nightly runs exist, then p95 of the slowest shard is at most 17
+   minutes, or the count changes.
+7. Negative control: a missing shard record, a duplicated test, an empty list and a failed upload
+   each turn the finish job red.
+   **Prerequisites:** CC-10.1 and CC-10.2.
+
+**Story CC-10.9: Navigation, Today and localization specs**
+As a member, I want the tabs, Today and my language checked on the standalone app, so that the
+first screens keep working.
+**Acceptance Criteria**
+
+1. Given the eight flows, when they are ported, then `sanity`, `hero-experience`,
+   `chip-navigation-bottom-nav`, `five-tab-navigation`, `accessibility-hardening`, `analytics`,
+   `localization` and `widget-deep-link` each have one spec and a checked list of old and new
+   assertions.
+2. Given tab order, when `five-tab-navigation` runs, then it compares measured positions, and
+   selected states match the old flow.
+3. Given Turkish, when `localization` runs, then the same Turkish labels are checked and the
+   member's language is English again afterwards.
+4. Given widget links, when they open through the app's own scheme, then morning and evening are
+   selected in turn, including one start from a closed app.
+5. Negative control: a swapped tab order and a missing Turkish label each fail at the matching
+   assertion.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.10: Closet and onboarding specs**
+As a member, I want adding, editing and deleting clothes checked on the standalone app, so that my
+closet stays correct.
+**Acceptance Criteria**
+
+1. Given the six flows, when they are ported, then `garment-detail-tag-edit-flow`,
+   `garment-delete-flow`, `garment-smart-tagging-flow`, `wardrobe-onboarding-flow`,
+   `wardrobe-onboarding-localization-flow` and `wardrobe-onboarding-my-form-flow` each have one
+   spec and a checked assertion list.
+2. Given a deleted garment, when Undo and then a second delete run, then the server state is
+   polled until the garment is gone.
+3. Given smart tagging, when the app restarts, then the exact garment the test created is found by
+   its id. The old flow accepted any garment.
+4. Given My Form, when the picture is chosen through the system picker, then the ready state,
+   removal and sliders are checked.
+5. Given onboarding, when camera and photo access are granted, then the whole setup finishes and
+   the menu says it is done.
+6. Negative control: a tag edit that is not saved and a delete the server ignores each fail at the
+   matching assertion.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.11: Capsules and Style my closet specs**
+As a member, I want capsules and styled looks checked on the standalone app, so that the looks I
+save are the looks I made.
+**Acceptance Criteria**
+
+1. Given the four flows, when they are ported, then `garment-capsule-create-flow`,
+   `garment-capsule-repair-flow`, `garment-capsule-localization-flow` and `style-my-closet` each
+   have one spec and a checked assertion list.
+2. Given two chosen garments, when they are reordered and saved, then the exact name, count and
+   order are checked in the app and in the database.
+3. Given the seeded broken capsule, when it is repaired, then the repair message is required. The
+   old flow treated it as optional.
+4. Given a plain request in Style my closet, when the look is saved and opened, then it contains
+   the garment the test created and names its source.
+5. Negative control: a saved capsule in the wrong order and a look without the new garment each
+   fail.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.12: Community post specs**
+As a member, I want posts, comments and reactions checked on the standalone app, so that Community
+works with the keyboard open.
+**Acceptance Criteria**
+
+1. Given the four flows, when they are ported, then `community-feed`, `community-comments`,
+   `community-reactions` and `community-share-card-face-cover` each have one spec and a checked
+   assertion list.
+2. Given text fields, when text is added in parts, then the counters are checked after each part,
+   with the keyboard proven open.
+3. Given a reaction, when it is added, changed, reloaded and removed, then all four counts are
+   checked each time and end where they started.
+4. Given the face-cover flow, when it runs on the standalone Android app, then both faces are
+   covered and the edited native image can be shared. The old check that sharing is unavailable in
+   Expo Go is retired under owner decision 2.
+5. Given shared community rows, when the test fails halfway, then the seeded post, comments and
+   counts are restored.
+6. Negative control: a wrong count after reload and an uncovered face each fail.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.13: Spotlight, sponsor and shopping specs**
+As a member, I want partner links and disclosures checked on the standalone app, so that I always
+see who pays for a link.
+**Acceptance Criteria**
+
+1. Given the four flows, when they are ported, then `community-spotlight`,
+   `community-sponsored-highlights`, `home-spotlight-teaser` and `commerce-affiliate` each have
+   one spec and a checked assertion list.
+2. Given a disclosure and its button, when both show, then measured positions prove the disclosure
+   comes first.
+3. Given a partner link, when it opens, then the browser shows the partner host and the app
+   returns with no error.
+4. Given the shopping opt-out, when the app restarts with its cache and again with cleared data,
+   then the offer is hidden both times, and it returns after opting in.
+5. Given the teaser, when the member returns by tab and by Android back, then one focus request is
+   recorded each time.
+6. Negative control: a missing disclosure and an offer shown after opt-out each fail.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.14: Premium specs**
+As a paying member, I want Premium screens checked on the standalone app, so that I get what I
+paid for and free members see honest limits.
+**Acceptance Criteria**
+
+1. Given the seven flows, when they are ported, then `premium-planner`, `premium-planner-week`,
+   `premium-subscription`, `premium-theme-gallery`, `premium-theme-locked`, `palette-advisor` and
+   `palette-advisor-entitled` each have one spec and a checked assertion list.
+2. Given an entitled member, when the first day is reshuffled, then the database holds seven days
+   in a row and only day one changed, once.
+3. Given consent for color advice, when it is granted, then the active consent row exists.
+4. Given no store key in the test build, when the Premium section opens, then the unavailable
+   message shows and no buy or restore button exists. The purchases module loads in a standalone
+   app, so the test proves the missing key is the reason.
+5. Negative control: an entitlement removed before the test and a missing consent row each fail.
+   **Prerequisites:** CC-10.3, CC-10.4 and CC-10.8.
+
+**Story CC-10.15: Make Mobilewright the pull request gate**
+As a developer, I want Mobilewright to decide my pull request once it has earned that, so that
+native checks finish sooner and stay as strict.
+**Acceptance Criteria**
+
+1. Given the lane from CC-10.8, when a pull request changes `apps/mobile`, `apps/api`, Supabase or
+   shared files, then every accepted spec runs and a failure turns the required `gate` check red.
+2. Given a spec, when it joins the gate, then it has its checked assertion list, its negative
+   control and 10 of 10 on fresh emulators with no other test tool beside it. A spec without that
+   record fails the coverage check.
+3. Given a root flow that is not ported, when the coverage check runs, then the flow is listed as
+   pending with the story that brings it. Later port stories add their specs without editing the
+   lane.
+4. Given gated runs, when time is measured, then each job ends within 20 minutes, p95 of each job
+   is at most 17 minutes and the job minutes of a full run are recorded.
+5. Given two planted product bugs, one in sign-in and one in saving, when the gate runs, then it
+   turns red at the matching assertion. The port stories do the same for navigation (CC-10.9) and
+   entitlement (CC-10.14).
+6. Negative control: a skipped lane on an app change, a missing shard and a spec outside the
+   coverage list each turn the gate red.
+   **Prerequisites:** CC-10.3 and CC-10.8.
+
+**Story CC-10.16: Shared native sign-in**
+As the maintainer of the nightly lanes, I want one sign-in and app-opening step used by every
+native journey, so that the step that breaks the nightly today is fixed in one place.
+**Acceptance Criteria**
+
+1. Given a native journey, when it opens the app, sets the language or signs in, then it calls the
+   shared Mobilewright steps, on the debug client and on the Release build.
+2. Given a native job that was made manual when Maestro left automatic CI, when its journey runs on
+   Mobilewright, then the job installs only Mobilewright. The story that moves the journey turns the
+   nightly schedule of that job back on after three green manual runs in a row.
+3. Given account deletion, when it runs on Android and iOS, then request, code, confirm, receipt
+   and signed-out Home are checked, and the database shows the deletion request.
+4. Given `signin-request` lost its driver in three recorded nightlies, when the new sign-in runs
+   100 times on the API 36 debug client, then at most one fails and each failure has a cause.
+5. Given the account deletion journey, when three manual runs in a row pass, then it has a nightly
+   job of its own that does not wait for the live font job.
+6. Negative control: a wrong code and a stopped auth proxy each fail at the code step.
+   **Prerequisites:** CC-10.3, CC-10.5 and CC-10.6.
+
+**Story CC-10.17: Share card native journeys**
+As a member, I want saving and sharing a look checked on real system screens, so that the picture
+I send is the picture I approved.
+**Acceptance Criteria**
+
+1. Given the `maestro/story68` cases, when they move, then a table lists every suite, API level
+   and case with its new step, including permission, cancel, failure, retry, watermark, face
+   cover, large text and background cases.
+2. Given Android API 32 and 36, when the lanes run, then every original picture, hash, cache and
+   receiver check still runs on the same evidence.
+3. Given the iOS suites, when they are ported, then they pass on a local simulator, and in CI only
+   as the CC-10.5 rule allows.
+4. Given the Expo Go journey, when owner decision 2 stands, then its two flows are retired with
+   their job.
+5. Given three manual runs in a row pass, when the story merges, then the Android lanes run nightly
+   again on Mobilewright.
+6. Negative control: a changed picture, a lost permission message and a late success message each
+   fail.
+   **Prerequisites:** CC-10.16.
+
+**Story CC-10.18: Notification and TalkBack journeys**
+As a member, I want notification taps and spoken focus checked, so that alerts open the right
+place for everyone.
+**Acceptance Criteria**
+
+1. Given the `maestro/story65` journeys, when they move, then permission, warm, background and
+   closed-app taps, session restore, sign-out and account switch are each checked on Android.
+2. Given iOS notification taps, when they are ported, then they pass on a local simulator, and in
+   CI only as the CC-10.5 rule allows.
+3. Given the `maestro/story67` TalkBack journey, when TalkBack is on, then focus lands on the
+   teaser and the recorded accessibility events match the old evidence.
+4. Given three manual runs in a row pass, when the story merges, then the Android notification job
+   runs nightly again on Mobilewright.
+5. Negative control: a notification for another member and a lost focus request each fail.
+   **Prerequisites:** CC-10.16.
+
+**Story CC-10.19: Google sign-in, timeout and compatibility journeys**
+As a member, I want Google sign-in and slow networks checked, so that I can get in and understand
+what went wrong.
+**Acceptance Criteria**
+
+1. Given the eleven Google journeys, when they move, then new, existing, teen, under-13, cancel,
+   relaunch, Android back, off-switch and preview conversion cases each keep their database
+   checks.
+2. Given an API that never answers, when Home loads, then the 15 s limit ends the request and
+   Retry waits again. Timing is measured by the test clock.
+3. Given iOS compatibility, when the first screen check runs, then it accepts only the screens
+   listed today.
+4. Given these lanes used a development token, when they move, then the timeout lane signs in for
+   real before the network is held.
+5. Given three manual runs in a row pass, when the story merges, then the two Android jobs run
+   nightly again on Mobilewright.
+6. Negative control: an answered request, a wrong age result and a cancelled chooser that signs in
+   each fail.
+   **Prerequisites:** CC-10.16.
+
+**Story CC-10.20: Live font and memory journeys**
+As a member who changes text size, I want the open screen to follow without clipping or growing
+memory, so that the app stays readable.
+**Acceptance Criteria**
+
+1. Given the live font proof, when it moves, then all eight Android legs and the iOS legs keep
+   their screens, mount markers, text clip check and evidence manifest.
+2. Given the text clip fixture, when it opens, then the healthy sample passes and the broken
+   sample fails, as today.
+3. Given the memory journey, when it repeats for 30 minutes, then the samples and limits are the
+   same, and driver memory is excluded from the app's numbers.
+4. Given the control and candidate builds, when memory is measured, then both use Mobilewright in
+   the same run, two paired runs agree within 5%, and the new baseline is recorded with the reason.
+5. Given three manual runs in a row pass, when the story merges, then both journeys run nightly
+   again. The memory job uploads `android-memory-<attempt>` from `android-native.yml` on main, and
+   `scripts/ci/nightly-memory.mjs` reads it and refuses a release over the limit.
+6. Negative control: the clipped sample and an app that remounts on a text size change each fail.
+   **Prerequisites:** CC-10.16.
+
+**Story CC-10.21: Test Store and upgrade journeys**
+As a member who pays or updates the app, I want purchases and upgrades checked, so that I keep my
+plan and my data.
+**Acceptance Criteria**
+
+1. Given the Test Store legs, when they move, then success, webhook, cancel, failure, unsynced,
+   restore and rejected restore keep their server checks.
+2. Given the upgrade legs, when they move, then session, language, theme, cached outfit and links
+   survive the install over the older app.
+3. Given an older app version, when the driver opens it, then every step the old app needs still
+   works on that version.
+4. Given the store keys, when evidence is uploaded, then the scan proves no key is present.
+5. Given three manual runs in a row pass, when the story merges, then the Android jobs run nightly
+   again on Mobilewright.
+6. Negative control: a purchase without a webhook and an upgrade that loses the session each fail.
+   **Prerequisites:** CC-10.16.
+
+**Story CC-10.22: Close the Maestro case study**
+As a maintainer, I want the old flows kept as a labelled case study that costs no CI time, so that
+we run one native test system and can still compare the two.
+**Acceptance Criteria**
+
+1. Given all 41 root flows and every native journey, when the coverage check runs, then each is
+   replaced or retained with a reason, and none is pending.
+2. Given a search of the workflows, when this story lands, then no job that starts by itself
+   installs or runs Maestro, and no cache or scheduled download serves it.
+3. Given `maestro/` and its runners, when a reader opens them, then a short note says they are kept
+   as a case study, that nothing runs them, which spec replaced each flow and which commit last ran
+   them in CI.
+4. Given unit tests that cover only Maestro runners, when CI runs, then they no longer cost time
+   there. Modules that Mobilewright uses keep their tests under a neutral name.
+5. Given the development token, when no live test needs it, then `EXPO_PUBLIC_E2E_ACCESS_TOKEN*`
+   and the two fixture photo buttons leave the app, unless CC-10.4 kept a button for isolated
+   builds. The case study note says the old flows need that commit's app.
+6. Negative control: the coverage check fails when one replaced spec is deleted, and the workflow
+   check fails when an automatic job calls a Maestro runner.
+   **Prerequisites:** CC-10.7 and CC-10.9 to CC-10.21.
+
+**Delivery order**
+
+Wave 0: CC-10.1 and CC-10.2. Wave 1: CC-10.3, CC-10.4 and CC-10.5, then CC-10.8, CC-10.6 and
+CC-10.7. CC-10.15 follows CC-10.8 and CC-10.3 at once. Checkpoint. Wave 2: CC-10.16, CC-10.9 and
+CC-10.10, then CC-10.20 as soon as CC-10.16 merges, because it brings back the memory check before
+mobile releases, then CC-10.14, CC-10.11, CC-10.12 and CC-10.13. Wave 3: CC-10.17, CC-10.18, CC-10.19
+and CC-10.21. Wave 4: CC-10.22 alone. At most three stories are open at once.
+
+---
+
 ## UX Design alignment updates (2025-11-10)
 
 **New stories added**
@@ -2359,9 +2846,9 @@ As a member, I want one review screen for imported pieces, so that I choose what
 
 ## Summary
 
-- **Epics:** 9 (including Epic 0: Platform Foundation)
-- **Stories:** 108 in this document (14 Epic 0 infrastructure + 94 feature stories, including 34 in
-  Epic 7 and 14 in Epic 8)
+- **Epics:** 11 (Epic 0 to Epic 10)
+- **Stories:** 135 in this document (14 in Epic 0, 34 in Epic 7, 17 in Epic 8, 2 in Epic 9, 22 in
+  Epic 10 and the rest in Epics 1 to 6)
 - **Epic 6 tracker:** four ready stories, CC-6.15b to CC-6.15e, one per Expo SDK step.
 - **Sequential dependency chains:** Epic 0 → all other epics (critical path); Epic 6 chains are listed under Parallelization hints
 - **Estimated cadence:** Sprint 0 and Phases 1 to 3 are complete. Size Epic 7 lane by lane as each lane starts.

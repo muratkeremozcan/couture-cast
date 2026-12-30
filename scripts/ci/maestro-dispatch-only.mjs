@@ -1,0 +1,303 @@
+// Owner rule, 2026-12-29: no pull request, push or schedule starts a job that installs or runs
+// Maestro. The flows, runners and jobs stay in the repository and start by manual dispatch only,
+// while Epic 10 moves the native tests to Mobilewright.
+//
+// Many jobs never name Maestro in their YAML: they run a .sh or .mjs file that does. So for each
+// step this follows the files its text names, the files those name, spawn or import, and the npm
+// scripts and local composite actions on the way. A step that reaches Maestro is allowed when the
+// workflow starts by dispatch alone, or when its job or the step itself requires a dispatch.
+//
+// Limits: a script path built at run time from variables is not followed, and neither is the list
+// of unit tests scripts/ci/node-test-gate.mjs discovers, which drive no device.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parse } from 'yaml'
+import { requiresTerm } from './cache-policy.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const DISPATCH = 'workflow_dispatch'
+const DISPATCH_TEST =
+  /^(?:github\.event_name\s*==\s*'workflow_dispatch'|'workflow_dispatch'\s*==\s*github\.event_name)$/
+
+/**
+ * Text that installs the Maestro CLI or launches it: the installer, the CLI's directory, the
+ * helpers of scripts/maestro-version.mjs that locate it, a `maestro` subcommand, or a process
+ * started with 'maestro' as its program.
+ */
+const USES_MAESTRO = [
+  /maestro-install\.mjs|\bmaestro:install\b|get\.maestro\.mobile\.dev/,
+  /\.maestro\/bin/,
+  /\b(?:MAESTRO_BIN|resolveMaestroBin)\b/,
+  /\bnpx\s+(?:--?[\w-]+\s+)*maestro\b/,
+  /(?:^|[\s"'`/;&|(])maestro"?\s+(?:--?[\w-]+\s+(?:"?\$?[\w{}-]+"?\s+)?)*(?:test|check-syntax|hierarchy|studio|record|cloud|start-device)\b/m,
+  /\b(?:run|child|spawn\w*|exec\w*)\(\s*['"]maestro['"]/,
+  /(?:\?\?|\?|:)\s*['"]maestro['"]/,
+]
+
+/** Files that match the text above and start nothing: this rule and the CLI's own locator. */
+const NEVER_LAUNCH = new Set([
+  'scripts/ci/maestro-dispatch-only.mjs',
+  'scripts/maestro-version.mjs',
+])
+
+/**
+ * Runners with commands that never touch Maestro. The browser lane and the Mobilewright jobs call
+ * run-story68-native.mjs for these; any other command of it, or one this cannot read, counts.
+ */
+export const MAESTRO_FREE_COMMANDS = Object.freeze({
+  'scripts/run-story68-native.mjs': Object.freeze([
+    'serve',
+    'metro',
+    'prebuild',
+    'build',
+    'share-receive-build',
+    'a11y-build',
+  ]),
+})
+
+const SOURCE = /\.(?:mjs|cjs|js|sh|ts)$/
+const TOKEN = /[\w@.\-/]+\.(?:mjs|cjs|js|sh|ts)\b/g
+const TOP = /(?:^|\/)((?:scripts|apps|packages|mobilewright|playwright|tools)\/.*)$/
+
+const withoutComments = (text) =>
+  String(text ?? '')
+    .split('\n')
+    .filter((line) => !/^\s*(?:#|\/\/|\/?\*(?:[\s*/]|$))/.test(line))
+    .join('\n')
+
+/** Every string inside a YAML value. */
+function strings(value) {
+  if (typeof value === 'string') return [value]
+  if (value && typeof value === 'object') return Object.values(value).flatMap(strings)
+  return []
+}
+
+/** The files of the repository, read once each. `overlay` adds or replaces files for a test. */
+export function repository(directory = root, overlay = {}) {
+  const cache = new Map()
+  const read = (file) => {
+    if (file in overlay) return overlay[file]
+    if (!cache.has(file)) {
+      const full = path.join(directory, file)
+      const found = fs.existsSync(full) && fs.statSync(full).isFile()
+      cache.set(file, found ? fs.readFileSync(full, 'utf8') : null)
+    }
+    return cache.get(file)
+  }
+  const list = (dir) => {
+    const full = path.join(directory, dir)
+    return fs.existsSync(full) ? fs.readdirSync(full) : []
+  }
+  const scripts = new Map()
+  const manifests = [
+    'package.json',
+    'mobilewright/package.json',
+    ...['apps', 'packages'].flatMap((dir) =>
+      list(dir).map((name) => `${dir}/${name}/package.json`)
+    ),
+  ]
+  for (const manifest of manifests)
+    for (const [name, body] of Object.entries(
+      JSON.parse(read(manifest) ?? '{}').scripts ?? {}
+    ))
+      scripts.set(name, [
+        ...(scripts.get(name) ?? []),
+        { body, base: path.dirname(manifest) },
+      ])
+  return { read, scripts }
+}
+
+/** The command words a text passes to `file`, or null when one of its uses cannot be read. */
+function commandsFor(text, file) {
+  const name = path.basename(file).replace(/[.]/g, '\\.')
+  const words = []
+  const uses = [...text.matchAll(new RegExp(`${name}(?<after>[^\\n]*)`, 'g'))]
+  for (const { index, groups } of uses) {
+    const word = /^['"]?\s*,?\s*['"]?([a-z][\w-]*)/.exec(groups.after)?.[1]
+    if (word) {
+      words.push(word)
+      continue
+    }
+    // `const native = 'scripts/x.mjs'`, then `[native, 'serve', ...]` at every use.
+    const line = text.slice(text.lastIndexOf('\n', index) + 1, index)
+    const variable = /\bconst (\w+) = ['"][^'"]*$/.exec(line)?.[1]
+    if (!variable) return null
+    const mentions = [
+      ...text.matchAll(new RegExp(`\\b${variable}\\b(?<rest>[^\\n]*)`, 'g')),
+    ]
+    for (const { index: at, groups: use } of mentions) {
+      if (at >= index - line.length && at < index) continue
+      const passed = /^\s*,\s*['"]([a-z][\w-]*)['"]/.exec(use.rest)?.[1]
+      if (!passed) return null
+      words.push(passed)
+    }
+  }
+  return words
+}
+
+/** The repository files a text names, to spawn or to import. `base` is the directory it runs in. */
+function referencedFiles(text, base, repo) {
+  const found = new Set()
+  const add = (candidate) => {
+    const file = path.normalize(candidate)
+    if (SOURCE.test(file) && !file.startsWith('..') && repo.read(file) !== null)
+      found.add(file)
+  }
+  // path.join(root, 'scripts', 'ci', 'x.mjs') names scripts/ci/x.mjs.
+  for (const body of [text, text.replace(/['"],\s*['"]/g, '/')])
+    for (const [token] of body.matchAll(TOKEN)) {
+      const fromTop = TOP.exec(token)?.[1]
+      if (fromTop) add(fromTop)
+      add(path.join(base, token))
+    }
+  return [...found].filter((file) => {
+    const free = MAESTRO_FREE_COMMANDS[file]
+    if (!free) return true
+    const commands = commandsFor(text, file)
+    return commands === null || commands.some((command) => !free.includes(command))
+  })
+}
+
+/**
+ * The npm scripts a text runs, from every package.json that defines the name. npm also runs the
+ * script's pre and post hooks unless `--ignore-scripts` turns them off. Words after `--` are the
+ * script's own arguments, except the first one when no script is named before it.
+ */
+function npmScripts(text, repo) {
+  return [...text.matchAll(/\bnpm\s+([^\n;&|]*)/g)].flatMap(([, rest]) => {
+    const all = rest.split(/\s+/).map((word) => word.replace(/^(['"])(.*)\1$/, '$2'))
+    const end = all.includes('--') ? all.indexOf('--') : all.length
+    const options = all.slice(0, end)
+    const named = options.some((word) => repo.scripts.has(word))
+    const words = named ? options : [...options, ...all.slice(end + 1, end + 2)]
+    const hooks = !options.some((word) => /^--ignore-scripts(?:=true)?$/.test(word))
+    return words.flatMap((word) => {
+      const own = repo.scripts.get(word) ?? []
+      if (!hooks) return own
+      const bases = new Set(own.map(({ base }) => base))
+      return [`pre${word}`, word, `post${word}`].flatMap((name) =>
+        (repo.scripts.get(name) ?? []).filter(({ base }) => bases.has(base))
+      )
+    })
+  })
+}
+
+/** The chain of files from a text to Maestro, `[]` when the text itself uses it, or null. */
+export function maestroPath(text, base, repo) {
+  const seen = new Set()
+  const queue = [{ text: withoutComments(text), base, chain: [] }]
+  while (queue.length > 0) {
+    const { text: body, base: directory, chain } = queue.shift()
+    if (USES_MAESTRO.some((pattern) => pattern.test(body))) return chain
+    for (const script of npmScripts(body, repo)) {
+      const key = `npm:${script.base}:${script.body}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      queue.push({ text: script.body, base: script.base, chain: [...chain, script.body] })
+    }
+    for (const file of referencedFiles(body, directory, repo)) {
+      if (seen.has(file) || NEVER_LAUNCH.has(file)) continue
+      seen.add(file)
+      queue.push({
+        text: withoutComments(repo.read(file)),
+        base: path.dirname(file),
+        chain: [...chain, file],
+      })
+    }
+  }
+  return null
+}
+
+/**
+ * How one step reaches Maestro, through its action, its text or a local composite action.
+ * `directory` is the default a `run` step without its own working directory starts in.
+ */
+function stepPath(step, repo, directory = '.') {
+  const uses = String(step.uses ?? '')
+  if (/maestro/i.test(uses.replace(/^\.\/.*/, ''))) return [uses]
+  const base = step['working-directory'] ?? (step.run ? directory : '.')
+  // The step's name and condition start nothing.
+  const text = strings({ ...step, name: '', if: '', uses: '' }).join('\n')
+  const own = maestroPath(text, base, repo)
+  if (own) return own
+  if (!uses.startsWith('./')) return null
+  const action = ['action.yml', 'action.yaml']
+    .map((name) => path.join(uses, name))
+    .find((file) => repo.read(file) !== null)
+  if (!action) return null
+  // A composite action's own steps ignore the caller's default directory.
+  for (const inner of parse(repo.read(action))?.runs?.steps ?? []) {
+    const nested = stepPath(inner, repo)
+    if (nested) return [action, ...nested]
+  }
+  return null
+}
+
+const eventsOf = (workflow) => {
+  const on = workflow?.on ?? workflow?.[true]
+  if (typeof on === 'string') return [on]
+  return Array.isArray(on) ? on : Object.keys(on ?? {})
+}
+/** The working directory a job or a workflow sets for its `run` steps. */
+const defaultDirectory = (holder) => holder?.defaults?.run?.['working-directory']
+
+/** Whether a job's or a step's `if` can hold only on a manual dispatch. */
+export const requiresDispatch = (condition) => requiresTerm(condition, DISPATCH_TEST)
+
+/**
+ * Every step that installs or runs Maestro, with how it gets there and whether it can start only by
+ * manual dispatch. A `workflow_call` counts as an automatic start: its caller decides the event.
+ */
+export function maestroSteps(workflows, repo) {
+  const rows = []
+  for (const [file, workflow] of Object.entries(workflows)) {
+    const events = eventsOf(workflow)
+    const byHand = events.length > 0 && events.every((event) => event === DISPATCH)
+    for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+      const directory = defaultDirectory(job) ?? defaultDirectory(workflow)
+      for (const [index, step] of (job.steps ?? []).entries()) {
+        const via = stepPath(step, repo, directory)
+        if (!via) continue
+        rows.push({
+          job: `${file}:${id}`,
+          step: step.name ?? step.uses ?? `step ${index + 1}`,
+          via,
+          dispatchOnly: byHand || requiresDispatch(job.if) || requiresDispatch(step.if),
+        })
+      }
+    }
+  }
+  return rows
+}
+
+/** One line for each Maestro step that a pull request, a push or a schedule could start. */
+export const maestroDispatchProblems = (workflows, repo) =>
+  maestroSteps(workflows, repo)
+    .filter(({ dispatchOnly }) => !dispatchOnly)
+    .map(
+      ({ job, step, via }) =>
+        `${job} "${step}" uses Maestro${via.length ? ` through ${via.join(' > ')}` : ''}, so it needs if: github.event_name == '${DISPATCH}'`
+    )
+
+/** Every workflow of the repository by file name. */
+export function loadWorkflows(directory = root) {
+  const dir = path.join(directory, '.github/workflows')
+  return Object.fromEntries(
+    fs
+      .readdirSync(dir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .map((file) => [file, parse(fs.readFileSync(path.join(dir, file), 'utf8'))])
+  )
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
+) {
+  const problems = maestroDispatchProblems(loadWorkflows(), repository())
+  if (problems.length > 0) {
+    console.error(problems.join('\n'))
+    process.exitCode = 1
+  } else console.log('Every Maestro job starts by manual dispatch only.')
+}

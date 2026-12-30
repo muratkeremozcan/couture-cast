@@ -2,9 +2,10 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-55-expo-sdk-58-upgrade-for-live-font-scale-layout
 // Story 6.15 D6, with the owner rule of 2026-11-13: no macOS job runs on a pull request or a
 // merge (pr-job-ceilings.test.mjs fails any). pr-apple-native.yml runs the Foundation-only Swift
-// rules and the iOS flow syntax on Linux, each on its own lane, and every Swift test step fails
-// when nothing ran. The watchOS suite runs only on macOS, nightly in watchos-native.yml, with
-// WATCHOS_REQUIRE_BUILD=1, so its native builds can never be skipped in silence.
+// rules on Linux on their own lane, and every Swift test step fails when nothing ran. Its iOS flow
+// syntax job uses Maestro, so it starts by hand only (owner, 2026-12-29). The
+// watchOS suite runs only on macOS, nightly in watchos-native.yml, with WATCHOS_REQUIRE_BUILD=1, so
+// its native builds can never be skipped in silence.
 // Learning path Step 118: GitHub Actions cache budget.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 import assert from 'node:assert/strict'
@@ -364,7 +365,7 @@ describe('the watchOS suite under WATCHOS_REQUIRE_BUILD', () => {
 })
 
 // TEA SL-04: the checks that fit a pull request run on Linux there, beside ios-native-jobs.yml.
-describe('the iOS checks shifted onto Linux pull request jobs', () => {
+describe('the iOS checks shifted onto Linux jobs', () => {
   const jobs = workflows['pr-apple-native.yml'].jobs
 
   test('swift-linux runs the header semantics controls', () => {
@@ -378,9 +379,10 @@ describe('the iOS checks shifted onto Linux pull request jobs', () => {
     assert.match(script, /LinuxShims\/CoreGraphics\/CoreGraphics\.swift/)
   })
 
-  test('ios-flow-syntax checks the iOS flows with the pinned CLI on its own lane', () => {
+  test('ios-flow-syntax checks the iOS flows with the pinned CLI, by hand only', () => {
     const job = jobs['ios-flow-syntax']
-    assert.equal(job.if, lane('ios-flow-syntax'))
+    assert.equal(job.if, "github.event_name == 'workflow_dispatch'")
+    assert.equal(job.needs, undefined, 'a dispatch waits for no lane plan')
     assert.equal(job['runs-on'], 'ubuntu-latest')
     assert.ok(job['timeout-minutes'] <= 20)
     const runs = job.steps.map((row) => row.run ?? '')

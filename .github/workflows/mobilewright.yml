@@ -2,7 +2,7 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-118-github-actions-cache-budget
 # Learning path Step 130: Native tests with Mobilewright.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
-# Runs the Mobilewright specs on a standalone Android build. The Maestro suite still gates PRs.
+# Runs the Mobilewright specs on a standalone Android build. The Maestro suite runs by hand only.
 name: Mobilewright
 
 on:

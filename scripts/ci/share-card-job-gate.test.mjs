@@ -5,8 +5,9 @@ import { spawnSync } from 'node:child_process'
 import { describe, test } from 'node:test'
 import {
   assertShareCardJobs,
+  automaticEvents,
+  automaticShareCardJobs,
   laneJobName,
-  pullRequestShareCardJobs,
   requiredShareCardJobs,
   shareCardLane,
 } from './share-card-job-gate.mjs'
@@ -17,10 +18,10 @@ const results = (override = {}) =>
     requiredShareCardJobs.map((name) => [name, { result: override[name] ?? 'success' }])
   )
 const deviceLanes = requiredShareCardJobs.filter(
-  (name) => !pullRequestShareCardJobs.includes(name)
+  (name) => !automaticShareCardJobs.includes(name)
 )
-// On a pull request the device lanes are skipped by their job-level condition.
-const pullRequestResults = (override = {}) =>
+// On an automatic event the device lanes are skipped by their job-level condition.
+const automaticResults = (override = {}) =>
   results(
     Object.fromEntries([
       ...deviceLanes.map((name) => [name, 'skipped']),
@@ -28,8 +29,8 @@ const pullRequestResults = (override = {}) =>
     ])
   )
 // The lanes job's plan for a pull request whose diff runs, or skips, the browser lane.
-const browserRuns = { [shareCardLane]: true, maestro: false }
-const browserSkipped = { [shareCardLane]: false, maestro: true }
+const browserRuns = { [shareCardLane]: true, 'web-e2e': false }
+const browserSkipped = { [shareCardLane]: false, 'web-e2e': true }
 // The workflow's needs always include the lanes job; a test that names no lanes result gets a
 // successful one, as every run where the plan exists does.
 const withLanes = (value) => {
@@ -74,8 +75,11 @@ describe('share-card aggregate job gate', () => {
   })
 
   test('passes only when every required job succeeded', () => {
-    assert.deepEqual(assertShareCardJobs(results(), 'schedule'), requiredShareCardJobs)
-    const ok = cli(JSON.stringify(results()), 'schedule')
+    assert.deepEqual(
+      assertShareCardJobs(results(), 'workflow_dispatch'),
+      requiredShareCardJobs
+    )
+    const ok = cli(JSON.stringify(results()), 'workflow_dispatch')
     assert.equal(ok.status, 0, ok.stderr)
     assert.match(ok.stdout, /Required share-card jobs passed/)
   })
@@ -85,10 +89,10 @@ describe('share-card aggregate job gate', () => {
       test(`${outcome} ${name} fails the helper and the CLI`, () => {
         const value = results({ [name]: outcome })
         assert.throws(
-          () => assertShareCardJobs(value, 'schedule'),
+          () => assertShareCardJobs(value, 'workflow_dispatch'),
           new RegExp(`failed: ${name}$`)
         )
-        const run = cli(JSON.stringify(value), 'schedule')
+        const run = cli(JSON.stringify(value), 'workflow_dispatch')
         assert.equal(run.status, 1)
         assert.ok(run.stderr.includes(name))
       })
@@ -99,19 +103,25 @@ describe('share-card aggregate job gate', () => {
       const value = results()
       delete value[name]
       assert.throws(
-        () => assertShareCardJobs(value, 'schedule'),
+        () => assertShareCardJobs(value, 'workflow_dispatch'),
         /share_card_job_results_invalid/
       )
-      assert.equal(cli(JSON.stringify(value), 'schedule').status, 1)
+      assert.equal(cli(JSON.stringify(value), 'workflow_dispatch').status, 1)
     })
 
   test('an empty result of any required job fails', () => {
     for (const name of requiredShareCardJobs) {
       const value = results()
       value[name] = {}
-      assert.throws(() => assertShareCardJobs(value, 'schedule'), new RegExp(name))
+      assert.throws(
+        () => assertShareCardJobs(value, 'workflow_dispatch'),
+        new RegExp(name)
+      )
       value[name] = null
-      assert.throws(() => assertShareCardJobs(value, 'schedule'), new RegExp(name))
+      assert.throws(
+        () => assertShareCardJobs(value, 'workflow_dispatch'),
+        new RegExp(name)
+      )
     }
   })
 
@@ -126,7 +136,7 @@ describe('share-card aggregate job gate', () => {
       '',
       undefined,
     ]) {
-      const run = cli(raw, 'schedule')
+      const run = cli(raw, 'workflow_dispatch')
       assert.equal(run.status, 1)
       assert.equal(run.stderr.trim(), 'share_card_job_results_invalid')
       assert.equal(run.stdout.includes(secret) || run.stderr.includes(secret), false)
@@ -136,13 +146,13 @@ describe('share-card aggregate job gate', () => {
   test('a success lookalike does not pass', () => {
     for (const result of ['Success', 'success ', 'successful', true, 1])
       assert.throws(() =>
-        assertShareCardJobs(results({ 'original-resource': result }), 'schedule')
+        assertShareCardJobs(results({ 'original-resource': result }), 'workflow_dispatch')
       )
   })
 
   describe('pull_request', () => {
     test('only the browser lane runs on a pull request', () => {
-      assert.deepEqual([...pullRequestShareCardJobs], ['browser-acceptance'])
+      assert.deepEqual([...automaticShareCardJobs], ['browser-acceptance'])
       assert.deepEqual(deviceLanes.sort(), [
         'android36-controls',
         'android36-interaction',
@@ -157,17 +167,17 @@ describe('share-card aggregate job gate', () => {
 
     test('passes when the browser lane succeeded and every device lane was skipped', () => {
       assert.deepEqual(
-        assertShareCardJobs(pullRequestResults(), 'pull_request', browserRuns),
+        assertShareCardJobs(automaticResults(), 'pull_request', browserRuns),
         requiredShareCardJobs
       )
-      const ok = cli(JSON.stringify(pullRequestResults()), 'pull_request', browserRuns)
+      const ok = cli(JSON.stringify(automaticResults()), 'pull_request', browserRuns)
       assert.equal(ok.status, 0, ok.stderr)
       assert.match(ok.stdout, /Required share-card jobs passed/)
     })
 
     for (const outcome of ['failure', 'skipped', 'cancelled']) {
       test(`${outcome} browser-acceptance fails on a pull request`, () => {
-        const value = pullRequestResults({ 'browser-acceptance': outcome })
+        const value = automaticResults({ 'browser-acceptance': outcome })
         assert.throws(
           () => assertShareCardJobs(value, 'pull_request', browserRuns),
           /failed: browser-acceptance$/
@@ -179,7 +189,7 @@ describe('share-card aggregate job gate', () => {
     for (const name of deviceLanes)
       for (const outcome of ['success', 'failure', 'cancelled']) {
         test(`${outcome} ${name} fails on a pull request: it must be skipped`, () => {
-          const value = pullRequestResults({ [name]: outcome })
+          const value = automaticResults({ [name]: outcome })
           assert.throws(
             () => assertShareCardJobs(value, 'pull_request', browserRuns),
             new RegExp(`failed: ${name}$`)
@@ -192,11 +202,11 @@ describe('share-card aggregate job gate', () => {
   describe('the lane plan on a pull request', () => {
     test('names a lane that gates browser-acceptance in this workflow', () => {
       assert.equal(LANES[shareCardLane].workflow, 'pr-share-card-native.yml')
-      assert.deepEqual(LANES[shareCardLane].jobs, [...pullRequestShareCardJobs])
+      assert.deepEqual(LANES[shareCardLane].jobs, [...automaticShareCardJobs])
     })
 
     test('a browser lane the plan skipped passes when it was skipped', () => {
-      const value = pullRequestResults({ 'browser-acceptance': 'skipped' })
+      const value = automaticResults({ 'browser-acceptance': 'skipped' })
       assert.deepEqual(
         assertShareCardJobs(value, 'pull_request', browserSkipped),
         requiredShareCardJobs
@@ -207,7 +217,7 @@ describe('share-card aggregate job gate', () => {
 
     for (const outcome of ['success', 'failure', 'cancelled'])
       test(`a browser lane the plan skipped fails when it reports ${outcome}`, () => {
-        const value = pullRequestResults({ 'browser-acceptance': outcome })
+        const value = automaticResults({ 'browser-acceptance': outcome })
         assert.throws(
           () => assertShareCardJobs(value, 'pull_request', browserSkipped),
           /failed: browser-acceptance$/
@@ -219,7 +229,7 @@ describe('share-card aggregate job gate', () => {
         assert.throws(
           () =>
             assertShareCardJobs(
-              pullRequestResults({ 'browser-acceptance': 'skipped', [name]: 'success' }),
+              automaticResults({ 'browser-acceptance': 'skipped', [name]: 'success' }),
               'pull_request',
               browserSkipped
             ),
@@ -238,7 +248,7 @@ describe('share-card aggregate job gate', () => {
         { [shareCardLane]: 'false' },
       ])
         assert.throws(
-          () => assertShareCardJobs(pullRequestResults(), 'pull_request', plan),
+          () => assertShareCardJobs(automaticResults(), 'pull_request', plan),
           /share_card_lane_plan_invalid/
         )
       for (const raw of ['', `{${secret}`, 'null']) {
@@ -246,7 +256,7 @@ describe('share-card aggregate job gate', () => {
           encoding: 'utf8',
           env: {
             PATH: process.env.PATH,
-            CC68_JOB_RESULTS: withLanes(JSON.stringify(pullRequestResults())),
+            CC68_JOB_RESULTS: withLanes(JSON.stringify(automaticResults())),
             CC68_EVENT_NAME: 'pull_request',
             CC68_LANE_PLAN: raw,
           },
@@ -259,7 +269,7 @@ describe('share-card aggregate job gate', () => {
 
     test('the CLI reads the plan from its own variable and ignores the lanes job result', () => {
       const value = {
-        ...pullRequestResults({ 'browser-acceptance': 'skipped' }),
+        ...automaticResults({ 'browser-acceptance': 'skipped' }),
         [laneJobName]: { result: 'success', outputs: { plan: '{}' } },
       }
       const ok = cli(JSON.stringify(value), 'pull_request', browserSkipped)
@@ -267,37 +277,57 @@ describe('share-card aggregate job gate', () => {
     })
   })
 
-  // Every lane here runs on Linux (the iOS lanes run in ios-native-jobs.yml), so a merge to main
-  // runs and requires all of them.
-  describe('a push requires every lane', () => {
-    test('every lane successful passes on push', () => {
-      assert.deepEqual(assertShareCardJobs(results(), 'push'), requiredShareCardJobs)
-      assert.equal(cli(JSON.stringify(results()), 'push').status, 0)
-    })
+  // Owner, 2026-12-29: the device lanes drive Maestro, so main and the nightly skip them and
+  // require the browser lane alone.
+  for (const event of ['push', 'schedule'])
+    describe(`${event} requires the browser lane and nothing else`, () => {
+      test('passes when the browser lane succeeded and every device lane was skipped', () => {
+        assert.deepEqual(
+          assertShareCardJobs(automaticResults(), event),
+          requiredShareCardJobs
+        )
+        const ok = cli(JSON.stringify(automaticResults()), event)
+        assert.equal(ok.status, 0, ok.stderr)
+      })
 
-    for (const name of deviceLanes)
-      for (const outcome of ['skipped', 'failure'])
-        test(`a ${outcome} ${name} fails on push`, () => {
-          const value = results({ [name]: outcome })
+      for (const outcome of ['failure', 'skipped', 'cancelled'])
+        test(`${outcome} browser-acceptance fails`, () => {
+          const value = automaticResults({ 'browser-acceptance': outcome })
           assert.throws(
-            () => assertShareCardJobs(value, 'push'),
-            new RegExp(`failed: ${name}$`)
+            () => assertShareCardJobs(value, event, browserRuns),
+            /failed: browser-acceptance$/
           )
-          assert.equal(cli(JSON.stringify(value), 'push').status, 1)
+          assert.equal(cli(JSON.stringify(value), event, browserRuns).status, 1)
         })
 
-    test('a plan skipping the browser lane does not excuse it on push', () => {
-      const value = results({ 'browser-acceptance': 'skipped' })
-      assert.throws(
-        () => assertShareCardJobs(value, 'push', browserSkipped),
-        /failed: browser-acceptance$/
-      )
-      assert.equal(cli(JSON.stringify(value), 'push', browserSkipped).status, 1)
-    })
-  })
+      // The plan runs every lane off a pull request; a plan that says otherwise skips nothing.
+      test('a plan skipping the browser lane does not excuse it', () => {
+        const value = automaticResults({ 'browser-acceptance': 'skipped' })
+        assert.throws(
+          () => assertShareCardJobs(value, event, browserSkipped),
+          /failed: browser-acceptance$/
+        )
+        assert.equal(cli(JSON.stringify(value), event, browserSkipped).status, 1)
+      })
 
-  describe('every other event requires every lane', () => {
-    for (const event of ['schedule', 'workflow_dispatch', 'merge_group', undefined])
+      for (const name of deviceLanes)
+        for (const outcome of ['success', 'failure', 'cancelled'])
+          test(`${outcome} ${name} fails: it must be skipped`, () => {
+            const value = automaticResults({ [name]: outcome })
+            assert.throws(
+              () => assertShareCardJobs(value, event),
+              new RegExp(`failed: ${name}$`)
+            )
+            assert.equal(cli(JSON.stringify(value), event).status, 1)
+          })
+    })
+
+  describe('a manual dispatch, and any event the gate does not name, requires every lane', () => {
+    test('the automatic events are pull_request, push and schedule', () => {
+      assert.deepEqual([...automaticEvents], ['pull_request', 'push', 'schedule'])
+    })
+
+    for (const event of ['workflow_dispatch', 'merge_group', undefined])
       for (const name of deviceLanes)
         test(`a skipped ${name} fails on ${event}`, () => {
           const value = results({ [name]: 'skipped' })
@@ -308,39 +338,26 @@ describe('share-card aggregate job gate', () => {
           assert.equal(cli(JSON.stringify(value), event).status, 1)
         })
 
-    for (const event of ['schedule', 'workflow_dispatch'])
-      test(`all lanes successful passes on ${event}`, () => {
-        assert.deepEqual(assertShareCardJobs(results(), event), requiredShareCardJobs)
-        assert.equal(cli(JSON.stringify(results()), event).status, 0)
-      })
-
-    // The plan runs every lane off a pull request; a plan that says otherwise skips nothing.
-    for (const event of ['schedule', 'workflow_dispatch'])
-      test(`a plan skipping the browser lane does not excuse it on ${event}`, () => {
-        assert.throws(
-          () =>
-            assertShareCardJobs(
-              results({ 'browser-acceptance': 'skipped' }),
-              event,
-              browserSkipped
-            ),
-          /failed: browser-acceptance$/
-        )
-        assert.equal(
-          cli(
-            JSON.stringify(results({ 'browser-acceptance': 'skipped' })),
-            event,
-            browserSkipped
-          ).status,
-          1
-        )
-      })
-
-    test('the pull request skip pattern fails without the pull_request event', () => {
-      for (const event of ['push', 'schedule', 'workflow_dispatch', 'Pull_Request', ''])
-        assert.throws(() => assertShareCardJobs(pullRequestResults(), event, browserRuns))
+    test('a plan skipping the browser lane does not excuse it on workflow_dispatch', () => {
+      const value = results({ 'browser-acceptance': 'skipped' })
+      assert.throws(
+        () => assertShareCardJobs(value, 'workflow_dispatch', browserSkipped),
+        /failed: browser-acceptance$/
+      )
       assert.equal(
-        cli(JSON.stringify(pullRequestResults()), undefined, browserRuns).status,
+        cli(JSON.stringify(value), 'workflow_dispatch', browserSkipped).status,
+        1
+      )
+    })
+
+    test('the automatic skip pattern fails on every other event', () => {
+      for (const event of ['workflow_dispatch', 'merge_group', 'Pull_Request', ''])
+        assert.throws(
+          () => assertShareCardJobs(automaticResults(), event, browserRuns),
+          /share_card_required_jobs_failed: original-resource, /
+        )
+      assert.equal(
+        cli(JSON.stringify(automaticResults()), undefined, browserRuns).status,
         1
       )
     })
@@ -354,7 +371,7 @@ describe('the lanes job result (PR 212 review)', () => {
     test(`a ${lanes} lanes job fails the gate even with a readable plan`, () => {
       const run = cli(
         JSON.stringify({
-          ...pullRequestResults({ 'browser-acceptance': 'skipped' }),
+          ...automaticResults({ 'browser-acceptance': 'skipped' }),
           [laneJobName]: { result: lanes },
         }),
         'pull_request',
@@ -367,7 +384,7 @@ describe('the lanes job result (PR 212 review)', () => {
   test('a successful lanes job and a planned skip pass', () => {
     const run = cli(
       JSON.stringify({
-        ...pullRequestResults({ 'browser-acceptance': 'skipped' }),
+        ...automaticResults({ 'browser-acceptance': 'skipped' }),
         [laneJobName]: { result: 'success' },
       }),
       'pull_request',

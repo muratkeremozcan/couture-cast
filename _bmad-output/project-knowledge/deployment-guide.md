@@ -326,9 +326,11 @@ starts an Android production build with `--no-wait`. The hold refuses the build 
 `apps/mobile/release-hold.json` holds the app's SDK (SDK 56's Hermes memory regression) and no
 committed measurement lifts it; the file is required from SDK 56 on. A lift covers every later commit
 on the same Expo, React Native, Reanimated and Worklets, so a release never waits for a measurement.
-The nightly native runs measure `main` and turn red over the limit (10% on Android, 20% on iOS,
-against SDK 55). [nightly-memory.mjs](../../scripts/ci/nightly-memory.mjs) refuses the build while the
-newest result is over it. A new version of those packages needs a new lift, made from a nightly's two
+The memory journey compares `main` with SDK 55 and fails over the limit (10% on Android, 20% on iOS).
+[nightly-memory.mjs](../../scripts/ci/nightly-memory.mjs) refuses the build while the newest result is
+over it. The journey uses Maestro, so since 2026-12-29 it runs by hand only. Once its last result
+expires after seven days, the lift stands and nothing measures newer code. Story CC-10.20 brings the
+nightly measurement back. A new version of those packages needs a new lift, made from a nightly's two
 memory reports with
 [memory-artifact.mjs](../../scripts/ci/memory-artifact.mjs). The workflow does not:
 
@@ -375,9 +377,9 @@ Step 0 (PR #226) stays on SDK 54 and readies the app and CI:
   debuggable, runs the Test Store journey under R8. Release itself runs no R8 on SDK 54; Step 4
   turns on `android.enableMinifyInReleaseBuilds`.
 - **macOS CI shape.** No macOS job runs on a pull request or a merge. iOS and watchOS native run
-  nightly (`ios-native.yml` at 03:23 UTC, with the `ios-live-font` live font-scale proof on the
-  Release test build) and on manual dispatch. The iOS share-card shards, Expo Go and Story 6.5
-  journeys and the iOS 26.5 canary run by hand only: the hosted Mac cannot pass them. Pre-merge iOS
+  nightly and on manual dispatch. The nightly `ios-native.yml` at 03:23 UTC builds the Release app.
+  Every iOS job that uses Maestro runs by hand only (owner decision, 2026-12-29), and so does the iOS
+  26.5 canary. Pre-merge iOS
   evidence is a recorded local run on the pull request's exact head SHA.
   `nightly-mac-retry.yml` repeats a scheduled run's failed jobs, up to three times, when GitHub never
   gave one of them a Mac.

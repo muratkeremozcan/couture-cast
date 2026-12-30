@@ -3,7 +3,7 @@
 // Learning path Step 122: Expo SDK 58 upgrade and live font-scale fix.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 // Story 6.15 (Antigravity r6 P3, TEA ruling): android-native.yml runs the release AAB ABI check,
-// the minifiedDebuggable evidence and the network-timeout flow nightly and on a manual dispatch,
+// the minifiedDebuggable evidence nightly and the Maestro jobs on a manual dispatch,
 // never on a pull request or a merge. Each control below breaks one rule and must be rejected;
 // the committed workflow and script must pass all of them.
 import assert from 'node:assert/strict'
@@ -135,6 +135,13 @@ describe('android-native.yml', () => {
     assert.deepEqual(build.env, { NODE_ENV: 'production' })
   })
 
+  test('runs the Worklets staging suite after the build, whatever the build gave', () => {
+    const job = release(source.workflow)
+    const suite = step(job, (row) => row.id === 'worklets_staging')
+    assert.equal(suite.run, 'node scripts/ci/node-test-gate.mjs worklets-staging')
+    assert.equal(suite.if, "${{ !cancelled() && steps.prebuild.outcome == 'success' }}")
+  })
+
   test('runs the network-timeout flow from the debug client on an emulator', () => {
     const job = network(source.workflow)
     assert.equal(step(job, (row) => row.id === 'client_build').run, CLIENT_BUILD)
@@ -173,6 +180,36 @@ describe('android-native.yml', () => {
       '${{ secrets.EXPO_TOKEN }}'
   })
 
+  rejected(
+    'no Worklets staging suite',
+    /the Worklets staging suite must exist/,
+    (workflow) => {
+      const job = release(workflow)
+      job.steps = job.steps.filter((row) => row.id !== 'worklets_staging')
+    }
+  )
+  // Only the release builds start on their own; every job that drives Maestro starts by hand.
+  rejected(
+    `${RELEASE_JOB} only on a dispatch`,
+    new RegExp(`${RELEASE_JOB}: runs on every nightly`),
+    (workflow) => {
+      release(workflow).if = "github.event_name == 'workflow_dispatch'"
+    }
+  )
+  for (const name of JOBS.filter((job) => job !== RELEASE_JOB))
+    for (const [when, condition] of [
+      ['back in the nightly', undefined],
+      ['on the nightly alone', "github.event_name == 'schedule'"],
+      ['off a dispatch', "github.event_name != 'workflow_dispatch'"],
+    ])
+      rejected(
+        `${name} ${when}`,
+        new RegExp(`${name}: drives Maestro, so it runs on every manual dispatch`),
+        (workflow) => {
+          workflow.jobs[name].if = condition
+        }
+      )
+
   // Each job.
   for (const name of JOBS) {
     const job = (workflow) => workflow.jobs[name]
@@ -186,13 +223,6 @@ describe('android-native.yml', () => {
     rejected(`${name} without a limit`, new RegExp(`${name}: limit must be`), (w) => {
       delete job(w)['timeout-minutes']
     })
-    rejected(
-      `${name} only on a dispatch`,
-      new RegExp(`${name}: runs on every nightly`),
-      (w) => {
-        job(w).if = "github.event_name == 'workflow_dispatch'"
-      }
-    )
     rejected(
       `${name} that may fail`,
       new RegExp(`${name}: failures must remain visible`),
@@ -623,7 +653,7 @@ describe('android-network-timeout.sh', () => {
   })
 })
 
-// Story 6.17 M lane: the Google sign-in flows on the isolated client, nightly and on dispatch.
+// Story 6.17 M lane: the Google sign-in flows on the isolated client, on a manual dispatch.
 // Learning path Step 57: Google sign-in.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-57-google-sign-in
 describe('android-native.yml android-google-sign-in', () => {
@@ -740,7 +770,7 @@ describe('android-native.yml android-google-sign-in', () => {
 
 // Learning path Step 111: Expo SDK 55 upgrade.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
-// Story 6.15b AC3: the live font-scale proof legs, nightly and on dispatch, one per build and
+// Story 6.15b AC3: the live font-scale proof legs, on a manual dispatch, one per build and
 // screen, each uploading its proof only after the secret scan cleared it.
 describe('android-native.yml android-live-font', () => {
   const live = (workflow) => workflow.jobs[LIVE_FONT_JOB]

@@ -7,14 +7,17 @@
 //                            skipped or partial shard, the AC3 live font-scale proof on the Release
 //                            test build (Story 6.15), one leg per screen with a job that fails
 //                            unless every leg passed, and every job proving it checked out `sha`.
-//   ios-native.yml           nightly on main, which may write the caches, and a manual dispatch,
-//                            which saves none: ios-build builds and scans the dispatched commit's
-//                            own client and hands it to the shards and Expo Go as an artifact.
+//   ios-native.yml           nightly on main, for the Release app build alone, and a manual
+//                            dispatch, which runs every job and saves no cache: ios-build builds
+//                            and scans the dispatched commit's own client and hands it to the
+//                            shards and Expo Go as an artifact.
 //   ios-native-canary.yml    by hand, with ios26-canary: the shards and Expo Go on the iOS 26.5
 //                            simulator of macos-26. Only it passes the input, and it gates nothing.
 //
-// ios-shard, ios-expo-go and ios-story65 run by hand only: the hosted Mac never passed them on the
-// latest iOS, and the owner keeps such jobs out of CI (2026-12-25).
+// Every job that drives Maestro runs by hand only (owner, 2026-12-29), and so do ios-build and
+// ios-legacy-build, whose apps only those jobs install. ios-app-build stays nightly without its
+// Maestro launch proof. The hosted Mac never passed ios-shard, ios-expo-go and ios-story65 on the
+// latest iOS (owner, 2026-12-25).
 //
 // The rules check that each control is present, eligible to run (no disabled or bypassable
 // condition) and able to fail its job.
@@ -51,7 +54,7 @@ export const MACOS_JOBS = [
 ]
 // The client and the Release app build on macos-26 with Xcode 26.4 or later, which SDK 56 needs;
 // the shards and Expo Go run that client on macos-15's iOS 18.5 simulator, from Xcode 16.4, and
-// only under the nightly canary on macos-26's iOS 26.5 simulator.
+// only under the canary on macos-26's iOS 26.5 simulator.
 const BUILDER_RUNNER = "${{ inputs.latest-ios && 'xcode-27' || 'macos-26' }}"
 const CONSUMER_RUNNER =
   "${{ inputs.latest-ios && 'xcode-27' || (inputs.ios26-canary && 'macos-26' || 'macos-15') }}"
@@ -98,7 +101,7 @@ export const IOS_CLIENT =
 // one runner). The canary skips the job: it already runs on the canary's iOS 26 simulator.
 export const LIVE_FONT_JOB = 'ios-live-font'
 export const LIVE_FONT_IF =
-  '${{ !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+  "${{ github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}"
 export const IOS_RELEASE_APP =
   '/tmp/cc68-ios-build/Build/Products/Release-iphonesimulator/CoutureCastStory68.app'
 export { LIVE_FONT_SCREENS }
@@ -176,7 +179,7 @@ export const UPGRADE_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 const UPGRADE_JOB_IF =
-  '${{ !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary && ' +
+  "${{ github.event_name == 'workflow_dispatch' && !cancelled() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary && " +
   "(needs.ios-legacy-build.result == 'success' || needs.ios-legacy-build.result == 'failure') }}"
 const UPGRADE_BOOT_IF =
   "${{ !cancelled() && steps.candidate_build.outcome == 'success' && " +
@@ -290,7 +293,7 @@ export const LIVE_FONT_ARTIFACT = {
   'if-no-files-found': 'error',
 }
 export const LIVE_FONT_EVIDENCE_IF =
-  '${{ always() && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}'
+  "${{ always() && github.event_name == 'workflow_dispatch' && !inputs.ipad-evidence && inputs.latest-ios && !inputs.ios26-canary }}"
 export const LIVE_FONT_LEGS_DIRECTORY = '/tmp/ios-live-font'
 export const LIVE_FONT_LEGS_DOWNLOAD = Object.freeze({
   pattern: 'ios-live-font-proof-*',
@@ -319,7 +322,7 @@ export const NIGHTLY_RUN_NAME =
 const IPAD_CALL =
   "${{ github.event_name == 'workflow_dispatch' && inputs.ipad-evidence }}"
 const BUILD_IF =
-  "${{ !inputs.ipad-evidence || (github.event_name == 'workflow_dispatch' && inputs.latest-ios && !inputs.ios26-canary) }}"
+  "${{ github.event_name == 'workflow_dispatch' && (!inputs.ipad-evidence || (inputs.latest-ios && !inputs.ios26-canary)) }}"
 const NORMAL_CLIENT_TIMEOUT = 60
 const IPAD_CLIENT_TIMEOUT = 130
 const CLIENT_TIMEOUT = `\${{ inputs.ipad-evidence && ${IPAD_CLIENT_TIMEOUT} || ${NORMAL_CLIENT_TIMEOUT} }}`
@@ -828,7 +831,7 @@ function nightlyCallProblems(nightly, check) {
   const call = jobs['ios-native']
   check(
     call?.with?.[CANARY_INPUT] === undefined,
-    `ios-native.yml never passes ${CANARY_INPUT}: only the nightly canary runs the iOS 26.5 simulator`
+    `ios-native.yml never passes ${CANARY_INPUT}: only the canary runs the iOS 26.5 simulator`
   )
   check(
     call?.uses === `./${JOBS_WORKFLOW}` &&
@@ -1071,7 +1074,7 @@ function shapeProblems(jobs, check) {
   const { 'ios-build': build, 'ios-shard': shard, 'ios-expo-go': expoGo } = jobs
   check(
     build?.needs === undefined && build?.if === BUILD_IF,
-    'ios-build starts every run, a dispatch included: it alone builds the client'
+    'ios-build starts every dispatch and nothing else: it alone builds the client'
   )
   check(
     jobs['ios-app-build']?.needs === undefined &&
@@ -1495,7 +1498,7 @@ function upgradeProblems(job, check) {
   const at = (predicate) => stepIndex(job, predicate)
   check(
     same(needsList(job), [LEGACY_BUILD_JOB]) && job?.if === UPGRADE_JOB_IF,
-    `${UPGRADE_JOB}: skip only under the canary and allow its own artifact after a failed peer compile`
+    `${UPGRADE_JOB}: run by hand only, skip under the canary and allow its own artifact after a failed peer compile`
   )
   check(
     steps(job)[0]?.with?.['fetch-depth'] === 0,
@@ -1926,17 +1929,17 @@ function latestLaunchProblems(job, check) {
   check(
     maestro?.run === 'node scripts/maestro-install.mjs' &&
       maestro.if ===
-        "${{ !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}" &&
+        "${{ github.event_name == 'workflow_dispatch' && !cancelled() && inputs.latest-ios && steps.app_build.outcome == 'success' }}" &&
       latest?.run === LATEST_IOS_RUN &&
       latest.if ===
-        "${{ !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
+        "${{ github.event_name == 'workflow_dispatch' && !cancelled() && inputs.latest-ios && steps.compat_maestro.outcome == 'success' }}" &&
       Number.isInteger(latest['timeout-minutes']) &&
       at((step) => step.id === 'compat_maestro') <
         at((step) => step.id === 'latest_ios') &&
       at((step) => step.id === 'app_build') <
         at((step) => step.id === 'compat_maestro') &&
       !steps(job).some((step) => /min-launch/.test(step.run ?? '')),
-    'ios-app-build: launch the Release app on the latest iOS after the build, with Maestro installed first'
+    'ios-app-build: launch the Release app on the latest iOS after the build, by hand only, with Maestro installed first'
   )
   check(
     steps(job).filter(latestLaunchUpload).length === 1 &&
@@ -1992,7 +1995,7 @@ function testStoreProblems(job, check) {
       job.needs === undefined &&
       job.strategy === undefined &&
       rows[0]?.with?.['fetch-depth'] === 0,
-    'ios-test-store: require the latest scheduled runtime and checkout the exact predecessor history'
+    'ios-test-store: run by hand only on the latest runtime and checkout the exact predecessor history'
   )
   check(
     same(

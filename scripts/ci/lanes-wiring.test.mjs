@@ -224,7 +224,7 @@ test('the aggregators read the plan where a planned skip must pass', () => {
   assert.ok(needsOf(gate).includes('lanes'))
   assert.equal(gate.steps.at(-1).env.CC68_LANE_PLAN, '${{ needs.lanes.outputs.plan }}')
 
-  // These report a skipped suite and pass; the gate reads the suite's own jobs.
+  // These run whatever the suite's result; the gate reads the suite's own jobs.
   for (const [file, id, suite] of [
     ['pr-mobile-e2e.yml', 'report', 'mobile-e2e-android'],
     ['pr-pw-e2e-local.yml', 'merge-reports', 'pw-e2e'],

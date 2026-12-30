@@ -2,7 +2,7 @@
 # Learning path Step 57: Google sign-in.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-57-google-sign-in
 #
-# Story 6.17 M lane, nightly and on dispatch in android-native.yml: the Google sign-in device flows
+# Story 6.17 M lane, on dispatch only in android-native.yml: the Google sign-in device flows
 # (maestro/google-sign-in/) on the isolated Story 6.5 debug client, through
 # scripts/run-google-native.mjs, which owns the stack (isolated database, mock OIDC provider, API,
 # Metro) and its cleanup. Local Supabase is already up; the job's Redis service is the run's own.

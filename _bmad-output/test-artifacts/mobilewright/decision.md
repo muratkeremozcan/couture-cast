@@ -59,5 +59,7 @@ ran on a local Android emulator.
 - **The other flows.** Two journeys were ported. Maps, permissions, photos, visual snapshots and
   share sheets are untested.
 
-The migration has to settle these before any Maestro gate is removed.
+The migration settles these story by story. Later on 2026-12-29 Murat also took every Maestro job out
+of automatic CI, so these gaps have no Maestro check behind them. The
+[plan](../../planning-artifacts/mobilewright-migration-plan.md) lists what is uncovered until then.
 The old comparison harness is at commit `471e337bd`.

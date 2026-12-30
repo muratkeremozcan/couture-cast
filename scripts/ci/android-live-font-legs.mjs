@@ -2,7 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-111-expo-sdk-55-upgrade
 //
 // Story 6.15b AC3 on Android: android-native.yml's android-live-font job runs
-// scripts/run-live-font-proof.mjs on an API 36 emulator, nightly and on a manual dispatch, one leg
+// scripts/run-live-font-proof.mjs on an API 36 emulator, on a manual dispatch only, one leg
 // per build (the Story 6.8 Release proof build and its debug development client, both with the
 // text layout probe linked) and screen. A screen is 19 captures, so one leg per screen keeps each
 // leg to one proof, the shape ios-live-font uses (ios-live-font-legs.mjs).
@@ -331,7 +331,7 @@ function main(action) {
   const status = runAll(deviceCommands({ ...leg, device, adb, label, out, kept }), {
     env: deviceEnv,
   })
-  // Whatever the proof found: this leg is the nightly home of the deletion journey too.
+  // Whatever the proof found: this leg runs the deletion journey too.
   const deletion = runAll(accountDeletionCommands({ ...leg, device }), { env: deviceEnv })
   const report = path.join(root, out, LIVE_FONT_REPORT)
   const proof = legStatus(

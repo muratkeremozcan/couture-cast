@@ -64,19 +64,19 @@ export const MAIN_ONLY = [
   {
     prefix: 'cc68-native-ios-',
     reason:
-      'the scanned iOS development client; ios-native runs nightly on main and by dispatch only',
+      'the scanned iOS development client; ios-build saves it off a dispatch only, and it runs by dispatch only (owner, 2026-12-29), so no run writes this key today',
     producers: [{ script: 'scripts/ci/native-build-cache.mjs', args: '--platform ios' }],
   },
   {
     prefix: 'native-supabase-',
     reason:
-      'PostgreSQL, Redis, GoTrue and storage-api built from pinned sources for the macOS lanes',
+      'PostgreSQL, Redis, GoTrue and storage-api built from pinned sources for the macOS lanes; those lanes run by dispatch only, which saves no cache, so no run writes this key today',
     producers: [{ script: 'scripts/ci/native-supabase.mjs', args: 'cache-keys' }],
   },
   {
     prefix: 'cc68-native-android-',
     reason:
-      "the scanned Android development client and share-receive APKs, keyed by the native fingerprint; only pr-share-card-native's device lanes save it, and they never run on a pull request (push to main, nightly, dispatch), so main is its saver",
+      "the scanned Android development client and share-receive APKs, keyed by the native fingerprint; only pr-share-card-native's device lanes save it, and they run by manual dispatch only, so a dispatch on main is its saver",
     producers: [
       { script: 'scripts/ci/native-build-cache.mjs', args: '--platform android' },
     ],

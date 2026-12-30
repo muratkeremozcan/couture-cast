@@ -7,7 +7,7 @@
 // missed the weekly Ubuntu package cache and one run spent its whole 600 s package install bound (9a12fced8).
 //
 // - MAIN_ONLY: content that does not depend on the branch. Every ref restores main's entry; only
-//   main saves (main pushes, the nightly native workflows, and the Monday refresh in
+//   main saves (main pushes, nightly runs, dispatches on main, and the Monday refresh in
 //   .github/workflows/actions-cache-refresh.yml). A step that saves one of these keys is
 //   `actions/cache/save` whose `if:` ANDs `github.ref == 'refs/heads/main'`; never the combined
 //   `actions/cache`, whose post step saves on every ref. `setup-gradle` sets `cache-read-only`
@@ -108,15 +108,18 @@ const MAIN_TEST =
   /^(?:github\.ref\s*==\s*'refs\/heads\/main'|'refs\/heads\/main'\s*==\s*github\.ref)$/
 
 /**
- * True when a step `if:` runs only on main: a top-level AND chain with
- * `github.ref == 'refs/heads/main'` as one of its terms. Any top-level OR fails.
+ * True when an `if:` cannot hold unless `test` matches one of its terms: a top-level AND chain with
+ * such a term. Any top-level OR fails.
  */
-export function requiresMainRef(condition) {
+export function requiresTerm(condition, test) {
   const text = stripParens(unwrap(condition))
   if (!text) return false
   if (splitTop(text, '||').length > 1) return false
-  return splitTop(text, '&&').some((term) => MAIN_TEST.test(stripParens(term)))
+  return splitTop(text, '&&').some((term) => test.test(stripParens(term)))
 }
+
+/** True when a step `if:` runs only on main: `github.ref == 'refs/heads/main'` is required. */
+export const requiresMainRef = (condition) => requiresTerm(condition, MAIN_TEST)
 
 /**
  * True when a setup action's `cache` input is off unless the ref is main: absent, empty, false,

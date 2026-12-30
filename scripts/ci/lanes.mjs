@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Change-based lane selection for pull requests. A push used 44 jobs and about 290 runner
 // minutes whatever it changed, against the account's 20 concurrent jobs, so a docs fix queued
-// behind the same Maestro, Playwright and native work as an API change. Each lane below names the
+// behind the same mobile, Playwright and native work as an API change. Each lane below names the
 // files it builds, runs or reads; on a pull request a lane runs only when the diff touches one of
 // them, and its job is skipped otherwise, with the reason in the plan job's summary. A push to
-// main, the schedule, a manual run, and a pull request labelled ALL-LANES run every lane.
+// main, the schedule, a manual run, and a pull request labelled ALL-LANES run every lane. Maestro
+// jobs have no lane: they start by manual dispatch only (owner, 2026-12-29).
 //
 // The map errs one way only: a file no lane claims, a shared root file, a workflow, an action
 // or a script runs every lane. scripts/ci/lanes.test.mjs replays real merged pull requests
@@ -286,16 +287,6 @@ export const LANES = {
       'apps/web/src/lib/browser-persistence.ts',
     ],
   },
-  maestro: {
-    title: 'Mobile end-to-end (Maestro)',
-    workflow: 'pr-mobile-e2e.yml',
-    jobs: ['mobile-e2e-android'],
-    // The journeys run the app against the real backend: the job starts local Supabase, resets
-    // the database (migrations and seed), starts the API with its workers, and Metro
-    // (scripts/run-maestro.mjs). A backend change can break a screen the flows check.
-    workspaces: ['mobile', 'api'],
-    inputs: [SUPABASE, 'maestro/**'],
-  },
   'share-card': {
     title: 'Share-card browser acceptance',
     workflow: 'pr-share-card-native.yml',
@@ -340,13 +331,6 @@ export const LANES = {
       // The header semantics controls (scripts/ci/share-card-header-semantics.sh).
       'apps/mobile/native-tests/ShareCardHeaderSemantics.swift',
     ],
-  },
-  'ios-flow-syntax': {
-    title: 'iOS Maestro flow syntax (Linux)',
-    workflow: 'pr-apple-native.yml',
-    jobs: ['ios-flow-syntax'],
-    // The flows scripts/ci/maestro-check-flows.mjs checks.
-    inputs: ['maestro/story65/**', 'maestro/story67/**', 'maestro/story68/**'],
   },
 }
 
