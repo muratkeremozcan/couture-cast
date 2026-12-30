@@ -27,6 +27,8 @@ describe('burn-in plan sizing', () => {
     expect(shardCount(465)).toBe(4)
     expect(shardCount(1_024)).toBe(8)
     expect(shardCount(10_000)).toBe(BURN_IN_MAX_SHARDS)
+    expect(shardCount(21, { perShard: 10, max: 3 })).toBe(3)
+    expect(shardCount(31, { perShard: 10, max: 3 })).toBe(3)
   })
 
   it('reads the run count from playwright --list, repeats included', () => {

@@ -15,8 +15,11 @@ const spec = (id, ...errors) => ({
   tests: [
     {
       status: errors.length ? 'unexpected' : 'expected',
+      expectedStatus: 'passed',
       // Playwright names the first error twice.
-      results: [{ error: errors[0], errors }],
+      results: [
+        { status: errors.length ? 'failed' : 'passed', error: errors[0], errors },
+      ],
     },
   ],
 })
@@ -45,6 +48,12 @@ test('lists a sign-in that worked with its time, and one that failed with its ca
     { id: 'b', retry: 0, outcome: 'failed', cause: 'Error: stale_session' },
   ])
   verify()
+})
+
+test('a diagnosed sign-in failure cannot excuse a test marked to fail', (t) => {
+  const marked = spec('a', STALE)
+  Object.assign(marked.tests[0], { status: 'expected', expectedStatus: 'failed' })
+  assert.throws(run(t, [marked], ['a']).verify, /tests_failed: Error: stale_session/)
 })
 
 for (const [title, specs, started, finished, error] of [

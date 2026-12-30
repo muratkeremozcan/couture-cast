@@ -44,10 +44,10 @@ Three differences from Playwright on the web:
 | `fixtures/`             | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
 | `screens/`              | Steps and checks that belong to one app area                                  |
 | `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`           | What the kit adds to Mobilewright's driver                                    |
+| `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
 | `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
-| `ci.sh`                 | What CI runs on the emulator                                                  |
+| `ci.sh`                 | What each CI emulator runs: the tests the plan gave it                        |
 | `native/`, `snapshots/` | Empty until the nightly journeys and the pictures arrive                      |
 
 ## Write a spec
@@ -99,6 +99,7 @@ test(
   before the member is deleted. `signIn()` uses it to prove that the session count did not change.
 - Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
   `apiRequest` never retries here. A call that needs a retry passes `retryConfig` and says why.
+- A spec that ports no Maestro flow says why it exists in an `adds` annotation.
 - Never put a code or an address in a step name or a plain `toHaveText`. Use `fillPrivately` and
   `expectPrivately`. When a run ends, `support/public-text.mjs` reads its reports, the device log and
   the line it prints. A code, an address or a token fails the run with `private_value_in_report`.
@@ -109,6 +110,30 @@ test(
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
+
+## Use the phone around the app
+
+The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
+phone's own screens. They are in `support/os/system-screens.ts`.
+
+| You need                      | Use                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                     |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)` |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`           |
+| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed    |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                               |
+
+- Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
+  Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
+  app again.
+- Use `phone.setLocation()` in place of `device.setGeolocation()`. On Android the driver moves the GPS
+  alone, and the app's low accuracy request never reads the GPS.
+- The element tree does not know about the keyboard: it calls a covered button visible, and a tap on it
+  lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
+  A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
 
 ## Run it
 
@@ -137,22 +162,62 @@ server, and `adb reverse` leads the ports built into the app to them.
 
 Explore a booted device from this folder with `npx mobilewright inspect`, or record a test with `npx mobilewright codegen`.
 
-`npm run test:mobilewright:unit` runs the checks that need no device.
-In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.
-
-To measure the sign-in, start the workflow by hand with `sign-ins` set to 15. Each of 20 fresh runners
-signs in 15 times, 300 in all, and the last job judges them together: at most one failure, a 95th
-percentile of 25 seconds or less, and a cause for every failure. A runner that had only a sign-in
-failure with a known cause stays green, so the last job decides. The `guests` input runs both guest
-specs on the same 20 runners.
+On a hosted Mac, start the `Mobilewright iOS` workflow by hand. The first line runs
+the specs, the second 100 fills, and the third breaks the database and expects the garment edit to fail:
 
 ```sh
-gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
-gh workflow run mobilewright.yml --ref <branch> -f guests=1
+gh workflow run mobilewright-ios.yml --ref <branch>
+gh workflow run mobilewright-ios.yml --ref <branch> -f suite=fills -f prepared-run=<run id>
+gh workflow run mobilewright-ios.yml --ref <branch> -f fault=wrong-material -f prepared-run=<run id>
 ```
+
+`prepared-run` reuses the app and services of an earlier run of the same commit.
+On your Mac, `node scripts/ci/mobilewright-ios.mjs run --app <folder> --out <folder>` does the same.
+
+`npm run test:mobilewright:unit` runs the checks that need no device.
 
 A run that was killed leaves its members and its database behind. The next run in the same checkout
 removes them and leaves runs that are still going alone.
+
+## Run it in CI
+
+The `Mobilewright` workflow runs on pull requests that change this folder, every night on main, or by
+hand. No job may run longer than 20 minutes, and retries are off.
+
+| Change in the pull request    | What runs                                                               |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators         |
+| Anything else specs depend on | The whole suite once, on six emulators, and the visual specs on another |
+| Only Markdown                 | Nothing                                                                 |
+
+Your spec has to pass all five repeats. A test that fails one time in three is caught in 87 of 100
+burn-ins, so prove it with ten local repeats too.
+
+[`scripts/ci/mobilewright-plan.mjs`](../scripts/ci/mobilewright-plan.mjs) picks the tests and the
+emulators. `playwright-smart-parallelization` balances the shards by the times of earlier runs on main.
+The last job fails unless every planned test ran exactly once and passed. Its report, in the job
+summary and on the pull request, names each failed test with its step, reason and logs.
+
+Run chosen specs by hand, each as often as you like and on as many fresh emulators as you like:
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f specs=guest -f repeat=20 -f runners=20
+gh workflow run mobilewright.yml --ref <branch> -f as-pull-request=true
+```
+
+The second line plans the branch as a pull request against main, burn-in included.
+
+To measure the sign-in, set `sign-ins` to 15. Each of 20 fresh runners signs in 15 times, 300 in all,
+and the last job judges them together: at most one failure, a 95th percentile of 25 seconds or less,
+and a cause for every failure. A runner that had only a sign-in failure with a known cause stays green,
+so the last job decides.
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
+```
+
+After ten nightly runs, `node scripts/ci/mobilewright-lane.mjs timing` checks that the slowest shard
+stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_SHARDS` in the plan.
 
 ## When Android says an app isn't responding
 

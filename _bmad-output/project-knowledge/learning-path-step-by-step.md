@@ -221,6 +221,9 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 131](#step-131-shared-mobilewright-test-kit) records CC-10.1, the kit every ported spec uses.
 - [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
 - [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
+- [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
+- [Step 135](#step-135-mobilewright-on-a-hosted-mac) records CC-10.5, the proof run of the iOS specs on a hosted Mac.
+- [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18720,6 +18723,134 @@ Tests that cover this step:
 - [signup-screen.keyboard.test.tsx](../../apps/mobile/src/features/signup/signup-screen.keyboard.test.tsx)
   covers the signup form while the keyboard is open.
 
+## Step 134: Permissions, location, photos and links on a real phone screen
+
+User/business impact:
+
+Members meet the phone's own screens in the middle of a task: a permission question, the photo picker,
+the in-app browser. The tests now go through those same screens on the app members install.
+
+Key takeaways:
+
+- Drive the real screen where you can. A fixture button proves less than the picker a member uses.
+- Know which source the app reads. This app asks for a rough position, and Android never uses the GPS
+  for that, so a test that moves only the GPS changes nothing.
+- Compare the result with what you put in. The saved garment is checked pixel by pixel against a known
+  picture, so another picture cannot pass.
+- State what is on screen before a link opens. Without that, a link that does nothing can pass.
+- The element tree does not know about the keyboard. A button under it reads as visible, and the touch
+  lands on a key. A test that closes the keyboard first would have hidden that fault in the app.
+- Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
+
+Story/Task mapping:
+
+Story CC-10.4.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.4.
+
+Sequence to follow:
+
+1. Read "Use the phone around the app" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `phone.ts` for what changes on the phone, and `system-screens.ts` for how its screens are
+   answered.
+3. Follow the location spec from the refused question to the saved place.
+4. Follow the garment spec from the drawn picture to the comparison with the saved image.
+5. Make a spec fail on purpose: refuse the second location question, or move the phone out of Chicago.
+
+Task owner map:
+
+- Position, photo library and browser: [phone.ts](../../mobilewright/support/os/phone.ts) and its
+  commands in [phones.mjs](../../mobilewright/support/os/phones.mjs).
+- Permission, picker and browser screens:
+  [system-screens.ts](../../mobilewright/support/os/system-screens.ts).
+- The known picture: [picture.mjs](../../mobilewright/support/os/picture.mjs).
+- Locations screen: [locations.ts](../../mobilewright/screens/locations.ts).
+
+Tests that cover this step:
+
+- [location-use-my-location.spec.ts](../../mobilewright/tests/location/location-use-my-location.spec.ts)
+  covers a refused and an allowed location, and the rounded lookup.
+- [location-capture.spec.ts](../../mobilewright/tests/location/location-capture.spec.ts) covers the
+  search, the forecast on Today, the climate in Community and the primary place.
+- [garment-capture-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-capture-flow.spec.ts) covers
+  the photo picker, crop, background removal, the saved image and the import review.
+- [deep-link-handling.spec.ts](../../mobilewright/tests/links/deep-link-handling.spec.ts) covers links
+  into the open and the closed app, a link that is not valid, and the in-app browser.
+- [picture.test.mjs](../../mobilewright/support/os/picture.test.mjs) covers the picture comparison.
+- [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) covers putting the phone back, also
+  after a command that fails.
+- [system-screens.test.mjs](../../mobilewright/support/os/system-screens.test.mjs) covers the questions
+  the phone asks once.
+- [locations-screen.keyboard.test.tsx](../../apps/mobile/src/features/locations/locations-screen.keyboard.test.tsx)
+  covers the form in Places while the keyboard is open.
+
+## Step 135: Mobilewright on a hosted Mac
+
+User/business impact:
+
+The owner learns early, and with numbers, whether iOS tests can run in GitHub Actions. No job is
+scheduled that cannot pass.
+
+Key takeaways:
+
+- Ask the hardest question first and by hand. A schedule comes after five green runs in a row.
+- A hosted Mac has three cores and no Docker. The standalone app removes Metro, and the services run
+  as native processes.
+- An app built before its backend exists needs a key both sides know. Only this lane asks for the
+  published local secret; every other stack keeps a random one.
+- A control has to fail for its own reason. The runner checks the failed line and the message, so a
+  crash does not count as a caught fault.
+- Name the tests that have to pass. A minimum count stays green when one test replaces another.
+- Check evidence in a private folder and copy it out when it is clean. An upload step cannot tell.
+- A picture cannot be redacted. A screen that shows an address or a code is described by its element
+  tree, and the picture stays private.
+- Setup owns every download. The driver fetches its simulator agent from the internet, so that happens
+  before the first test, under its own error name.
+- Rebuild a hosted service on your own machine before you pay for a hosted run. That showed that the
+  `postgres` role could not read the sign-in sessions there.
+
+Story/Task mapping:
+
+Story CC-10.5.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.5.
+
+Sequence to follow:
+
+1. Read the comment at the top of `mobilewright-ios.yml`.
+2. Follow the three jobs: the app, the services, and the run that uses both.
+3. Read `judge` in `mobilewright-ios.mjs` to see what makes a run green, with and without a fault.
+4. Build the app once and run the specs on your Mac:
+
+   ```sh
+   node scripts/ci/standalone-app.mjs shell --platform ios
+   node scripts/ci/standalone-app.mjs prepare --platform ios
+   node scripts/ci/mobilewright-ios.mjs run --app test-results/standalone-app/app --out /tmp/mw-ios
+   ```
+
+5. Add `--fault wrong-material` with a new output folder. Read the evidence it leaves there.
+
+Task owner map:
+
+- CI jobs: [mobilewright-ios.yml](../../.github/workflows/mobilewright-ios.yml).
+- Run, measurements and faults: [mobilewright-ios.mjs](../../scripts/ci/mobilewright-ios.mjs).
+- Limits and settling after a boot: [native-ios-host-load.mjs](../../scripts/ci/native-ios-host-load.mjs).
+- What may be published: [public-text.mjs](../../mobilewright/support/public-text.mjs).
+- Failure evidence: [failure-evidence.mjs](../../mobilewright/support/failure-evidence.mjs).
+
+Tests that cover this step:
+
+- [mobilewright-ios.test.mjs](../../scripts/ci/mobilewright-ios.test.mjs) covers the events that may
+  reach a Mac, the verdict on a run, and complete and clean evidence.
+- [failure-evidence.test.mjs](../../mobilewright/support/failure-evidence.test.mjs) and
+  [public-text.test.mjs](../../mobilewright/support/public-text.test.mjs) cover what is published.
+- [native-ios-host-load.test.mjs](../../scripts/ci/native-ios-host-load.test.mjs) covers settling.
+- [fill.spec.ts](../../mobilewright/tests/ios/fill.spec.ts) fills one field ten times per test.
+
 ## Step 136: Debug client, share sheet and image export
 
 User/business impact:
@@ -18800,3 +18931,58 @@ Tests that cover this step:
   dispatch over one open connection with interleaved `adb` work.
 - [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers Android chooser
   detection, Back cancellation, and swiping to tap a receiver app.
+
+## Step 138: A sharded Mobilewright lane with burn-in
+
+User/business impact:
+
+A pull request that adds or changes a native test shows whether that test is stable before it merges.
+The whole native suite can grow without a job that runs for an hour.
+
+Key takeaways:
+
+- Repeat a changed test before you trust it. Five repeats catch a test that fails one time in three in
+  87 of 100 tries. The planted test counts its repeats, so it is caught every time.
+- Put each repeat on its own fresh emulator. A slow first boot is a cause that ten repeats on one
+  warm emulator never show.
+- Let one job make the plan and another job check it. The checker compares what ran with the plan, so
+  a job that dies, an upload that fails or an empty list turns the run red.
+- One shard can be empty. Playwright splits by test count and keeps a file whole. The empty shard
+  passes, and the check over all shards still finds a test that nobody ran.
+- Share the library and the planning code between the web and the native burn-in. Only the limits
+  differ.
+- Report the test, the step and the reason first, then a link to the evidence.
+
+Story/Task mapping:
+
+Story CC-10.8.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.8.
+
+Sequence to follow:
+
+1. Read "Run it in CI" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `planChange` and `planGroups` in `mobilewright-plan.mjs`, from the changed files to the jobs.
+3. Follow one job through `mobilewright.yml`, `ci.sh` and `run.mjs`.
+4. Read `planProblems` in `mobilewright-lane.mjs` for every reason that turns the run red.
+5. Run `node --test mobilewright/support/burn-in.test.mjs` and make the planted test pass.
+
+Task owner map:
+
+- The plan: [mobilewright-plan.mjs](../../scripts/ci/mobilewright-plan.mjs).
+- The check, the report and the shard times: [mobilewright-lane.mjs](../../scripts/ci/mobilewright-lane.mjs).
+- The selection shared with the web suite:
+  [burn-in-changed.ts](../../playwright/scripts/burn-in-changed.ts).
+- The jobs: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
+
+Tests that cover this step:
+
+- [mobilewright-lane.test.mjs](../../scripts/ci/mobilewright-lane.test.mjs) covers the plan, every gap
+  the last job must refuse, the report and the workflow.
+- [burn-in.test.mjs](../../mobilewright/support/burn-in.test.mjs) runs real shards from a changed file
+  to the verdict, with the planted test.
+- [playwright-route.test.mjs](../../mobilewright/support/playwright-route.test.mjs) compares
+  Playwright's command with Mobilewright's.
+- [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers which tests one shard has to run.

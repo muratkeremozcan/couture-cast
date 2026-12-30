@@ -26,7 +26,6 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -38,6 +37,7 @@ import {
   type SavedLocation,
 } from '@couture/api-client/contracts/http'
 import { useHeroPalette } from '@/components/hero/hero-theme'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { safeFindNodeHandle } from '@/src/lib/accessibility-focus'
 import {
@@ -555,10 +555,9 @@ function MemberLocationsScreen({
     formError?.reason === 'service_unavailable'
 
   return (
-    <ScrollView
+    <KeyboardScroll
       style={{ backgroundColor: palette.page }}
       contentContainerStyle={styles.screen}
-      keyboardShouldPersistTaps="handled"
       testID="locations-screen"
     >
       <GuidedLocationCancel
@@ -907,7 +906,7 @@ function MemberLocationsScreen({
           )}
         </>
       )}
-    </ScrollView>
+    </KeyboardScroll>
   )
 }
 

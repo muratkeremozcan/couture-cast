@@ -1,0 +1,80 @@
+// What a test changes on the phone itself, outside the app: its position, its photo library and
+// its browser. Each change is undone when the test ends.
+// Learning path Step 134: Permissions, location, photos and links on a real phone screen.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { test as base } from '@mobilewright/test'
+import { attemptAll } from '../attempts.mjs'
+import { androidPhone, iosPhone, uniqueMinute, type Position } from './phones.mjs'
+
+export interface Phone {
+  /**
+   * Puts the phone at a position until the test ends. On Android this replaces Mobilewright's own
+   * `setGeolocation()`, which moves the GPS alone. The app asks for its position at low accuracy,
+   * and Android never uses the GPS for that.
+   */
+  setLocation: (position: Position) => Promise<void>
+  /**
+   * Allows the app to read the position, as a member does in Settings. For iOS only, which asks a
+   * member once and never again. The app sees it at its next start.
+   */
+  allowLocationInSettings: (bundleId: string) => void
+  /** Saves a PNG in the photo library. Returns the name the system picker gives it. */
+  addPhoto: (png: Buffer) => RegExp
+  /** Lets the in-app browser open its page at once, without the browser's own welcome. */
+  readyBrowser: () => void
+  /**
+   * Where the open software keyboard starts, in the element tree's own pixels. Undefined while it is
+   * closed, and always on iOS, where the simulator types through a hardware keyboard.
+   */
+  keyboardTop: () => number | undefined
+}
+
+/** The limit `support/device.mjs` gives its own device commands. */
+const COMMAND_MS = 120_000
+
+const command =
+  (name: string, ...first: string[]) =>
+  (...args: string[]) =>
+    execFileSync(name, [...first, ...args], {
+      encoding: 'utf8',
+      timeout: COMMAND_MS,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim()
+
+export const test = base.extend<{ phone: Phone }>({
+  phone: async ({ device, platform }, use, testInfo) => {
+    const undo: (() => unknown)[] = []
+    const system =
+      platform === 'ios'
+        ? iosPhone(command('xcrun', 'simctl'), device, undo)
+        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo)
+
+    await use({
+      setLocation: (position) => system.setLocation(position),
+      allowLocationInSettings: (bundleId) => system.allowLocationInSettings(bundleId),
+      addPhoto(png) {
+        const name = `cc-known-${randomUUID()}.png`
+        const file = testInfo.outputPath(name)
+        const taken = uniqueMinute()
+        writeFileSync(file, png)
+        utimesSync(file, taken, taken)
+        try {
+          return system.addPhoto(file, name, taken)
+        } finally {
+          rmSync(file)
+        }
+      },
+      readyBrowser: () => system.readyBrowser(),
+      keyboardTop: () => system.keyboardTop(),
+    })
+
+    const errors = await attemptAll(undo.toReversed())
+    if (errors.length)
+      throw new Error(
+        `phone_not_restored: ${errors.map((error) => error.message).join('; ')}`
+      )
+  },
+})

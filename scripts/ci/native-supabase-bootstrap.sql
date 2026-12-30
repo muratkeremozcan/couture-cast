@@ -41,6 +41,14 @@ GRANT USAGE, CREATE ON SCHEMA auth TO supabase_auth_admin;
 CREATE SCHEMA storage AUTHORIZATION supabase_storage_admin;
 GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated, service_role;
 
+-- The Mobilewright suite reads members, their sessions and stored files as `postgres`
+-- (mobilewright/support/local-backend.mjs). The image lets that role into both schemas and gives it
+-- every right on the tables GoTrue creates; here it only reads those. storage-api's own migrations
+-- grant it buckets and objects.
+GRANT USAGE ON SCHEMA auth, storage TO postgres;
+ALTER DEFAULT PRIVILEGES FOR ROLE supabase_auth_admin IN SCHEMA auth
+  GRANT SELECT ON TABLES TO postgres;
+
 -- WORKAROUND for storage-api v1.32.0: create its migration ledger ahead of it,
 -- as the image does (00000000000002-storage-schema.sql), with
 -- postgres-migrations' own definition. Without this table storage-api calls

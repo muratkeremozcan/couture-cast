@@ -39,7 +39,14 @@ describe('one Node release on every runner', () => {
           /^22\.\d+\.\d+$/.test(document.env?.NATIVE_SUPABASE_NODE_VERSION ?? '') &&
           steps[index + 1]?.run?.trim() ===
             'echo "NATIVE_SUPABASE_NODE=$(command -v node)" >> "$GITHUB_ENV"' &&
-          steps.slice(index + 2).some((row) => row.uses === './.github/actions/install')
+          steps
+            .slice(index + 2)
+            .some(
+              (row) =>
+                row.uses === './.github/actions/install' ||
+                (row.uses?.startsWith('actions/setup-node@') &&
+                  row.with?.['node-version-file'] === '.nvmrc')
+            )
         const pinned = (step, index) => {
           if (storageRuntime(step, index)) return true
           const source = step.with?.['node-version-file']

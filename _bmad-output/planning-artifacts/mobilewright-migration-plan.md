@@ -630,7 +630,8 @@ Acceptance criteria:
   shards, because the app no longer has one bundle per auth mode. Keep the workflow's path filter
   until CC-10.15 makes it a lane for app changes.
 - **Owned files:** `.github/workflows/mobilewright.yml`; `mobilewright/ci.sh`; new
-  `scripts/ci/mobilewright-lane.mjs` and its test; `.github/actions/mobile-e2e-report-comment/`.
+  `scripts/ci/mobilewright-plan.mjs` and `scripts/ci/mobilewright-lane.mjs` with their test;
+  `.github/actions/mobile-e2e-report/`, which keeps the summary of a manual Maestro run.
 - **Risk:** The plain runner route is read from source and unproven. If it fails, ask upstream for
   the flag and pin a small patch. Native `--shard` is the last fallback and needs an owner
   exception to the sharding rule.

@@ -44,7 +44,7 @@ export default defineConfig({
   projects: [
     {
       name: 'android',
-      testIgnore: ['visual/**', 'share/**'],
+      testIgnore: ['visual/**', 'share/**', 'ios/**'],
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {

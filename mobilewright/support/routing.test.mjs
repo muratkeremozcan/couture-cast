@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { androidDevice, bundle, digest } from './device.mjs'
 import { hermesBundle } from './hermes-bundle.fixture.mjs'
 import { hostPorts } from './ports.mjs'
@@ -25,12 +25,14 @@ else {
   if (command === 'reverse' && rest[0] === '--remove') delete own[rest[1]]
   else if (command === 'reverse') own[rest[0]] = rest[1]
   fs.writeFileSync(state, JSON.stringify(routes))
+  const phone = JSON.parse(fs.readFileSync(path.join(__dirname, 'phone.json'), 'utf8'))
   const answers = {
     'emu avd name': 'cc-mw-poc-' + serial,
     'shell getprop sys.boot_completed': '1',
-    'shell getprop ro.build.version.sdk': '36',
+    'shell getprop ro.build.version.sdk': phone.api,
     'shell getprop ro.product.cpu.abi': 'arm64-v8a',
-    'shell wm size': 'Physical size: 1080x2400',
+    'shell wm size': 'Physical size: ' + phone.size,
+    'shell wm density': 'Physical density: ' + phone.density,
     'shell pm path ${bundle}': fs.existsSync(path.join(__dirname, serial)) ? 'package:/data/app/x/base.apk' : '',
     'shell sha256sum /data/app/x/base.apk': fs.readFileSync(path.join(__dirname, 'hash'), 'utf8'),
     'shell pm clear ${bundle}': 'Success',
@@ -42,7 +44,7 @@ else {
 }
 `
 
-test('two emulators reach their own backend, and closing one leaves the other connected', (t) => {
+function setup(t, phone = { api: 36, size: '1080x2400' }) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-routes-'))
   const searchPath = process.env.PATH
   t.after(() => {
@@ -56,6 +58,7 @@ test('two emulators reach their own backend, and closing one leaves the other co
   }
   const apk = path.join(directory, 'app.apk')
   fs.writeFileSync(apk, 'app')
+  fs.writeFileSync(path.join(directory, 'phone.json'), JSON.stringify(phone))
   const hash = digest(Buffer.from('app'))
   fs.writeFileSync(path.join(directory, 'hash'), `${hash}  base.apk`)
   fs.writeFileSync(path.join(directory, 'bundle'), hermesBundle(Object.values(env)))
@@ -63,9 +66,65 @@ test('two emulators reach their own backend, and closing one leaves the other co
     fs.writeFileSync(path.join(directory, name), TOOL, { mode: 0o755 })
   process.env.PATH = `${directory}${path.delimiter}${searchPath}`
   const routes = () => JSON.parse(fs.readFileSync(path.join(directory, 'routes.json')))
+  const device = (serial, args) =>
+    androidDevice(serial, apk, hash, env, hostPorts(serial), args)
+  return { device, routes }
+}
 
+describe('the phone for each Android project', () => {
+  const small = { api: 34, size: '720x1280', density: 320 }
+  const serial = 'emulator-5554'
+  test('accepts the API 34 small phone only for visual tests', (t) => {
+    const { device } = setup(t, small)
+    assert.equal(device(serial, ['--project=visual']).serial, serial)
+    assert.throws(
+      () => device(serial, ['--project=android']),
+      /dedicated_api36_pixel_required/
+    )
+    assert.throws(
+      () => device(serial, ['--project=visual', '--project=android']),
+      /one_android_project_required/
+    )
+    assert.throws(
+      () => device(serial, ['--project', 'visual', 'android']),
+      /one_android_project_required/
+    )
+  })
+
+  for (const [name, changed] of [
+    ['a different image', { api: 36 }],
+    ['a different resolution', { size: '1080x2400' }],
+    ['a different density', { density: 420 }],
+  ])
+    test(`refuses ${name} for the visual baselines`, (t) => {
+      const { device } = setup(t, { ...small, ...changed })
+      assert.throws(
+        () => device(serial, ['--project', 'visual']),
+        /dedicated_api34_small_phone_required/
+      )
+    })
+
+  test('refuses the standard Pixel for visual tests', (t) => {
+    const { device } = setup(t)
+    assert.throws(
+      () => device(serial, ['--project=visual']),
+      /dedicated_api34_small_phone_required/
+    )
+  })
+
+  test('refuses an API 34 Pixel for the standard Android project', (t) => {
+    const { device } = setup(t, { api: 34, size: '1080x2400' })
+    assert.throws(
+      () => device(serial, ['--project=android']),
+      /dedicated_api36_pixel_required/
+    )
+  })
+})
+
+test('two emulators reach their own backend, and closing one leaves the other connected', (t) => {
+  const { device, routes } = setup(t)
   const [first, second] = ['emulator-5554', 'emulator-5556'].map((serial) =>
-    androidDevice(serial, apk, hash, env, hostPorts(serial))
+    device(serial)
   )
   first.install()
   second.install()

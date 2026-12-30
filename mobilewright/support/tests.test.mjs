@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { listTests, selection, verifyReport } from './tests.mjs'
+import { failuresIn, listTests, selectTests, selection, verifyReport } from './tests.mjs'
 
 const framework = path.resolve(import.meta.dirname, '..')
 
@@ -20,8 +20,14 @@ const report = (...tests) => ({
         tests: [
           {
             status,
+            expectedStatus: 'passed',
             annotations: [],
-            results: [{ errors: error ? [{ message: error }] : [] }],
+            results: [
+              {
+                status: status === 'expected' ? 'passed' : 'failed',
+                errors: error ? [{ message: error }] : [],
+              },
+            ],
           },
         ],
       })),
@@ -35,8 +41,20 @@ describe('the result of a run', () => {
     verifyReport(report({ id: 'auth' }, { id: 'sanity' }), selected('auth', 'sanity'))
   })
 
+  for (const [name, attempts] of [
+    ['no attempt', []],
+    ['a failed attempt', ['failed']],
+    ['an interrupted attempt', ['interrupted']],
+    ['two passes', ['passed', 'passed']],
+  ])
+    test(`rejects an expected outcome with ${name}`, () => {
+      const parsed = report({ id: 'save' })
+      parsed.suites[0].specs[0].tests[0].results = attempts.map((status) => ({ status }))
+      assert.throws(() => verifyReport(parsed, selected('save')), /tests_failed/)
+    })
+
   for (const [name, actual, wanted, error] of [
-    ['a run without tests', report(), selected(), /^Error: no_tests_ran$/],
+    ['a run without tests', report(), selected('auth'), /^Error: no_tests_ran$/],
     [
       'a selected test that never ran',
       report({ id: 'auth' }),
@@ -73,6 +91,39 @@ describe('the result of a run', () => {
     test(`names ${name}`, () => {
       assert.throws(() => verifyReport(actual, wanted), error)
     })
+
+  test('passes for a shard that got no test and ran none', () => {
+    verifyReport(report(), selected())
+    assert.throws(
+      () => verifyReport(report({ id: 'auth' }), selected()),
+      /^Error: tests_unselected$/
+    )
+  })
+
+  test('names the innermost step a test failed at', () => {
+    const failed = { message: 'Error: no button\n\n  12 | tap()' }
+    const step = (title, error, ...steps) => ({ title, error, steps })
+    const parsed = report({ id: 'auth', status: 'unexpected' }, { id: 'sanity' })
+    const [spec] = parsed.suites[0].specs
+    spec.line = 8
+    spec.tests[0].results = [
+      {
+        errors: [failed],
+        steps: [
+          step('sign in', undefined, step('open the form', undefined)),
+          step('edit', failed, step('open', undefined), step('locator.tap()', failed)),
+        ],
+      },
+    ]
+    assert.deepEqual(failuresIn(parsed), [
+      {
+        id: 'auth',
+        test: 'auth.spec.ts:8 auth',
+        step: 'locator.tap()',
+        reason: 'Error: no button',
+      },
+    ])
+  })
 })
 
 describe('the tests a run selects', () => {
@@ -132,11 +183,47 @@ describe('the tests a run selects', () => {
     assert.deepEqual(names, ['ci'])
   })
 
-  test('do not depend on the reporters', () => {
+  test('do not depend on the reporters that only write', () => {
     assert.deepEqual(
-      selection(['--reporter=blob', '--add-reporter', 'x.js', 'auth', '--shard=1/2']),
+      selection(['--reporter', 'blob', '--reporter=dot', 'auth', '--shard=1/2']),
       ['auth', '--shard=1/2']
     )
+  })
+
+  test('are the ones the balancing reporter leaves to this shard', (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-balance-'))
+    t.after(() => fs.rmSync(folder, { recursive: true }))
+    const reporter = path.join(folder, 'reporter.cjs')
+    // What playwright-smart-parallelization does: it takes the split out of Playwright's hands.
+    fs.writeFileSync(
+      reporter,
+      `module.exports = class {
+         preprocess({ suite, testRun }) {
+           for (const test of suite.allTests())
+             if (!/sanity/.test(test.location.file)) testRun.exclude(test)
+           testRun.skipSharding()
+         }
+       }`
+    )
+    const args = ['--project=android', '--shard=1/6']
+    assert.deepEqual(
+      listTests(framework, [...args, `--add-reporter=${reporter}`]).map(
+        ({ file }) => file
+      ),
+      ['navigation/sanity.spec.ts']
+    )
+    assert.ok(!listTests(framework, args).some(({ file }) => /sanity/.test(file)))
+  })
+
+  test('may be none for one shard, and never for the whole run', () => {
+    const args = ['--project=android', 'sanity']
+    assert.deepEqual(selectTests(framework, [...args, '--shard=2/2']), [])
+    assert.equal(selectTests(framework, [...args, '--shard=1/2']).length, 1)
+    for (const nothing of [
+      ['--project=android', 'no-such-spec'],
+      ['--project=android', 'no-such-spec', '--shard=1/2'],
+    ])
+      assert.throws(() => selectTests(framework, nothing), /^Error: no_tests_ran$/)
   })
 
   test('include no test that is commented out, and carry real annotations only', (t) => {
