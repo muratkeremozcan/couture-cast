@@ -26,6 +26,10 @@ on:
         description: Sign in this often on each of 20 fresh runners, 15 for 300 in all; 0 runs the specs once
         type: number
         default: 0
+      guests:
+        description: Run the two guest specs this often on each of 20 fresh runners; 0 leaves it out
+        type: number
+        default: 0
   schedule:
     - cron: '27 5 * * *'
   pull_request:
@@ -98,7 +102,7 @@ jobs:
         run: node scripts/ci/standalone-app.mjs prove --platform android
 
   run-android:
-    name: Android specs${{ inputs.sign-ins > 0 && format(', sign-in runner {0}', matrix.runner) || '' }}
+    name: Android specs${{ (inputs.sign-ins > 0 || inputs.guests > 0) && format(', runner {0}', matrix.runner) || '' }}
     needs: app
     if: ${{ !inputs.app-only }}
     runs-on: ubuntu-latest
@@ -106,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.sign-ins > 0 && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1]') }}
+        runner: ${{ fromJSON((inputs.sign-ins > 0 || inputs.guests > 0) && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1]') }}
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
     steps:
@@ -189,6 +193,7 @@ jobs:
           MW_ARTIFACT_DIR: ${{ runner.temp }}/mw-artifact
           MW_FAILURE_DIR: ${{ runner.temp }}/mw-failures
           MW_SIGN_INS: ${{ inputs.sign-ins }}
+          MW_GUESTS: ${{ inputs.guests }}
         with:
           api-level: 36
           avd-name: cc-mw-poc-ci
@@ -198,8 +203,9 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: bash mobilewright/ci.sh
+      # Also after a sign-in proof that passed with the one failure it allows.
       - name: Upload redacted failure logs
-        if: ${{ !cancelled() && steps.specs.outcome == 'failure' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: mobilewright-failures-${{ matrix.runner }}-${{ github.run_attempt }}
