@@ -74,6 +74,7 @@ export const test = base.extend<Fixtures>({
         await remove()
       }
     },
-    { timeout: 60_000 },
+    // The seed's 40 seconds, 20 for the slowest cleanup, and the rest for files and the check.
+    { timeout: 75_000 },
   ],
 })

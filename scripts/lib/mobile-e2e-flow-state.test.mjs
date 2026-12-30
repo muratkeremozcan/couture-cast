@@ -765,7 +765,7 @@ describe('final identity cleanup of premium rows', () => {
       new URL('./mobile-e2e-identity.mjs', import.meta.url),
       'utf8'
     )
-    const remove = shared.indexOf('await removeMobileE2EPremiumRows(tx, identity.userId)')
+    const remove = shared.indexOf('await removeMobileE2EPremiumRows(tx, userId)')
     const replica = shared.indexOf(
       "SET LOCAL session_replication_role = 'replica'",
       remove

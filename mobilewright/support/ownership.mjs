@@ -19,14 +19,16 @@ export async function ownedRows(prisma, rows) {
     SELECT quote_ident(table_name), column_name::text FROM information_schema.columns
     WHERE table_schema = 'public' AND column_name = 'user_id'`)
   const found = []
-  const look = async (table, column, ids) => {
+  const look = async (table, column, wanted) => {
     const matches = await prisma.$queryRawUnsafe(
       `SELECT DISTINCT "${column}" AS id FROM ${table} WHERE "${column}" = ANY($1::text[])`,
-      ids
+      wanted
     )
     for (const { id } of matches) found.push({ id, place: table.replaceAll('"', '') })
   }
   await look('"User"', 'id', users)
+  // A signup could have given the address another id.
+  await look('"User"', 'email', ids(rows, 'address'))
   for (const { table, column } of columns) await look(table, column, users)
   for (const [kind, table] of Object.entries(TABLES))
     await look(

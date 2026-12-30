@@ -159,3 +159,121 @@ describe('a member of one test', () => {
     ])
   })
 })
+
+const SIGNUP = 'POST /api/v1/auth/signup/federated'
+const LOCATIONS = 'POST /api/v1/locations'
+const GARMENTS = 'GET /api/v1/wardrobe/garments'
+
+/** Only `Date` is mocked, so the clock moves when a step says so, and timers stay real. */
+function clockAt(t, ...moves) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-30T12:00:00Z') })
+  return (name, count) => {
+    for (const [step, at, ms] of moves)
+      if (step === name && at === count) t.mock.timers.tick(ms)
+  }
+}
+
+describe('the 40 seconds of a seed', () => {
+  // Another step uses up all but 150 ms, so only the named step can meet the deadline.
+  for (const [step, before, count, stopped = step] of [
+    ['POST /auth/v1/admin/users', 'create User', 1],
+    ['POST /auth/v1/admin/generate_link', 'POST /auth/v1/admin/users', 1],
+    ['POST /auth/v1/verify', 'POST /auth/v1/admin/generate_link', 1],
+    [SIGNUP, 'POST /auth/v1/verify', 1],
+    [LOCATIONS, SIGNUP, 1],
+    ['GET /api/v1/ritual', LOCATIONS, 1],
+    ['POST /api/v1/wardrobe/upload-url', 'create EventEnvelope', 1],
+    ['PUT upload', 'POST /api/v1/wardrobe/upload-url', 1, 'PUT /storage/v1/object/\\S+'],
+    [GARMENTS, 'POST /api/v1/wardrobe/garments', 1],
+    ['PATCH tags', GARMENTS, 1, 'PATCH /api/v1/wardrobe/garments/\\S+/tags'],
+    ['create OutfitCapsule', 'PATCH tags', 4, 'capsule'],
+    ['create OutfitCapsule', 'BEGIN', 3, 'capsule'],
+  ])
+    test(
+      `end ${step} after a slow ${before}, and the cleanup still gets its turn`,
+      { timeout: 20_000 },
+      async (t) => {
+        const seen = []
+        const move = clockAt(t, [before, count, 39_850])
+        const onStep = (...args) => {
+          seen.push(args[0])
+          move(...args)
+        }
+        const fake = await setUp(t, { hang: { [step]: true }, onStep })
+        await assert.rejects(
+          fake.create(),
+          new RegExp(`timeout.* \\(at ${stopped} after 39850 ms, user c\\w{24}\\)`)
+        )
+        assert.ok(seen.includes(step), 'the step was entered')
+        onlyTheStrangerIsLeft(fake)
+      }
+    )
+
+  for (const [name, moves, step] of [
+    ['a transaction that starts too late', [['BEGIN', 3, 40_250]], 'capsule'],
+    [
+      'a write that ends too late',
+      [['create OutfitCapsuleGarment', 2, 40_250]],
+      'capsule',
+    ],
+    ['a member that is ready too late', [['COMMIT', 3, 40_250]], 'return'],
+  ])
+    test(`refuse ${name}`, async (t) => {
+      const fake = await setUp(t, { onStep: clockAt(t, ...moves) })
+      await assert.rejects(
+        fake.create(),
+        new RegExp(`seed deadline passed \\(at ${step} after 40250 ms, user c\\w{24}\\)`)
+      )
+      onlyTheStrangerIsLeft(fake)
+    })
+})
+
+describe('a request the API still works on when the seed gives up', () => {
+  // The request goes on at the worst moment: while the cleanup's transaction deletes rows, or when
+  // that transaction asks for the lock the request holds.
+  for (const [name, step, pausedAt, before, resumeAt] of [
+    [
+      'a signup that has not started',
+      SIGNUP,
+      SIGNUP,
+      'POST /auth/v1/verify',
+      ['delete User 1'],
+    ],
+    [
+      'a signup inside its transaction',
+      SIGNUP,
+      'signup in its transaction',
+      'POST /auth/v1/verify',
+      // Without the lock it would go on after the third transaction, the one that deletes.
+      ['lock address 1', 'COMMIT 3'],
+    ],
+    ['a new row of the member', LOCATIONS, LOCATIONS, SIGNUP, ['delete AuditLog 1']],
+  ])
+    test(`leaves nothing of ${name}`, { timeout: 20_000 }, async (t) => {
+      let resume
+      const paused = new Promise((resolve) => (resume = resolve))
+      const move = clockAt(t, [before, 1, 39_850])
+      const onStep = (at, count) => {
+        if (resumeAt.includes(`${at} ${count}`)) resume()
+        move(at, count)
+      }
+      const fake = await setUp(t, { pause: { [pausedAt]: paused }, onStep })
+      await assert.rejects(fake.create(), new RegExp(`timeout.* \\(at ${step} after`))
+      await fake.settled()
+      onlyTheStrangerIsLeft(fake)
+      assert.deepEqual(
+        await fake.backend.survivors(readOwned(fake.backend.directory)),
+        []
+      )
+    })
+})
+
+test('the leak check finds a member by its address under an unknown id', async (t) => {
+  const fake = await setUp(t)
+  const { seeded, remove } = await fake.create()
+  await remove()
+  fake.tables.User.push({ id: 'unknown', email: seeded.email })
+  assert.deepEqual(await fake.backend.survivors(readOwned(fake.backend.directory)), [
+    `${TEST} (User)`,
+  ])
+})

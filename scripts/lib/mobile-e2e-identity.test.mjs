@@ -109,14 +109,42 @@ describe('the shared mobile end-to-end member', () => {
       onlyTheStrangerIsLeft(fake)
     })
 
-  test('names both ids when a signup does not take the prepared row', async (t) => {
-    const fake = await setUp(t, { ignoreRow: true })
+  test('keeps the stranger whose id a wrong signup answer names', async (t) => {
+    const fake = await setUp(t, { signup: 'stranger' })
     await assert.rejects(
       createMobileE2EMember(fake.context),
-      /answered user drawn-\d+ \(all arm\) \(at .* after \d+ ms, user c\w{24}\)$/
+      /answered user stranger \((?:auto|all) arm\) \(at .* after \d+ ms, user c\w{24}\)$/
+    )
+    onlyTheStrangerIsLeft(fake)
+    assert.ok(!fake.owned.includes('user stranger'))
+  })
+
+  test('removes the row a signup made for its address under another id', async (t) => {
+    const fake = await setUp(t, { signup: 'replaced' })
+    await assert.rejects(
+      createMobileE2EMember(fake.context),
+      /answered user drawn-\d+ \(all arm\)/
     )
     onlyTheStrangerIsLeft(fake)
   })
+
+  for (const [name, change] of [
+    ['address', { email: 'other@synthetic.test' }],
+    ['Auth user', { auth_user_id: 'auth-other' }],
+  ])
+    test(`deletes no row that has the id but another ${name}`, async (t) => {
+      const fake = await setUp(t)
+      const member = await createMobileE2EMember(fake.context)
+      const row = fake.tables.User.find(({ id }) => id === member.userId)
+      Object.assign(row, change)
+      await assert.rejects(
+        removeMobileE2EMember(fake.context, member),
+        new RegExp(`user ${member.userId} belongs to someone else`)
+      )
+      assert.ok(fake.tables.User.includes(row))
+      const garments = fake.tables.GarmentItem.map((item) => item.retention_status)
+      assert.deepEqual(garments, Array(4).fill('active'))
+    })
 
   test('deletes the Auth user even when the rows cannot be deleted', async (t) => {
     const fake = await setUp(t, {
@@ -127,30 +155,16 @@ describe('the shared mobile end-to-end member', () => {
     assert.equal(fake.auth.size, 0)
   })
 
-  for (const [step, name] of [
-    ['POST /auth/v1/admin/users', 'the Auth user'],
-    ['POST /auth/v1/admin/generate_link', 'the link of an Auth user that exists'],
-    ['POST /api/v1/auth/signup/federated', 'the signup'],
-    ['POST /api/v1/wardrobe/upload-url', 'the upload address'],
-    ['PUT upload', 'the upload'],
-    ['PATCH tags', 'the tags'],
-    ['create OutfitCapsule', 'the capsule'],
-  ])
-    test(
-      `stops at the deadline when ${name} never answers`,
-      { timeout: 5000 },
-      async (t) => {
-        const fake = await setUp(t, { hang: { [step]: true } })
-        const started = Date.now()
-        const late = { ...fake.context, deadline: started + 400 }
-        await assert.rejects(
-          createMobileE2EMember(late),
-          /timeout.* \(at .* after \d+ ms/
-        )
-        assert.ok(Date.now() - started < 1500)
-        onlyTheStrangerIsLeft(fake)
-      }
+  test('deletes the rows even when the Auth user cannot be deleted', async (t) => {
+    const fake = await setUp(t, { fail: { 'DELETE /auth/v1/admin/users/auth-1': true } })
+    const member = await createMobileE2EMember(fake.context)
+    await assert.rejects(
+      removeMobileE2EMember(fake.context, member),
+      /^Error: Verified signup Auth Admin delete answered 500$/
     )
+    assert.deepEqual(fake.tables.User, [STRANGER])
+    assert.deepEqual(fake.tables.GarmentItem, [])
+  })
 
   test('reads the bucket and path of a wardrobe and a community upload', () => {
     const address = 'http://127.0.0.1:54321/storage/v1/object/upload/sign'

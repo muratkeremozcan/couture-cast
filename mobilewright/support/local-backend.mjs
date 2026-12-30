@@ -11,6 +11,7 @@ import {
   localSupabaseApiUrl,
 } from '../../scripts/lib/local-supabase-ports.mjs'
 import { story68PublicBuildEnv } from '../../scripts/lib/story68-public-build-env.mjs'
+import { cleanupFetch } from '../../scripts/lib/cleanup-fetch.mjs'
 import { deleteAuthUser } from '../../scripts/lib/verified-signup.mjs'
 import { ownership } from './ownership.mjs'
 
@@ -88,6 +89,7 @@ export function openBackend(directory) {
   async function removeFile({ bucket, id }) {
     const { storage } = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: cleanupFetch },
     })
     const { error } = await storage.from(bucket).remove([id])
     if (error) throw new Error(`file_not_removed: ${error.message}`)
@@ -174,7 +176,7 @@ export function openBackend(directory) {
       files: storedFiles,
       databaseExists,
       withPrisma,
-      removeAuthUser: (id) => deleteAuthUser(auth(), id),
+      removeAuthUser: (id) => deleteAuthUser(auth(), id, { fetchImpl: cleanupFetch }),
       removeFile,
     }),
   }

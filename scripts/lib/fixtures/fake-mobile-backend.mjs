@@ -39,32 +39,83 @@ const otherArmId = (number) => {
   }
 }
 
+/** Paths that carry an id go by a short name. */
+const stepName = (method, pathname) =>
+  `${method} ${{ PUT: 'upload', PATCH: 'tags' }[method] ?? pathname}`
+
+/** Locks that wait for each other, as Postgres keeps them until a transaction ends. */
+function lockTable() {
+  const held = new Map()
+  return async (key) => {
+    const before = held.get(key)
+    let release
+    const mine = new Promise((resolve) => (release = resolve))
+    held.set(
+      key,
+      Promise.resolve(before).then(() => mine)
+    )
+    await before
+    return release
+  }
+}
+
 /**
  * `fail` names the requests and statements to refuse, and `hang` the ones that never answer.
- * `ignoreRow` makes a signup give a new id although a row for its address waits.
+ * `pause` maps a request to a promise it waits for before it does its work. `signup` changes what a
+ * signup answers: `stranger` names another member, `replaced` finishes on a new row for the address.
+ * `onStep(name, count)` runs before each request, statement and `BEGIN` does its
+ * work, and at `COMMIT`.
  */
-export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } = {}) {
+export async function fakeMobileBackend(t, options = {}) {
+  const { fail = {}, hang = {}, pause = {}, signup, onStep = () => undefined } = options
   const auth = new Map()
   const files = new Set()
   const tables = Object.fromEntries(Object.values(MODELS).map((name) => [name, []]))
   const requests = []
+  const answered = []
+  const counts = {}
+  const lock = lockTable()
+  let releases = []
   let replica = false
   let next = 0
   let statementTimeout
 
-  /** Finishes on the row that waits for the address, or on a new one. */
-  const finishSignup = (email) => {
-    const waiting = tables.User.find((row) => row.email === email)
-    if (waiting && !ignoreRow) return waiting.id
-    const id = otherArmId(next++)
-    tables.User.push({ id, email })
-    return id
+  const enter = (name) => {
+    counts[name] = (counts[name] ?? 0) + 1
+    onStep(name, counts[name])
   }
-  /** Paths that carry an id go by a short name. */
-  const hangs = (method, pathname) =>
-    hang[`${method} ${{ PUT: 'upload', PATCH: 'tags' }[method] ?? pathname}`]
 
-  const answer = (method, url, body, bearer) => {
+  /** The API's signup: under the lock of the address, for an Auth user that still exists. */
+  const finishSignup = async (authUserId, email) => {
+    const release = await lock(`address ${email}`)
+    try {
+      if (!auth.has(authUserId)) return [401, { message: 'Invalid access token' }]
+      // The API has now proven the identity and still holds the lock.
+      await pause['signup in its transaction']
+      if (signup === 'stranger') return [201, { userId: 'stranger' }]
+      if (signup === 'replaced')
+        tables.User = tables.User.filter((row) => row.email !== email)
+      let row = tables.User.find((user) => user.email === email)
+      if (!row) tables.User.push((row = { id: otherArmId(next++), email }))
+      row.auth_user_id = authUserId
+      return [201, { userId: row.id }]
+    } finally {
+      release()
+    }
+  }
+  /** A row that refers to a user waits for the user's row lock, then needs the user to exist. */
+  const addLocation = async (userId, body) => {
+    const release = await lock(`user ${userId}`)
+    try {
+      if (!tables.User.some((row) => row.id === userId)) return [500, {}]
+      tables.SavedLocation.push({ user_id: userId, ...body })
+      return [201, {}]
+    } finally {
+      release()
+    }
+  }
+
+  const answer = async (method, url, body, bearer) => {
     const { pathname } = new URL(url, 'http://fake')
     const json = () => JSON.parse(body.toString() || '{}')
     if (fail[`${method} ${pathname}`]) return [500, { message: 'planted failure' }]
@@ -83,15 +134,17 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
       return [auth.delete(pathname.split('/').at(-1)) ? 200 : 404, {}]
     }
     if (pathname === '/api/v1/auth/signup/federated') {
-      return [201, { userId: finishSignup(auth.get(bearer)) }]
+      const email = auth.get(bearer)
+      await pause[`${method} ${pathname}`]
+      return finishSignup(bearer, email)
     }
     const userId = bearer.includes('.')
       ? JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url')).sub
       : undefined
     const owned = tables.GarmentItem.filter((row) => row.user_id === userId)
     if (pathname === '/api/v1/locations') {
-      tables.SavedLocation.push({ user_id: userId, ...json() })
-      return [201, {}]
+      await pause[`${method} ${pathname}`]
+      return addLocation(userId, json())
     }
     if (pathname === '/api/v1/wardrobe/upload-url') {
       const id = `garment-${tables.GarmentItem.length + requests.length}`
@@ -133,11 +186,16 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
     const chunks = []
     req
       .on('data', (chunk) => chunks.push(chunk))
-      .on('end', () => {
-        requests.push(`${req.method} ${req.url.split('?')[0]}`)
+      .on('end', async () => {
+        const [pathname] = req.url.split('?')
+        const step = stepName(req.method, pathname)
+        requests.push(`${req.method} ${pathname}`)
+        enter(step)
         const bearer = (req.headers.authorization ?? '').replace('Bearer ', '')
-        if (hangs(req.method, req.url.split('?')[0])) return
-        const [status, body] = answer(req.method, req.url, Buffer.concat(chunks), bearer)
+        if (hang[step]) return
+        const work = answer(req.method, req.url, Buffer.concat(chunks), bearer)
+        answered.push(work)
+        const [status, body] = await work
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(body ? JSON.stringify(body) : undefined)
       })
@@ -149,6 +207,9 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
     findMany: async ({ where, take }) =>
       tables[name].filter((row) => matches(row, where)).slice(0, take),
     deleteMany: async ({ where }) => {
+      enter(`delete ${name}`)
+      // A statement takes time, so requests the API still works on can run beside it.
+      await new Promise(setImmediate)
       if (fail[`delete ${name}`]) throw new Error('planted failure')
       const gone = tables[name].filter((row) => matches(row, where))
       tables[name] = tables[name].filter((row) => !matches(row, where))
@@ -160,9 +221,11 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
     },
     updateMany: async () => undefined,
     create: async ({ data }) => {
+      enter(`create ${name}`)
       tables[name].push(data)
     },
     upsert: async ({ create }) => {
+      enter(`create ${name}`)
       if (fail[`create ${name}`]) throw new Error('planted failure')
       // Postgres cancels a statement that waits past its limit. Without one it waits on.
       if (hang[`create ${name}`])
@@ -184,7 +247,15 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
       $transaction: async (work) => {
         replica = false
         statementTimeout = undefined
-        return work(prisma)
+        enter('BEGIN')
+        try {
+          const result = await work(prisma)
+          enter('COMMIT')
+          return result
+        } finally {
+          releases.forEach((release) => release())
+          releases = []
+        }
       },
       $executeRaw: async (sql) => {
         if (sql.join('').includes("'replica'")) replica = true
@@ -192,6 +263,10 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
       $executeRawUnsafe: async (sql, id) => {
         statementTimeout ??=
           Number(/statement_timeout = (\d+)/.exec(sql)?.[1]) || undefined
+        if (sql.includes('pg_advisory_xact_lock')) enter('lock address')
+        if (sql.includes('pg_advisory_xact_lock'))
+          releases.push(await lock(`address ${id}`))
+        if (sql.includes('FOR UPDATE')) releases.push(await lock(`user ${id}`))
         const target = /^DELETE FROM "?(\w+)"? WHERE "(\w+)"/.exec(sql)
         if (target)
           tables[target[1]] = tables[target[1]].filter((row) => row[target[2]] !== id)
@@ -222,6 +297,8 @@ export async function fakeMobileBackend(t, { fail = {}, hang = {}, ignoreRow } =
     files,
     tables,
     requests,
+    /** Resolves when every request the backend took has done its work. */
+    settled: () => Promise.all(answered),
     withPrisma: (work) => work(prisma),
   }
 }

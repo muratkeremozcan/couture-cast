@@ -5,9 +5,9 @@ import path from 'node:path'
 import { fakeMobileBackend } from '../../scripts/lib/fixtures/fake-mobile-backend.mjs'
 import { ownership } from './ownership.mjs'
 
-/** @param {{ after: (fn: () => void) => void }} t @param {{ fail?: object, hang?: object }} [options] */
-export async function fakeBackend(t, { fail = {}, hang = {} } = {}) {
-  const fake = await fakeMobileBackend(t, { fail, hang })
+/** @param {{ after: (fn: () => void) => void }} t @param {Parameters<typeof fakeMobileBackend>[1]} [options] */
+export async function fakeBackend(t, options = {}) {
+  const fake = await fakeMobileBackend(t, options)
   const { url, auth, files, withPrisma } = fake
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-member-'))
   fs.writeFileSync(path.join(directory, 'created-identities.json'), '[]')
@@ -32,7 +32,8 @@ export async function fakeBackend(t, { fail = {}, hang = {} } = {}) {
           .map((id) => ({ bucket: 'images', id })),
       removeAuthUser: async (id) => auth.delete(id),
       removeFile: async ({ id }) => {
-        if (fail['remove file']) throw new Error('file_not_removed: planted failure')
+        if (options.fail?.['remove file'])
+          throw new Error('file_not_removed: planted failure')
         files.delete(id)
       },
     }),

@@ -30,6 +30,7 @@
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { CLEANUP_REQUEST_MS, cleanupFetch } from './cleanup-fetch.mjs'
 import {
   mobileE2EBaselineLocationRequestBody,
   removeMobileE2EPremiumRows,
@@ -58,41 +59,55 @@ export const uploadedFile = (uploadUrl) => {
 }
 
 const SEED_LIMIT_MS = 300_000
-/** What the cleanup inside a failed signup may take, whatever the seed has left. */
-const CLEANUP_REQUEST_MS = 10_000
+/** The cleanup of the rows. Longer than one request, because it deletes the Auth user too. */
+const CLEANUP_ROWS_MS = 10_000
+
+const timeLeft = (deadline, what) => {
+  const left = deadline - Date.now()
+  if (left <= 0) throw new Error(`Mobile E2E ${what} deadline passed`)
+  return left
+}
+
+/**
+ * One transaction that is committed before the deadline or not at all. The time is read again once
+ * the transaction has started, and Postgres cancels a statement that would outlast it.
+ */
+const transactionUntil = ({ withPrisma }, deadline, what, work) =>
+  withPrisma((prisma) => {
+    const left = timeLeft(deadline, what)
+    return prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(
+          `SET LOCAL statement_timeout = ${timeLeft(deadline, what)}`
+        )
+        const result = await work(tx)
+        timeLeft(deadline, what)
+        return result
+      },
+      { maxWait: left, timeout: left }
+    )
+  })
 
 /**
  * The only two ways the seed reaches the backend. Both end at its deadline, in flight or not, and
  * both note the step, so an error can say where the seed stopped.
  */
-const seedClient = ({ withPrisma }, deadline) => {
+const seedClient = (context, deadline) => {
   const progress = { step: 'start' }
   const enter = (step) => {
     progress.step = step
-    const left = deadline - Date.now()
-    if (left <= 0) throw new Error('Mobile E2E seed deadline passed')
-    return left
+    return timeLeft(deadline, 'seed')
   }
   /** @type {typeof fetch} */
   const request = (url, init = {}) => {
     // A signup that fails deletes its Auth user, also when the deadline is what failed it.
-    if (init.method === 'DELETE')
-      return fetch(url, { ...init, signal: AbortSignal.timeout(CLEANUP_REQUEST_MS) })
+    if (init.method === 'DELETE') return cleanupFetch(url, init)
     const left = enter(`${init.method ?? 'GET'} ${new URL(url).pathname}`)
     return fetch(url, { ...init, signal: AbortSignal.timeout(left) })
   }
-  /** One transaction. Postgres cancels a statement at the deadline, and nothing is written. */
   const write = (step, work) => {
-    const left = enter(step)
-    return withPrisma((prisma) =>
-      prisma.$transaction(
-        async (tx) => {
-          await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${left}`)
-          return work(tx)
-        },
-        { maxWait: left, timeout: left }
-      )
-    )
+    enter(step)
+    return transactionUntil(context, deadline, 'seed', work)
   }
   const requestJson = async (url, init) => {
     const response = await request(url, init)
@@ -103,7 +118,7 @@ const seedClient = ({ withPrisma }, deadline) => {
       )
     return text ? JSON.parse(text) : undefined
   }
-  return { progress, request, requestJson, write, deadline }
+  return { progress, enter, request, requestJson, write, deadline }
 }
 
 /**
@@ -487,11 +502,7 @@ const signUpMobileE2EMember = async ({ request, write }, context, identity) => {
   const signup = /** @type {any} */ (body)
   if (status !== 201 || !signup?.userId) throw new VerifiedSignupError('finish', status)
   if (signup.userId === userId) return
-  context.onOwned?.({ kind: 'user', id: signup.userId })
-  await removeMobileE2EMember(context, {
-    userId: signup.userId,
-    accessToken: buildMobileE2EAccessToken(signup.userId),
-  })
+  // The answer proves nothing about whose id that is. The cleanup looks by address.
   throw new Error(
     `Mobile E2E signup answered user ${signup.userId} (${communityExperimentArm(signup.userId)} arm)`
   )
@@ -552,6 +563,7 @@ export const createMobileE2EMember = async (context) => {
     // builder sat on `Garments (1 of 10 selected)` while the flow believed it
     // had selected two, and every later step still passed.
     identity.garmentIds = garmentIds
+    client.enter('return')
 
     return identity
   } catch (cause) {
@@ -568,10 +580,13 @@ export const createMobileE2EMember = async (context) => {
   }
 }
 
+/** The API also has the stored photos deleted. The whole part has the time of one request. */
 const deleteGarmentsThroughApi = async (apiBaseUrl, accessToken) => {
+  const signal = AbortSignal.timeout(CLEANUP_REQUEST_MS)
   const authorization = `Bearer ${accessToken}`
   const wardrobeResponse = await fetch(`${apiBaseUrl}/api/v1/wardrobe/garments`, {
     headers: { authorization },
+    signal,
   })
   if (!wardrobeResponse.ok) return
   const wardrobe = await wardrobeResponse.json()
@@ -580,7 +595,7 @@ const deleteGarmentsThroughApi = async (apiBaseUrl, accessToken) => {
     if (typeof garment?.id !== 'string') continue
     const deletionResponse = await fetch(
       `${apiBaseUrl}/api/v1/wardrobe/garments/${garment.id}`,
-      { method: 'DELETE', headers: { authorization } }
+      { method: 'DELETE', headers: { authorization }, signal }
     )
     if (deletionResponse.status !== 204) {
       throw new Error(
@@ -606,106 +621,147 @@ const deleteCascadingRows = async (tx, userId) => {
   }
 }
 
-/** Deletes every row that names the member. */
-const deleteMemberRows = ({ withPrisma, cleanupComments }, identity) =>
-  withPrisma((prisma) =>
-    prisma.$transaction(async (tx) => {
-      // The seed can stop while the API still works on its last request. This lock waits for that
-      // request's rows, and a later one can add none.
-      await tx.$executeRawUnsafe(
-        'SELECT id FROM "User" WHERE id = $1 FOR UPDATE',
-        identity.userId
-      )
-      const garments = await tx.garmentItem.findMany({
-        where: { user_id: identity.userId },
-        select: { id: true },
-      })
-      const garmentIds = garments.map((garment) => garment.id)
-      const posts = await tx.lookbookPost.findMany({
-        where: { user_id: identity.userId },
-        select: { id: true },
-      })
-      const postIds = posts.map((post) => post.id)
-
-      const comments = await tx.communityComment.findMany({
-        where: { user_id: identity.userId },
-        select: { id: true },
-      })
-      await cleanupComments(
-        tx,
-        comments.map((row) => row.id)
-      )
-      // Replica-mode identity cleanup bypasses FK cascades; remove owned comment identities first.
-      await tx.communityCommentAnalyticsSubject.deleteMany({
-        where: { user_id: identity.userId },
-      })
-      await tx.communityCommentReceipt.deleteMany({ where: { user_id: identity.userId } })
-      await tx.communityCommentReport.updateMany({
-        where: { reporter_id: identity.userId },
-        data: { reporter_id: null },
-      })
-      await tx.moderationEvent.deleteMany({
-        where: {
-          OR: [
-            { flagged_by_id: identity.userId },
-            { reviewed_by_id: identity.userId },
-            { garment_item_id: { in: garmentIds } },
-            { post_id: { in: postIds } },
-          ],
-        },
-      })
-      await tx.eventEnvelope.deleteMany({ where: { user_id: identity.userId } })
-      await tx.telemetryEvent.deleteMany({
-        where: {
-          OR: [
-            { user_id: identity.userId },
-            ...garmentIds.map((garmentId) => ({
-              properties: { path: ['garment_id'], equals: garmentId },
-            })),
-          ],
-        },
-      })
-      await tx.engagementEvent.deleteMany({ where: { user_id: identity.userId } })
-      await tx.lookbookPost.deleteMany({ where: { user_id: identity.userId } })
-      await tx.pushToken.deleteMany({ where: { user_id: identity.userId } })
-      await tx.alertRule.deleteMany({ where: { user_id: identity.userId } })
-      await tx.notificationPreference.deleteMany({
-        where: { user_id: identity.userId },
-      })
-      await tx.savedLocation.deleteMany({ where: { user_id: identity.userId } })
-      await tx.outfitRecommendation.deleteMany({ where: { user_id: identity.userId } })
-      await tx.paletteInsights.deleteMany({ where: { user_id: identity.userId } })
-      await tx.garmentItem.deleteMany({ where: { user_id: identity.userId } })
-      await tx.comfortPreferences.deleteMany({ where: { user_id: identity.userId } })
-      await tx.userProfile.deleteMany({ where: { user_id: identity.userId } })
-      // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
-      // identity cleanup below would not cascade to them.
-      await removeMobileE2EPremiumRows(tx, identity.userId)
-      await deleteCascadingRows(tx, identity.userId)
-
-      await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
-      let canDeleteImmutableAuditRows = false
-      try {
-        await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`
-        await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
-        canDeleteImmutableAuditRows = true
-      } catch {
-        await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT maestro_audit_cleanup')
-        await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
-        console.warn(
-          '[mobile-e2e] Database role cannot disable audit triggers; immutable audit rows and the linked user were retained'
-        )
-      }
-      if (canDeleteImmutableAuditRows) {
-        await tx.auditLog.deleteMany({ where: { user_id: identity.userId } })
-        await tx.user.deleteMany({ where: { id: identity.userId } })
-      }
-    })
-  )
+/**
+ * The app users that are this member: the id it was given and whatever its address has. A caller
+ * that knows only an id, such as the guest cleanup, gets that id. Throws when the id belongs to
+ * another address or Auth user.
+ */
+const memberUserIds = async (tx, { userId, email, authUserId }) => {
+  if (!email) return [userId]
+  const rows = await tx.user.findMany({
+    where: { OR: [{ id: userId }, { email }] },
+    select: { id: true, email: true, auth_user_id: true },
+  })
+  for (const row of rows)
+    if (row.email !== email || (row.auth_user_id && row.auth_user_id !== authUserId))
+      throw new Error(`Mobile E2E user ${row.id} belongs to someone else`)
+  return [...new Set([userId, ...rows.map((row) => row.id)])]
+}
 
 /**
- * Deletes the member's garments through the API, every row that names the member, and the Auth
- * user. Each part is tried even when one before it failed.
+ * Deletes the Auth user and every row that names the member, under the lock a signup takes for the
+ * address (`lockAddress` in `auth.service.ts`). A signup that is still running ends first, so its
+ * rows are seen here. One that comes later finds no Auth user, so it creates nothing.
+ */
+const deleteMember = (context, identity) =>
+  transactionUntil(context, Date.now() + CLEANUP_ROWS_MS, 'cleanup', async (tx) => {
+    if (identity.email)
+      await tx.$executeRawUnsafe(
+        "SELECT pg_advisory_xact_lock(hashtext('user_email:' || $1))",
+        identity.email.toLowerCase()
+      )
+    const userIds = await memberUserIds(tx, identity)
+    // A failure is reported by the part that tries again after this one.
+    await deleteMemberAuthUser(context, identity).catch(() => undefined)
+    for (const userId of userIds) {
+      // Rows that refer to the user wait for this lock and then fail, because the user is gone.
+      // eslint-disable-next-line no-await-in-loop -- one transaction, one statement at a time
+      await tx.$executeRawUnsafe('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', userId)
+      // eslint-disable-next-line no-await-in-loop -- one transaction, one statement at a time
+      await deleteUserRows(context, tx, userId)
+    }
+  })
+
+/**
+ * Story 8.1: the verified Auth user the member was minted with. A guest account's Auth user is
+ * deleted by its own cleanup, which passes no authUserId.
+ */
+const deleteMemberAuthUser = async (context, { authUserId }) => {
+  if (authUserId)
+    await deleteAuthUser(context.auth(), authUserId, { fetchImpl: cleanupFetch })
+}
+
+/** Deletes every row that names one app user. */
+const deleteUserRows = async ({ cleanupComments }, tx, userId) => {
+  const garments = await tx.garmentItem.findMany({
+    where: { user_id: userId },
+    select: { id: true },
+  })
+  const garmentIds = garments.map((garment) => garment.id)
+  const posts = await tx.lookbookPost.findMany({
+    where: { user_id: userId },
+    select: { id: true },
+  })
+  const postIds = posts.map((post) => post.id)
+
+  const comments = await tx.communityComment.findMany({
+    where: { user_id: userId },
+    select: { id: true },
+  })
+  await cleanupComments(
+    tx,
+    comments.map((row) => row.id)
+  )
+  // Replica-mode identity cleanup bypasses FK cascades; remove owned comment identities first.
+  await tx.communityCommentAnalyticsSubject.deleteMany({
+    where: { user_id: userId },
+  })
+  await tx.communityCommentReceipt.deleteMany({ where: { user_id: userId } })
+  await tx.communityCommentReport.updateMany({
+    where: { reporter_id: userId },
+    data: { reporter_id: null },
+  })
+  await tx.moderationEvent.deleteMany({
+    where: {
+      OR: [
+        { flagged_by_id: userId },
+        { reviewed_by_id: userId },
+        { garment_item_id: { in: garmentIds } },
+        { post_id: { in: postIds } },
+      ],
+    },
+  })
+  await tx.eventEnvelope.deleteMany({ where: { user_id: userId } })
+  await tx.telemetryEvent.deleteMany({
+    where: {
+      OR: [
+        { user_id: userId },
+        ...garmentIds.map((garmentId) => ({
+          properties: { path: ['garment_id'], equals: garmentId },
+        })),
+      ],
+    },
+  })
+  await tx.engagementEvent.deleteMany({ where: { user_id: userId } })
+  await tx.lookbookPost.deleteMany({ where: { user_id: userId } })
+  await tx.pushToken.deleteMany({ where: { user_id: userId } })
+  await tx.alertRule.deleteMany({ where: { user_id: userId } })
+  await tx.notificationPreference.deleteMany({
+    where: { user_id: userId },
+  })
+  await tx.savedLocation.deleteMany({ where: { user_id: userId } })
+  await tx.outfitRecommendation.deleteMany({ where: { user_id: userId } })
+  await tx.paletteInsights.deleteMany({ where: { user_id: userId } })
+  await tx.garmentItem.deleteMany({ where: { user_id: userId } })
+  await tx.comfortPreferences.deleteMany({ where: { user_id: userId } })
+  await tx.userProfile.deleteMany({ where: { user_id: userId } })
+  // Story 8.8: a run that aborted inside a premium theme flow leaves these; replica-mode
+  // identity cleanup below would not cascade to them.
+  await removeMobileE2EPremiumRows(tx, userId)
+  await deleteCascadingRows(tx, userId)
+
+  await tx.$executeRawUnsafe('SAVEPOINT maestro_audit_cleanup')
+  let canDeleteImmutableAuditRows = false
+  try {
+    await tx.$executeRaw`SET LOCAL session_replication_role = 'replica'`
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
+    canDeleteImmutableAuditRows = true
+  } catch {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT maestro_audit_cleanup')
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT maestro_audit_cleanup')
+    console.warn(
+      '[mobile-e2e] Database role cannot disable audit triggers; immutable audit rows and the linked user were retained'
+    )
+  }
+  if (canDeleteImmutableAuditRows) {
+    await tx.auditLog.deleteMany({ where: { user_id: userId } })
+    await tx.user.deleteMany({ where: { id: userId } })
+  }
+}
+
+/**
+ * Deletes the member's garments through the API, then its Auth user and rows. Each part has its own
+ * time and is tried even when one before it failed.
  *
  * @param {MobileE2EContext} context
  * @param {MobileE2EMember} identity
@@ -713,13 +769,17 @@ const deleteMemberRows = ({ withPrisma, cleanupComments }, identity) =>
 export const removeMobileE2EMember = async (context, identity) => {
   const errors = []
   for (const part of [
-    () => deleteGarmentsThroughApi(context.apiBaseUrl, identity.accessToken),
-    () => deleteMemberRows(context, identity),
-    // Story 8.1: the verified Auth user the fixture member was minted with. A guest account's
-    // Auth user is deleted by its own cleanup, which passes no authUserId.
     async () => {
-      if (identity.authUserId) await deleteAuthUser(context.auth(), identity.authUserId)
+      const deadline = Date.now() + CLEANUP_REQUEST_MS
+      // Throws when the id is not this member's.
+      await transactionUntil(context, deadline, 'cleanup', (tx) =>
+        memberUserIds(tx, identity)
+      )
+      await deleteGarmentsThroughApi(context.apiBaseUrl, identity.accessToken)
     },
+    () => deleteMember(context, identity),
+    // Again on its own, for a member whose rows could not be deleted.
+    () => deleteMemberAuthUser(context, identity),
   ]) {
     try {
       // eslint-disable-next-line no-await-in-loop -- in this order
