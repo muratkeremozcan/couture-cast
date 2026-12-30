@@ -10,6 +10,7 @@ import { localSupabaseApiUrl } from '../scripts/lib/local-supabase-ports.mjs'
 import { androidDevice, iosDevice, digest } from './support/device.mjs'
 import { openBackend } from './support/local-backend.mjs'
 import { attemptAll } from './support/attempts.mjs'
+import { failureEvidence, withdrawPrivate } from './support/failure-evidence.mjs'
 import { readOwned } from './support/owned.mjs'
 import { hostPorts } from './support/ports.mjs'
 import { publicLine } from './support/public-report.mjs'
@@ -36,7 +37,8 @@ if (
 if (
   process.env.EXPO_PUBLIC_E2E_ACCESS_TOKEN ||
   process.env.EXPO_PUBLIC_E2E_ACCESS_TOKEN_BY_DEVICE ||
-  process.env.REDIS_URL ||
+  // A hosted Mac has no Docker. Its lane starts a Redis for this machine alone.
+  (process.env.REDIS_URL && process.env.RUNNER_ENVIRONMENT !== 'github-hosted') ||
   (process.env.SUPABASE_URL && process.env.SUPABASE_URL !== localSupabaseApiUrl())
 )
   throw new Error('Run with a clean local environment')
@@ -193,10 +195,12 @@ async function exercise() {
       : iosDevice(artifact, hash, publicEnv, directory)
   report.abi = device.abi
   report.device = digest(device.id)
-  device.install()
+  report.simulator = await device.install()
   env.MW_DEVICE = device.id
   mark('installed')
-  await run('doctor', bin('mobilewright'), ['doctor'], { cwd: framework })
+  // An iOS run needs no Android SDK.
+  const checks = platform === 'ios' ? ['doctor', '--category', 'ios'] : ['doctor']
+  await run('doctor', bin('mobilewright'), checks, { cwd: framework })
   await startServices()
   report.stage = 'settle'
   report.notRespondingDialogs = (await device.settle?.()) ?? 0
@@ -219,7 +223,7 @@ async function exercise() {
     if (interrupted) throw error
     checkReport(selected)
     if (!report.failures.length) throw error
-    saveFailureLogs()
+    saveFailureEvidence()
   }
   checkReport(selected)
   report.passed = true
@@ -230,57 +234,45 @@ function checkReport(selected) {
   const file = join(directory, 'report.json')
   if (!fs.existsSync(file)) throw new Error('no_test_report')
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-  report.tests = { selected: selected.length, ...parsed.stats }
+  const tests = testsIn(parsed)
+  const passed = tests.filter((test) => test.status === 'expected')
+  report.tests = {
+    selected: selected.length,
+    ...parsed.stats,
+    passed: passed.map((test) => `${test.file} › ${test.title}`),
+  }
   // The lane's last job compares these with its plan, so every test ran in exactly one shard.
-  report.ran = testsIn(parsed).map(({ id, status }) => ({ id, status }))
-  report.answeredDialogs = testsIn(parsed)
+  report.ran = tests.map(({ id, status }) => ({ id, status }))
+  report.answeredDialogs = tests
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')
     .map((annotation) => annotation.description)
   report.failures = failuresIn(parsed)
-  report.signIns = readSignIns(directory, testsIn(parsed))
+  report.signIns = readSignIns(directory, tests)
   verifyReport(
     parsed,
     selected,
-    proof ? diagnosedFailures(report.signIns, testsIn(parsed)) : undefined
+    proof ? diagnosedFailures(report.signIns, tests) : undefined
   )
 }
 
 const redact = (raw) => redactFor(raw, directory)
 const sanitizePublicError = (raw) => redact(raw).slice(0, 200)
 
-/** The element tree Mobilewright attached to its JSON report when the test failed. */
-function screenAtFailure() {
-  const file = join(directory, 'report.json')
-  if (!fs.existsSync(file)) return 'no report'
-  const trees = []
-  JSON.parse(fs.readFileSync(file, 'utf8'), (key, value) => {
-    if (value?.name === 'view-tree-on-failure' && value.body)
-      trees.push(Buffer.from(value.body, 'base64').toString('utf8'))
-    return value
-  })
-  return trees.join('\n') || 'no element tree'
-}
-
-/** Saves redacted driver log tails for CI. The service logs stay private. */
-function saveFailureLogs() {
+/** Saves redacted evidence of the failure for CI. The service logs stay private. */
+function saveFailureEvidence() {
   const destination = process.env.MW_FAILURE_DIR
   if (!destination) return
-  const names = fs
-    .readdirSync(directory)
-    .filter((name) => [`${report.stage}.log`, 'doctor.log', 'tests.log'].includes(name))
-  const body = names.map((name) => {
-    const text = fs.readFileSync(join(directory, name), 'utf8')
-    return `===== ${name} =====\n${redact(text).split('\n').slice(-120).join('\n')}`
+  const { text, pictures } = failureEvidence({
+    directory,
+    stage: report.stage,
+    error: report.error,
+    deviceLog: device?.diagnose?.(),
   })
-  body.push(`===== screen at failure =====\n${redact(screenAtFailure())}`)
-  if (platform === 'android')
-    body.push(`===== device at failure =====\n${redact(device?.diagnose?.() ?? '')}`)
   fs.mkdirSync(destination, { recursive: true })
-  fs.writeFileSync(
-    join(destination, `${platform}-${started}.log`),
-    [`stage=${report.stage} error=${report.error}`, ...body].join('\n\n') + '\n'
-  )
+  const name = join(destination, `${platform}-${started}`)
+  fs.writeFileSync(`${name}.log`, text)
+  pictures.forEach((png, index) => fs.writeFileSync(`${name}-${index + 1}.png`, png))
 }
 
 /** What the run's own files may not hold. They are full of other numbers and of local paths. */
@@ -289,7 +281,7 @@ const OWN_FILES = { skip: ['code', 'path', 'url', 'run value'] }
 /**
  * Looks for a code, an address or a token in what the run wrote: the reports of a run whose tests
  * passed, the device log, and the failure logs CI uploads. A failed test's own report shows the
- * screen and stays private. A failure log with a finding is deleted.
+ * screen and stays private. A failure log with a finding is deleted, with its pictures.
  */
 async function scanWritten() {
   const published = process.env.MW_FAILURE_DIR
@@ -304,20 +296,7 @@ async function scanWritten() {
       refusePrivate('device log', device?.log?.(), directory, {
         skip: [...OWN_FILES.skip, 'email', 'issued code'],
       }),
-    () => {
-      if (!published || !fs.existsSync(published)) return
-      for (const name of fs
-        .readdirSync(published)
-        .filter((file) => /\.log$/.test(file))) {
-        const file = join(published, name)
-        try {
-          refusePrivate(name, fs.readFileSync(file), directory)
-        } catch (error) {
-          fs.rmSync(file)
-          throw error
-        }
-      }
-    },
+    () => published && withdrawPrivate(published, directory),
   ])
   if (errors.length) throw new Error(errors.map((error) => error.message).join('; '))
 }
@@ -387,9 +366,10 @@ try {
   const rawMessage = error instanceof Error ? error.message : String(error)
   report.error = interrupted ? 'interrupted' : sanitizePublicError(rawMessage)
   try {
-    saveFailureLogs()
-  } catch {
-    // Diagnostics must preserve the original failure.
+    saveFailureEvidence()
+  } catch (cause) {
+    // The original failure stays the error of the run.
+    report.evidenceError = sanitizePublicError(cause?.message)
   }
 } finally {
   const teardownStart = Date.now()

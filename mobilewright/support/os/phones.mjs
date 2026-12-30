@@ -104,6 +104,12 @@ export function androidPhone(adb, undo) {
       shell(`am set-debug-app --persistent ${CHROME}`)
       stop()
     },
+    keyboardTop() {
+      const frame = /type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]* visible=true/.exec(
+        shell('dumpsys window')
+      )
+      return frame ? Number(frame[1]) : undefined
+    },
   }
 }
 
@@ -142,6 +148,7 @@ export function iosPhone(simctl, device, undo) {
     },
     // Safari shows no welcome.
     readyBrowser: () => undefined,
+    keyboardTop: () => undefined,
   }
 }
 

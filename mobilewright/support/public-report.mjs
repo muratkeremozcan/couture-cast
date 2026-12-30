@@ -3,10 +3,31 @@ import { redact, refusePrivate } from './public-text.mjs'
 
 const seconds = (ms) => (ms === undefined ? undefined : Math.round(ms) / 1000)
 
+/** How long an iOS simulator took to be ready, and the load of its Mac meanwhile. */
+function simulatorFields({ runtime, bootMs, readyMs, agentDownloads, settled }, text) {
+  const wait = (record) =>
+    record && {
+      outcome: record.outcome,
+      startLoad1: record.startLoad1,
+      load1: record.load1,
+      waitedSeconds: record.waitedSeconds,
+      quietError: text(record.quietError),
+    }
+  return {
+    runtime,
+    bootSeconds: seconds(bootMs),
+    readySeconds: seconds(readyMs),
+    agentDownloads,
+    afterBoot: wait(settled.afterBoot),
+    afterInstall: wait(settled.afterInstall),
+  }
+}
+
 /** @param {any} report what `run.mjs` collected @param {string} directory */
 function publicFields(report, directory) {
   const text = (value) => value && redact(value, directory).slice(0, 300)
-  const { selected, expected, unexpected, flaky, skipped, duration } = report.tests ?? {}
+  const { selected, expected, unexpected, flaky, skipped, duration, passed } =
+    report.tests ?? {}
   return {
     platform: report.platform,
     arguments: report.testArgs.map(text),
@@ -21,6 +42,7 @@ function publicFields(report, directory) {
     passed: report.passed,
     cleanup: report.cleanup,
     error: text(report.error),
+    evidenceError: text(report.evidenceError),
     failures: report.failures.map(({ id, test, step, reason }) => ({
       id,
       test: text(test),
@@ -34,8 +56,10 @@ function publicFields(report, directory) {
       flaky,
       skipped,
       seconds: seconds(duration),
+      passed: passed?.map(text),
     },
     ran: report.ran?.map(({ id, status }) => ({ id, status })),
+    simulator: report.simulator && simulatorFields(report.simulator, text),
     signIns: report.signIns.map(({ id, retry, outcome, seconds: took, cause }) => ({
       id,
       retry,

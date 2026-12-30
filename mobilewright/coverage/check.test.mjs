@@ -49,6 +49,19 @@ describe('Maestro coverage check', () => {
     assert.deepEqual(checkCoverage(repository(t), [SANITY, SANITY]), [])
   })
 
+  test('takes a test with no Maestro flow only with a reason', (t) => {
+    const root = repository(t, { 'mobilewright/tests/ios/fill.spec.ts': '' })
+    const fill = (...annotations) => ({ file: 'ios/fill.spec.ts', annotations })
+    const problem =
+      "tests/ios/fill.spec.ts: no 'replaces' annotation, and no 'adds' with a reason"
+    const reason = { type: 'adds', description: 'New on iOS' }
+    assert.deepEqual(checkCoverage(root, [SANITY, fill(reason)]), [])
+    assert.deepEqual(checkCoverage(root, [SANITY, fill()]), [problem])
+    assert.deepEqual(checkCoverage(root, [SANITY, fill({ ...reason, description: ' ' })]), [
+      problem,
+    ])
+  })
+
   for (const [name, changes, tests, problems] of [
     [
       'an unmapped root flow',
@@ -70,7 +83,7 @@ describe('Maestro coverage check', () => {
       {},
       [spec('navigation/sanity.spec.ts')],
       [
-        "tests/navigation/sanity.spec.ts: no 'replaces' annotation",
+        "tests/navigation/sanity.spec.ts: no 'replaces' annotation, and no 'adds' with a reason",
         'maestro/sanity.yaml: not mapped to a spec, pending or retained',
       ],
     ],

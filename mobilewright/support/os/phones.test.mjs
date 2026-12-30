@@ -168,6 +168,23 @@ describe('what a test changes on an Android phone', () => {
   })
 })
 
+describe('where the Android keyboard starts', () => {
+  const source = (frame, visible) =>
+    `  InsetsSource id=3 type=ime frame=${frame} visibleFrame=${frame} visible=${visible} flags= sideHint=BOTTOM`
+  const top = (dump) => androidPhone(() => dump, []).keyboardTop()
+  const bar =
+    '  InsetsSource id=1 type=navigationBars frame=[0,2337][1080,2400] visible=true'
+
+  test('is the top of its own frame while it is open', () => {
+    assert.equal(top(`${bar}\n${source('[0,1517][1080,2400]', true)}`), 1517)
+  })
+
+  test('is unknown while it is closed', () => {
+    assert.equal(top(`${source('[0,1517][1080,2400]', false)}\n${bar}`), undefined)
+    assert.equal(top(bar), undefined)
+  })
+})
+
 describe('the name of a photo in the system picker', () => {
   test('on Android, with and without the comma and the seconds', () => {
     const name = androidPhone(fakeAndroid().adb, []).addPhoto(

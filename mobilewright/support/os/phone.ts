@@ -25,6 +25,11 @@ export interface Phone {
   addPhoto: (png: Buffer) => RegExp
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
   readyBrowser: () => void
+  /**
+   * Where the open software keyboard starts, in the element tree's own pixels. Undefined while it is
+   * closed, and always on iOS, where the simulator types through a hardware keyboard.
+   */
+  keyboardTop: () => number | undefined
 }
 
 /** The limit `support/device.mjs` gives its own device commands. */
@@ -63,6 +68,7 @@ export const test = base.extend<{ phone: Phone }>({
         }
       },
       readyBrowser: () => system.readyBrowser(),
+      keyboardTop: () => system.keyboardTop(),
     })
 
     const errors = await attemptAll(undo.toReversed())

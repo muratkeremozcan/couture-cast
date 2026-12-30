@@ -1,7 +1,9 @@
 import type { Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
-import { recurse } from '@seontechnologies/playwright-utils/recurse'
 import { isAbove } from '../support/actions/position'
+import { scrollAboveKeyboard } from '../support/actions/scroll'
+import type { ScreenContext } from '../support/actions/text'
+import type { Phone } from '../support/os/phone'
 
 /** From Profile: opens Locations. */
 export async function openPlaces(screen: Screen) {
@@ -14,10 +16,10 @@ export async function openPlaces(screen: Screen) {
 
 /** Picks the first place on offer, names it, and saves it. */
 export async function savePlace(
-  screen: Screen,
-  platform: string,
+  context: ScreenContext & { phone: Phone },
   { place, city, name }: { place: RegExp; city: string; name: string }
 ) {
+  const { screen, platform } = context
   const id = (testId: string) => screen.getByTestId(testId)
   const option = id('location-search-option-0')
   await expect(option).toBeVisible()
@@ -36,29 +38,7 @@ export async function savePlace(
   await field.fill(name)
   await expectName(name)
   const save = id('location-save-button')
-  // The simulator types through a hardware keyboard, so iOS shows none.
-  const hasKeyboard = platform !== 'ios'
-  if (hasKeyboard)
-    await recurse(
-      () => screen.keyboard.isVisible(),
-      (open) => open,
-      { timeout: 10_000, interval: 250, error: 'The keyboard did not open' }
-    )
-  // The element tree does not know about the keyboard, so it cannot tell when to scroll.
-  const covered = await save.boundingBox()
-  await screen.swipe('up')
-  // The form needs room to scroll the button out from under the keyboard. Without room, the swipe
-  // closes the keyboard and the button stays where it was.
-  if (hasKeyboard)
-    await recurse(
-      () => save.boundingBox(),
-      ({ y }) => y < covered.y,
-      {
-        timeout: 5_000,
-        interval: 250,
-        error: 'The form did not scroll while the keyboard was open',
-      }
-    )
+  await scrollAboveKeyboard(context, id('locations-screen'), save)
   await save.tap()
 }
 
