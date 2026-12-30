@@ -25,9 +25,15 @@ const afterChange = (file, change) => {
   return maestroDispatchProblems({ [file]: workflow }, repo)
 }
 /** A pull request workflow with one job of these steps, read against extra repository files. */
-const planted = (steps, files = {}, job = {}) =>
+const planted = (steps, files = {}, job = {}, workflow = {}) =>
   maestroDispatchProblems(
-    { 'planted.yml': { on: { pull_request: null }, jobs: { check: { ...job, steps } } } },
+    {
+      'planted.yml': {
+        ...workflow,
+        on: { pull_request: null },
+        jobs: { check: { ...job, steps } },
+      },
+    },
     repository(undefined, files)
   )
 
@@ -117,6 +123,12 @@ describe('an automatic trigger on a committed Maestro job is refused', () => {
   })
 })
 
+/** A module that starts a flow. */
+const runner = "run('maestro', ['test', flow])\n"
+/** A package.json with these scripts. */
+const manifest = (scripts) => JSON.stringify({ scripts })
+/** A composite action with one step that runs `run`. */
+const action = (run) => `runs:\n  steps:\n    - run: ${run}\n`
 /** A step named Journeys that runs `run`, or whatever `rest` says. */
 const journeys = (run, rest = {}) => [
   { name: 'Journeys', ...(run ? { run } : {}), ...rest },
@@ -124,7 +136,6 @@ const journeys = (run, rest = {}) => [
 
 // Many jobs never name Maestro in their YAML. Each case hides it behind one more kind of step.
 describe('a job that reaches Maestro without naming it is refused', () => {
-  const runner = "run('maestro', ['test', flow])\n"
   for (const [title, steps, files, through] of [
     [
       'a committed shell runner',
@@ -181,16 +192,53 @@ describe('a job that reaches Maestro without naming it is refused', () => {
       {},
       /through npm run maestro:install/,
     ],
-    [
-      'a local composite action',
-      journeys(null, { uses: './.github/actions/planted' }),
+    ...['pre', 'post'].map((hook) => [
+      `the ${hook} hook of an npm script`,
+      journeys('npm run journeys'),
       {
-        '.github/actions/planted/action.yml':
-          'runs:\n  steps:\n    - run: node scripts/planted/b.mjs\n',
+        'package.json': manifest({
+          journeys: 'node --version',
+          [`${hook}journeys`]: 'node scripts/planted/b.mjs',
+        }),
         'scripts/planted/b.mjs': runner,
       },
-      /through \.github\/actions\/planted\/action\.yml > scripts\/planted\/b\.mjs,/,
+      /through node scripts\/planted\/b\.mjs > scripts\/planted\/b\.mjs,/,
+    ]),
+    [
+      'a hook of a script that gets --ignore-scripts as its own argument',
+      journeys('npm run journeys -- --ignore-scripts'),
+      {
+        'package.json': manifest({
+          journeys: 'node --version',
+          prejourneys: 'node scripts/planted/b.mjs',
+        }),
+        'scripts/planted/b.mjs': runner,
+      },
+      /through node scripts\/planted\/b\.mjs > scripts\/planted\/b\.mjs,/,
     ],
+    [
+      'an npm script named after the double dash',
+      journeys('npm run -- test:mobile:e2e:android'),
+      {},
+      /through npm run maestro:install/,
+    ],
+    ...['"', "'"].map((quote) => [
+      `an npm script named inside ${quote}`,
+      journeys(`npm run ${quote}test:mobile:e2e:android${quote}`),
+      {},
+      /through npm run maestro:install/,
+    ]),
+    ...['action.yml', 'action.yaml'].map((name) => [
+      `a local composite action named ${name}`,
+      journeys(null, { uses: './.github/actions/planted' }),
+      {
+        [`.github/actions/planted/${name}`]: action('node scripts/planted/b.mjs'),
+        'scripts/planted/b.mjs': runner,
+      },
+      new RegExp(
+        `through \\.github/actions/planted/${name.replace('.', '\\.')} > scripts/planted/b\\.mjs,`
+      ),
+    ]),
     [
       'a published Maestro action',
       journeys(null, { uses: 'mobile-dev-inc/action-maestro-cloud@v1' }),
@@ -232,9 +280,62 @@ describe('a job that reaches Maestro without naming it is refused', () => {
   }
 })
 
+// GitHub reads the working directory from the step, then the job's defaults, then the workflow's.
+describe('a default working directory', () => {
+  const files = { 'scripts/planted/b.mjs': runner }
+  const runIn = (directory) => ({ defaults: { run: { 'working-directory': directory } } })
+  const through =
+    /^planted\.yml:check "Journeys" uses Maestro through scripts\/planted\/b\.mjs,/
+
+  for (const [title, job, workflow] of [
+    ['of the job', runIn('scripts/planted'), {}],
+    ['of the workflow', {}, runIn('scripts/planted')],
+    ['of the job, ahead of the workflow', runIn('scripts/planted'), runIn('apps/api')],
+  ])
+    test(`${title} finds the runner a step names`, () => {
+      const problems = planted(journeys('node b.mjs'), files, job, workflow)
+      assert.equal(problems.length, 1, problems.join('\n'))
+      assert.match(problems[0], through)
+    })
+
+  test('gives way to the directory of the step', () => {
+    const steps = journeys('node b.mjs', { 'working-directory': 'apps/api' })
+    assert.deepEqual(planted(steps, files, runIn('scripts/planted')), [])
+  })
+
+  test('does not reach the steps of a composite action', () => {
+    const steps = journeys(null, { uses: './.github/actions/planted' })
+    const withAction = {
+      ...files,
+      '.github/actions/planted/action.yml': action('node b.mjs'),
+    }
+    assert.deepEqual(planted(steps, withAction, runIn('scripts/planted')), [])
+  })
+})
+
 describe('steps that name Maestro and never use it are allowed', () => {
   for (const [title, step, files] of [
     ['a shell comment', { run: '# maestro test runs elsewhere\nnode --version' }],
+    [
+      'an npm hook that --ignore-scripts turns off',
+      { run: 'npm run check --ignore-scripts' },
+      {
+        'package.json': manifest({
+          check: 'node --version',
+          precheck: 'npm run maestro:install',
+        }),
+      },
+    ],
+    [
+      'a script argument that is also the name of a script',
+      { run: 'npm run check -- journeys' },
+      {
+        'package.json': manifest({
+          check: 'node --version',
+          journeys: 'npm run maestro:install',
+        }),
+      },
+    ],
     [
       'a flow file that a script reads',
       { run: 'node scripts/planted/a.mjs' },
