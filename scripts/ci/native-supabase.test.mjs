@@ -416,11 +416,21 @@ test('a stack has a new random secret unless the Mobilewright lane asks for the 
   )
 })
 
+test('the stack signs with the secret its environment asks for', async () => {
+  const source = await readFile(path.join(root, 'scripts/ci/native-supabase.mjs'), 'utf8')
+  assert.match(source, /^ {2}const jwtSecret = stackJwtSecret\(process\.env\)$/m)
+  // Its import and the return of `stackJwtSecret`: nothing else may use the published secret.
+  assert.equal(source.match(/\bLOCAL_JWT_SECRET\b/g).length, 2)
+})
+
 test('only the Mobilewright iOS workflow asks for the local secret', async () => {
-  const directory = path.join(root, '.github/workflows')
+  const directory = path.join(root, '.github')
   const asking = []
-  for (const name of await readdir(directory))
-    if ((await readFile(path.join(directory, name), 'utf8')).includes('PUBLIC_KEYS'))
+  for (const name of await readdir(directory, { recursive: true }))
+    if (
+      /\.ya?ml$/.test(name) &&
+      (await readFile(path.join(directory, name), 'utf8')).includes('PUBLIC_KEYS')
+    )
       asking.push(name)
-  assert.deepEqual(asking, ['mobilewright-ios.yml'])
+  assert.deepEqual(asking, [path.join('workflows', 'mobilewright-ios.yml')])
 })

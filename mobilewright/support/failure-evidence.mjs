@@ -31,10 +31,13 @@ function readReport(directory) {
   )
 }
 
+const decoded = (attachment) =>
+  attachment ? Buffer.from(attachment.body, 'base64').toString('utf8') : ''
+
 /**
- * The public evidence of a failed run: one text, and a picture per failed test. A picture of a
- * screen that shows an address or a code is left out, and so is one without an element tree to
- * read, and the text says so.
+ * The public evidence of a failed run: one text, and a picture per failed test. A picture cannot be
+ * redacted, and the app may change screens around it. So it is published only when the element trees
+ * read just before and just after it both exist and show nothing private. Else the text says so.
  */
 export function failureEvidence({ directory, stage, error, deviceLog }) {
   const section = (name, body) => `===== ${name} =====\n${redact(body, directory)}`
@@ -49,17 +52,22 @@ export function failureEvidence({ directory, stage, error, deviceLog }) {
   const failed = readReport(directory)
   for (const test of failed) {
     const steps = [...failedSteps(test.steps), ...failedLine(test.errors[0])]
-    const tree = attached(test, 'view-tree-on-failure')
-    const text = tree ? Buffer.from(tree.body, 'base64').toString('utf8') : ''
+    const text = decoded(attached(test, 'view-tree-on-failure'))
+    const before = decoded(attached(test, 'view-tree-before-picture'))
     const picture = attached(test, 'screenshot-on-failure')
-    const shown = picture && text && !privateFindings(text, directory).length
+    const shown =
+      picture &&
+      [before, text].every((tree) => tree && !privateFindings(tree, directory).length)
     if (shown) pictures.push(Buffer.from(picture.body, 'base64'))
     let screen = 'no picture'
     if (shown) screen = `picture ${pictures.length}`
     else if (picture)
       screen = 'picture withheld: the screen may show an address or a code'
     parts.push(
-      section('step at failure', `${test.title}\n${steps.join('\n> ') || 'no step'}`),
+      section(
+        'step at failure',
+        [test.title, ...steps.map((step) => `> ${step}`)].join('\n')
+      ),
       section('screen at failure', screen),
       section('element tree at failure', text || 'no element tree')
     )

@@ -6,7 +6,8 @@ import { expect, log, test } from '../../support/merged-fixtures'
 const FILLS = 10
 
 test(
-  `the email field takes ${FILLS} fills in a row with the keyboard open`,
+  // scripts/ci/mobilewright-ios.mjs asks for this test by its title.
+  'the email field takes 10 fills in a row with the keyboard open',
   {
     tag: '@P1',
     annotation: [

@@ -9,7 +9,7 @@ const encode = (text) => Buffer.from(text).toString('base64')
 const step = (title, error, steps = []) => ({ title, error, steps })
 
 /** A run directory whose report holds one failed test with this element tree. */
-function failedRun(t, { tree, picture = 'PNG' } = {}) {
+function failedRun(t, { tree, before = tree, picture = 'PNG' } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-evidence-'))
   t.after(() => fs.rmSync(directory, { recursive: true }))
   const error = {
@@ -27,6 +27,7 @@ function failedRun(t, { tree, picture = 'PNG' } = {}) {
     ],
     attachments: [
       picture && { name: 'screenshot-on-failure', body: encode(picture) },
+      before && { name: 'view-tree-before-picture', body: encode(before) },
       tree && { name: 'view-tree-on-failure', body: encode(tree) },
     ].filter(Boolean),
   }
@@ -57,7 +58,7 @@ test('names the failed step, shows the screen and tree, and adds the device log'
   const { text, pictures } = collect(failedRun(t, { tree: '[{"text":"Wool"}]' }))
   assert.match(
     text,
-    /===== step at failure =====\na garment edit\nOpen the shoes\n> toHaveText\n> screens\/garment\.ts:21: await expect\(id\('material'\)\)\n/
+    /===== step at failure =====\na garment edit\n> Open the shoes\n> toHaveText\n> screens\/garment\.ts:21: await expect\(id\('material'\)\)\n/
   )
   assert.match(text, /===== screen at failure =====\npicture 1\n/)
   assert.match(text, /===== element tree at failure =====\n\[\{"text":"Wool"\}\]\n/)
@@ -70,17 +71,53 @@ test('names the failed step, shows the screen and tree, and adds the device log'
   assert.deepEqual(pictures.map(String), ['PNG'])
 })
 
-for (const [name, tree, seen] of [
-  ['an address', '[{"text":"me@example.test"}]', '[redacted-email]'],
-  ['a code', '[{"value":"123456"}]', '[redacted-code]'],
-  ['no element tree', undefined, 'no element tree'],
+const WOOL = '[{"text":"Wool"}]'
+for (const [name, trees, seen] of [
+  ['an address', { tree: '[{"text":"me@example.test"}]' }, '[redacted-email]'],
+  ['a code', { tree: '[{"value":"123456"}]' }, '[redacted-code]'],
+  ['no element tree', {}, 'no element tree'],
+  [
+    'an address until just before',
+    { tree: WOOL, before: '[{"text":"me@example.test"}]' },
+    'Wool',
+  ],
+  ['no tree read before the picture', { tree: WOOL, before: '' }, 'Wool'],
 ])
   test(`publishes no picture of a screen with ${name}`, (t) => {
-    const { text, pictures } = collect(failedRun(t, { tree }))
+    const { text, pictures } = collect(failedRun(t, trees))
     assert.deepEqual(pictures, [])
     assert.match(text, /picture withheld/)
     assert.ok(text.includes(seen), text)
   })
+
+test("hides this run's own values in every section, and codes that colors split", (t) => {
+  const secret = 'a value of this run'
+  const address = 'member of this run'
+  const directory = failedRun(t, { tree: `[{"text":"${secret}"}]` })
+  const save = (name, text) => fs.writeFileSync(path.join(directory, name), text)
+  save('owned-env.json', JSON.stringify({ KEY: secret }))
+  save('owned-resources.jsonl', JSON.stringify({ kind: 'address', id: address }) + '\n')
+  save('health.log', `health ${secret}`)
+  save('doctor.log', `doctor ${address}`)
+  save('tests.log', 'code \u001b[1m123\u001b[22m456')
+  const { text, pictures } = failureEvidence({
+    directory,
+    stage: 'health',
+    error: `error ${secret}`,
+    deviceLog: `device ${address}`,
+  })
+  for (const line of [
+    'stage=health error=error [redacted]',
+    'health [redacted]',
+    'doctor [redacted]',
+    'code [redacted-code]',
+    '[{"text":"[redacted]"}]',
+    'device [redacted]',
+  ])
+    assert.ok(text.includes(line), `${line}\n${text}`)
+  assert.ok(!text.includes(secret) && !text.includes(address), text)
+  assert.deepEqual(pictures, [])
+})
 
 test('a run that failed before its first test says so', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-evidence-'))

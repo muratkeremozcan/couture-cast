@@ -121,7 +121,7 @@ jobs:
     # A run with `prepared-run` skips both jobs it needs.
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 105
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
       SOURCE_RUN: ${{ inputs.prepared-run || github.run_id }}
@@ -171,7 +171,8 @@ jobs:
       - name: Provision the local Storage buckets
         run: node scripts/local-storage-buckets.mjs provision
       - name: Run the specs
-        timeout-minutes: 45
+        # Holds every limit inside it (scripts/ci/mobilewright-ios.test.mjs), so a slow run still reports.
+        timeout-minutes: 70
         env:
           SUITE: ${{ inputs.suite }}
           FAULT: ${{ inputs.fault }}
@@ -180,6 +181,7 @@ jobs:
         run: >-
           node scripts/ci/mobilewright-ios.mjs run --app "$RUNNER_TEMP/prepared/mobilewright-ios-app"
           --out "$RUNNER_TEMP/mobilewright-ios" --suite "$SUITE" --fault "$FAULT"
+      # mobilewright-ios.mjs puts only checked files in this folder.
       - name: Upload the measurements and any failure evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

@@ -10,6 +10,7 @@ import {
 import { stopIosDriver } from '../../scripts/ci/native-ios-maestro-driver.mjs'
 import {
   BOOT_TIMEOUT_MS,
+  DRIVER_AGENT,
   INSTALL_CLIENT_TIMEOUT_MS,
   settleHostedSimulator,
 } from '../../scripts/ci/native-ios-host-load.mjs'
@@ -25,8 +26,6 @@ const exec = (command, ...args) =>
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: 8 * 1024 * 1024,
   }).trim()
-const sim = (...args) => exec('xcrun', 'simctl', ...args)
-const plist = (file, key) => exec('/usr/libexec/PlistBuddy', '-c', 'Print :' + key, file)
 
 export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
   if (!/^[a-f0-9]{64}$/.test(hash) || digest(bytes) !== hash)
@@ -229,42 +228,59 @@ export function androidDevice(serial, apk, hash, env, host) {
  */
 export async function installDriverAgent(
   id,
-  {
-    install = () =>
-      exec(
-        path.join(import.meta.dirname, '../node_modules/.bin/mobilecli'),
-        ...['agent', 'install', '--device', id]
-      ),
-    wait = delay,
-  } = {}
+  { execute = execFileSync, wait = delay } = {}
 ) {
+  const mobilecli = path.join(import.meta.dirname, '../node_modules/.bin/mobilecli')
   for (let attempt = 1; ; attempt++)
     try {
-      install()
+      execute(mobilecli, ['agent', 'install', '--device', id], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: DRIVER_AGENT.timeoutMs,
+        killSignal: 'SIGKILL',
+      })
       return attempt
     } catch (error) {
       const reason = String(error.stderr || error.stdout || error.message)
-      if (attempt === 3 || !/download/i.test(reason))
+      if (attempt === DRIVER_AGENT.downloads || !/download/i.test(reason))
         throw new Error(`driver_agent_not_installed: ${reason.trim().slice(-150)}`, {
           cause: error,
         })
-      await wait(attempt * 10_000)
+      await wait(DRIVER_AGENT.waitsMs[attempt - 1])
     }
 }
 
-export function iosDevice(archive, hash, env, directory) {
+/** `execute` and `settle` are the steps that need a Mac. The tests replace them. */
+export function iosDevice(
+  archive,
+  hash,
+  env,
+  directory,
+  { execute = execFileSync, settle = settleHostedSimulator } = {}
+) {
+  const exec = (command, args, timeout = 120_000) =>
+    String(
+      execute(command, args, {
+        encoding: 'utf8',
+        timeout,
+        killSignal: 'SIGKILL',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 8 * 1024 * 1024,
+      })
+    ).trim()
+  const sim = (...args) => exec('xcrun', ['simctl', ...args])
   if (digest(fs.readFileSync(archive)) !== hash) throw new Error('archive_hash_mismatch')
   const unpacked = fs.mkdtempSync(path.join(directory, 'app-'))
   const app = path.join(unpacked, 'CoutureCastStory68.app')
-  exec('ditto', '-x', '-k', archive, unpacked)
-  const info = path.join(app, 'Info.plist')
-  if (plist(info, 'DTPlatformName') !== 'iphonesimulator')
-    throw new Error('simulator_required')
+  exec('ditto', ['-x', '-k', archive, unpacked])
+  const plist = (key) =>
+    exec('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Info.plist')])
+  if (plist('DTPlatformName') !== 'iphonesimulator') throw new Error('simulator_required')
   verifyArtifact({
     bytes: fs.readFileSync(archive),
     hash,
     env,
-    appId: plist(info, 'CFBundleIdentifier'),
+    appId: plist('CFBundleIdentifier'),
     debuggable: !fs.existsSync(path.join(app, 'main.jsbundle')),
     js: fs.readFileSync(path.join(app, 'main.jsbundle')),
   })
@@ -288,19 +304,18 @@ export function iosDevice(archive, hash, env, directory) {
       const started = Date.now()
       sim('boot', id)
       // The limits the other iOS jobs measured on a hosted Mac.
-      const slowly = (timeout, ...args) =>
-        execFileSync('xcrun', ['simctl', ...args], { stdio: 'ignore', timeout })
-      slowly(BOOT_TIMEOUT_MS, 'bootstatus', id, '-b')
+      exec('xcrun', ['simctl', 'bootstatus', id, '-b'], BOOT_TIMEOUT_MS)
       const bootMs = Date.now() - started
-      const settled = await settleHostedSimulator(id, directory)
-      slowly(INSTALL_CLIENT_TIMEOUT_MS, 'install', id, app)
+      const afterBoot = await settle(id, directory)
+      exec('xcrun', ['simctl', 'install', id, app], INSTALL_CLIENT_TIMEOUT_MS)
       const installed = sim('get_app_container', id, bundle, 'app')
       if (
         digest(fs.readFileSync(path.join(installed, 'main.jsbundle'))) !==
         digest(fs.readFileSync(path.join(app, 'main.jsbundle')))
       )
         throw new Error('bundle_mismatch')
-      const agentDownloads = await installDriverAgent(id)
+      const agentDownloads = await installDriverAgent(id, { execute })
+      const settled = { afterBoot, afterInstall: await settle(id, directory) }
       return { runtime, bootMs, settled, agentDownloads, readyMs: Date.now() - started }
     },
     /** What the simulator logged about our app and its crashes in the last five minutes. */

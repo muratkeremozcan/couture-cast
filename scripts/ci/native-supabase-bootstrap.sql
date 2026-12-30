@@ -43,7 +43,8 @@ GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated, service_role;
 
 -- The Mobilewright suite reads members, their sessions and stored files as `postgres`
 -- (mobilewright/support/local-backend.mjs). The image lets that role into both schemas and gives it
--- the tables GoTrue creates; here it only reads them.
+-- every right on the tables GoTrue creates; here it only reads those. storage-api's own migrations
+-- grant it buckets and objects.
 GRANT USAGE ON SCHEMA auth, storage TO postgres;
 ALTER DEFAULT PRIVILEGES FOR ROLE supabase_auth_admin IN SCHEMA auth
   GRANT SELECT ON TABLES TO postgres;

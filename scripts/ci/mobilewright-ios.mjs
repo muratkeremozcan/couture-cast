@@ -8,48 +8,71 @@
 //        [--suite specs|fills] [--fault none|wrong-material|stopped-api]
 //
 // <folder> of --app is what `standalone-app.mjs prepare --platform ios` made. --out receives
-// summary.json and, when a test failed, the public evidence. Everything there is safe to publish.
+// summary.json and, when a test failed, the evidence. The launcher writes its evidence to a private
+// folder first, and only files that public-text.mjs finds clean are copied to --out.
 //
 // A fault breaks the backend once the app has asked for its sign-in code, so the test has read a
-// correct database and a healthy API first. Then the command passes only when the specs went red at
-// the step the fault belongs to, and left complete evidence.
+// correct database and a healthy API first. Then the command passes only when the garment edit went
+// red at the step and on the screen the fault belongs to, and left complete evidence.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { readOwned } from '../../mobilewright/support/owned.mjs'
-import { privateFindings } from '../../mobilewright/support/public-text.mjs'
+import { privateFindings, redact } from '../../mobilewright/support/public-text.mjs'
 import { compressorMB, projectMemory } from './native-host-evidence.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
-export const SUITES = Object.freeze({
-  specs: Object.freeze([
-    'auth/signin.spec',
-    'navigation/sanity.spec',
-    'wardrobe/garment-detail-tag-edit-flow.spec',
-  ]),
-  // Ten fills per test.
-  fills: Object.freeze(['ios/fill.spec', '--repeat-each=10']),
-})
-/** The spec a fault breaks. It reads its garments first, then signs in and opens them. */
-const FAULT_SPEC = SUITES.specs.slice(-1)
-/** A run with fewer tests than this lost one. */
-const LEAST_TESTS = Object.freeze({ specs: 3, fills: 10 })
+const GARMENT_EDIT =
+  'wardrobe/garment-detail-tag-edit-flow.spec.ts › a garment tag edit survives a relaunch'
+const FILLS =
+  'ios/fill.spec.ts › the email field takes 10 fills in a row with the keyboard open'
 
-/** What each fault breaks, and the failed step and message that prove the specs saw it. */
+/** The arguments of each suite, and the tests that have to pass, once per run of each. */
+export const SUITES = Object.freeze({
+  specs: Object.freeze({
+    args: Object.freeze([
+      'auth/signin.spec',
+      'navigation/sanity.spec',
+      'wardrobe/garment-detail-tag-edit-flow.spec',
+    ]),
+    tests: Object.freeze([
+      'auth/signin.spec.ts › a signed-out member signs in with an emailed code',
+      'auth/signin.spec.ts › a cleared app starts signed out while its last member still has a session',
+      'navigation/sanity.spec.ts › a signed-in member reopens the app and reaches Profile',
+      GARMENT_EDIT,
+    ]),
+  }),
+  fills: Object.freeze({
+    args: Object.freeze(['ios/fill.spec', '--repeat-each=10']),
+    tests: Object.freeze(Array(10).fill(FILLS)),
+  }),
+  // The spec a fault breaks. It reads its garments first, then signs in and opens them.
+  fault: Object.freeze({
+    args: Object.freeze(['wardrobe/garment-detail-tag-edit-flow.spec']),
+    tests: Object.freeze([GARMENT_EDIT]),
+  }),
+})
+
+async function connect(connectionString) {
+  const { default: pg } = await import('pg')
+  const client = new pg.Client({ connectionString })
+  await client.connect()
+  return client
+}
+
+/** What each fault breaks, and the failed step, message and screen that prove the spec saw it. */
 export const FAULTS = Object.freeze({
   'wrong-material': Object.freeze({
-    async plant({ directory }) {
-      const { default: pg } = await import('pg')
-      const { DATABASE_URL } = readJson(directory, 'owned-env')
+    async plant(directory, open = connect) {
       const member = readOwned(directory).find((row) => row.kind === 'user')
-      const db = new pg.Client({ connectionString: DATABASE_URL })
-      await db.connect()
+      const db = await open(readJson(directory, 'owned-env').DATABASE_URL)
       try {
         const { rowCount } = await db.query(
           "UPDATE \"GarmentItem\" SET material = 'wool' WHERE user_id = $1 AND category = 'shoes' AND material = 'cotton'",
@@ -62,26 +85,27 @@ export const FAULTS = Object.freeze({
     },
     step: /garment-detail-material/,
     message: /text "Cotton", but got "Wool"/,
+    screen: /"Wool"/,
   }),
   'stopped-api': Object.freeze({
-    async plant({ directory }) {
-      const { apiPid } = readJson(directory, 'owned-processes')
-      process.kill(apiPid, 'SIGKILL')
+    async plant(directory) {
+      process.kill(readJson(directory, 'owned-processes').apiPid, 'SIGKILL')
     },
-    // The app asks the API who signed in before it leaves the sign-in screen.
+    // The app asks the API who signed in before it leaves the sign-in screen, and says that it cannot.
     step: /sign-in\.ts:\d+: .*notification-settings-screen/,
     message: /Expected element to be visible, but it was not/,
+    screen: /"Sign-in is down\. Try again soon\."/,
   }),
 })
 
 const readJson = (directory, name) =>
   JSON.parse(fs.readFileSync(path.join(directory, `${name}.json`), 'utf8'))
 
-/** Whether the app of this run has been sent a sign-in code. */
-export function codeRequested(directory) {
+/** Whether local Auth has answered this request of the run with 200. */
+export function authAnswered(directory, request) {
   try {
     return readJson(directory, 'auth-observations').some(
-      (row) => row.path === '/auth/v1/otp' && row.status === 200
+      (row) => row.path === request && row.status === 200
     )
   } catch {
     return false // The run has not started its auth proxy, or is writing the file.
@@ -89,14 +113,11 @@ export function codeRequested(directory) {
 }
 
 /** Plants the fault once the app has asked for its code. False when the run ended before that. */
-async function plantWhenReady(fault, runs, known, running) {
+async function plantWhenReady(fault, running) {
   while (!running.ended) {
-    const directory = fs
-      .readdirSync(runs)
-      .filter((name) => name.startsWith('private-') && !known.has(name))
-      .map((name) => path.join(runs, name))[0]
-    if (directory && codeRequested(directory)) {
-      await FAULTS[fault].plant({ directory })
+    const directory = running.directory()
+    if (directory && authAnswered(directory, '/auth/v1/otp')) {
+      await FAULTS[fault].plant(directory)
       return true
     }
     await delay(100)
@@ -150,79 +171,113 @@ export function lastReport(output) {
   }
 }
 
-const SECTIONS = [
-  ['step at failure', /no step/],
-  ['screen at failure', /no picture/],
-  ['element tree at failure', /no element tree/],
-  ['device at failure', /no device log|unavailable: /],
-]
-/** What is missing from the public evidence of a failed test, or should not be in it. */
-export function evidenceProblems(text) {
-  const problems = SECTIONS.filter(([name, empty]) => {
-    const start = text.indexOf(`===== ${name} =====\n`)
-    if (start < 0) return true
-    const body = text.slice(start).split('\n').slice(1).join('\n').split('\n=====')[0]
-    return !body.trim() || empty.test(body.trim().split('\n').at(-1) ?? '')
-  }).map(([name]) => `missing: ${name}`)
-  problems.push(...privateFindings(text).map((kind) => `not public: ${kind}`))
-  return problems
+/** The text of one section of the evidence, or an empty one. */
+export function section(evidence, name) {
+  const [, after = ''] = evidence.split(`===== ${name} =====\n`)
+  return after.split('\n\n=====')[0].trim()
 }
 
-function greenProblems({ report, suite }) {
-  if (!report.passed) return [`the run failed: ${report.error}`]
-  const { expected, selected } = report.tests ?? {}
-  return expected === selected && expected >= LEAST_TESTS[suite]
-    ? []
-    : [`${expected} of ${selected} tests passed, at least ${LEAST_TESTS[suite]} expected`]
+const COMPLETE = {
+  'step at failure': (body) => /^> .+:\d+: /m.test(body),
+  'screen at failure': (body) => /^picture (?:\d+|withheld: .+)$/.test(body),
+  'element tree at failure': (body) => /^\[\s*\{/.test(body),
+  // A line of our app's own process. An error, a header or an empty log has none.
+  'device at failure': (body) => /\sCoutureCastStory68\[/.test(body),
 }
+/** The sections of a failed run's evidence that hold nothing to read. */
+export const evidenceGaps = (evidence) =>
+  Object.entries(COMPLETE)
+    .filter(([name, complete]) => !complete(section(evidence, name)))
+    .map(([name]) => `missing: ${name}`)
 
-function faultProblems({ report, fault, planted, evidence }) {
-  const { step, message } = FAULTS[fault]
-  const failed = evidence.match(/===== step at failure =====\n([\s\S]*?)\n\n/)?.[1] ?? ''
+function greenProblems({ report, exit, suite }) {
+  const left = [...(report.tests?.passed ?? [])]
+  const missing = SUITES[suite].tests.filter((name) => {
+    const at = left.indexOf(name)
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  })
   return [
-    !planted && 'the fault was never planted',
-    report.passed && 'the specs passed with the fault in place',
-    !step.test(failed) && `failed at another step: ${failed}`,
-    !message.test(report.error ?? '') && `failed for another reason: ${report.error}`,
-  ].filter(Boolean)
-}
-
-/**
- * The problems of a finished run, empty when it did what was asked. Without a fault every test
- * passed. With one, the specs failed at its step and the evidence shows it.
- */
-export function judge(run) {
-  if (!run.report) return ['the run ended without a report']
-  return [
-    ...(run.report.cleanup ? [] : ['the run left something behind']),
-    ...(run.fault === 'none' ? greenProblems(run) : faultProblems(run)),
-    ...(run.report.passed ? [] : evidenceProblems(run.evidence)),
+    !report.passed && `the run failed: ${report.error}`,
+    exit !== 0 && `the launcher ended with ${exit}`,
+    ...missing.map((name) => `did not pass: ${name}`),
   ]
 }
 
-/** Starts run.mjs with these tests. `ended` turns true once it has closed its output. */
-function launch(app, out, tests) {
+function faultProblems({ report, exit, fault, planted, verified, evidence }) {
+  const expected = FAULTS[fault]
+  const step = section(evidence, 'step at failure')
+  const [, title] = GARMENT_EDIT.split(' › ')
+  return [
+    !planted && 'the fault was never planted',
+    !verified && 'local Auth never accepted the code',
+    report.passed && 'the spec passed with the fault in place',
+    exit !== 1 && `the launcher ended with ${exit}`,
+    !(step.startsWith(`${title}\n`) && expected.step.test(step)) &&
+      `failed at another step: ${step}`,
+    !expected.message.test(report.error ?? '') &&
+      `failed for another reason: ${report.error}`,
+    !expected.screen.test(section(evidence, 'element tree at failure')) &&
+      'the screen does not show the fault',
+  ]
+}
+
+/**
+ * The problems of a finished run, empty when it did what was asked. Without a fault every named test
+ * passed. With one, the garment edit failed at its step and the evidence shows it. `exit` is the
+ * launcher's exit code, or the signal that ended it.
+ */
+export function judge(run) {
+  if (!run.report) return [`the run ended with ${run.exit} and no report`]
+  return [
+    !run.report.cleanup && 'the run left something behind',
+    ...(run.fault === 'none' ? greenProblems(run) : faultProblems(run)),
+    ...(run.report.passed ? [] : evidenceGaps(run.evidence)),
+  ].filter(Boolean)
+}
+
+/** Starts the launcher with these arguments. `ended` turns true once it has closed its output. */
+function launch({ launcher, runs, app, staging, args }) {
+  fs.mkdirSync(runs, { recursive: true })
+  const known = new Set(fs.readdirSync(runs))
   const child = spawn(
     process.execPath,
     [
-      path.join(root, 'mobilewright/run.mjs'),
+      launcher,
       'ios',
       path.resolve(app, 'story68-ios-simulator.zip'),
       fs.readFileSync(path.join(app, 'artifact.sha256'), 'utf8').trim(),
-      ...tests,
+      ...args,
     ],
     {
       cwd: root,
-      env: { ...process.env, MW_FAILURE_DIR: path.resolve(out) },
-      stdio: ['ignore', 'pipe', 'inherit'],
+      env: { ...process.env, MW_FAILURE_DIR: staging },
+      stdio: ['ignore', 'pipe', 'pipe'],
     }
   )
-  const running = { output: '', ended: false }
+  const running = {
+    output: '',
+    ended: false,
+    exit: null,
+    /** The private folder of this run, once the launcher has made it. */
+    directory() {
+      const name = fs
+        .readdirSync(runs)
+        .find((entry) => entry.startsWith('private-') && !known.has(entry))
+      return name && path.join(runs, name)
+    },
+  }
   child.stdout.on('data', (chunk) => {
     running.output += chunk
     process.stdout.write(chunk)
   })
-  running.finished = once(child, 'close').then(() => (running.ended = true))
+  createInterface({ input: child.stderr }).on('line', (line) =>
+    console.error(redact(line, running.directory()))
+  )
+  running.finished = once(child, 'close').then(([code, signal]) => {
+    running.exit = code ?? signal
+    running.ended = true
+  })
   return running
 }
 
@@ -235,75 +290,116 @@ async function sampleUntilEnd(running, started) {
   return samples
 }
 
+/** The launcher's evidence as one text. */
+const readEvidence = (staging) =>
+  fs
+    .readdirSync(staging)
+    .filter((name) => name.endsWith('.log'))
+    .map((name) => fs.readFileSync(path.join(staging, name), 'utf8'))
+    .join('\n')
+
+/** Copies the evidence to the public folder, all of it or none. Returns what kept it private. */
+function publishEvidence(staging, out, evidence, directory) {
+  const found = privateFindings(evidence, directory)
+  if (found.length) return found.map((kind) => `kept private, it holds: ${kind}`)
+  fs.cpSync(staging, out, { recursive: true })
+  return []
+}
+
 /** Writes summary.json and shows it, without the single samples, in the log and the job page. */
-function publish(out, summary, samples) {
-  const text = JSON.stringify(summary, null, 2)
-  // The launcher may delete the folder when its evidence holds something private.
-  fs.mkdirSync(out, { recursive: true })
-  fs.writeFileSync(
-    path.join(out, 'summary.json'),
-    JSON.stringify({ ...summary, samples }, null, 2) + '\n'
+function publishSummary(out, summary, directory) {
+  // Only texts can hold something private. The rule for codes would take a duration for one.
+  const clean = JSON.parse(
+    JSON.stringify(summary, (_, value) =>
+      typeof value === 'string' ? redact(value, directory) : value
+    )
   )
+  fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(clean, null, 2) + '\n')
+  const text = JSON.stringify({ ...clean, samples: undefined }, null, 2)
   console.log(text)
   if (process.env.GITHUB_STEP_SUMMARY)
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```json\n' + text + '\n```\n')
 }
 
-function readEvidence(out) {
-  if (!fs.existsSync(out)) return ''
-  return fs
-    .readdirSync(out)
-    .filter((name) => name.endsWith('.log'))
-    .map((name) => fs.readFileSync(path.join(out, name), 'utf8'))
-    .join('\n')
-}
-
-async function run({ app, out, suite, fault }) {
-  if (!(suite in SUITES) || (fault !== 'none' && !(fault in FAULTS)) || !app || !out)
+/** Runs the launcher once, judges it and publishes the result. Sets the exit code. */
+export async function run(
+  { app, out, suite = 'specs', fault = 'none' },
+  {
+    launcher = path.join(root, 'mobilewright/run.mjs'),
+    runs = path.join(root, 'test-results/mobilewright'),
+  } = {}
+) {
+  if (
+    !['specs', 'fills'].includes(suite) ||
+    !['none', ...Object.keys(FAULTS)].includes(fault) ||
+    !app ||
+    !out
+  )
     throw new Error('usage: run --app <folder> --out <folder> [--suite] [--fault]')
+  // Anything that ends this function early leaves the exit code of a failure.
+  process.exitCode = 1
   fs.mkdirSync(out, { recursive: true })
   if (fs.readdirSync(out).length) throw new Error('the output folder must be empty')
-  const runs = path.join(root, 'test-results/mobilewright')
-  fs.mkdirSync(runs, { recursive: true })
-  const known = new Set(fs.readdirSync(runs))
-  const started = Date.now()
-  const running = launch(app, out, fault === 'none' ? SUITES[suite] : FAULT_SPEC)
-  const [samples, planting] = await Promise.all([
-    sampleUntilEnd(running, started),
-    fault === 'none'
-      ? { planted: false }
-      : plantWhenReady(fault, runs, known, running).then(
-          (planted) => ({ planted }),
-          (error) => ({ planted: false, error: `planting failed: ${error.message}` })
-        ),
-  ])
-  await running.finished
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'mobilewright-ios-'))
+  try {
+    const started = Date.now()
+    const { args } = SUITES[fault === 'none' ? suite : 'fault']
+    const running = launch({ launcher, runs, app, staging, args })
+    const [samples, planting] = await Promise.all([
+      sampleUntilEnd(running, started),
+      fault === 'none'
+        ? { planted: false }
+        : plantWhenReady(fault, running).then(
+            (planted) => ({ planted }),
+            (error) => ({ planted: false, problem: `planting failed: ${error.message}` })
+          ),
+    ])
+    await running.finished
 
-  const report = lastReport(running.output)
-  const evidence = readEvidence(out)
-  const problems = judge({ report, suite, fault, planted: planting.planted, evidence })
-  if (planting.error) problems.unshift(planting.error)
-  const { simulator, setupMs, steps, tests, error } = report ?? {}
-  publish(
-    out,
-    {
-      suite,
-      fault,
-      ok: problems.length === 0,
-      problems,
-      seconds: Math.round((Date.now() - started) / 1000),
-      cpus: os.cpus().length,
-      memoryGB: Math.round(os.totalmem() / 2 ** 30),
-      simulator,
-      setupMs,
-      steps,
-      tests,
-      error,
-      host: hostPeaks(samples),
-    },
-    samples
-  )
-  if (problems.length) process.exitCode = 1
+    const directory = running.directory()
+    const report = lastReport(running.output)
+    // The launcher deletes the folder when its own scan finds something private there.
+    fs.mkdirSync(staging, { recursive: true })
+    const evidence = readEvidence(staging)
+    const problems = [
+      planting.problem,
+      ...judge({
+        report,
+        exit: running.exit,
+        suite,
+        fault,
+        planted: planting.planted,
+        verified: Boolean(directory) && authAnswered(directory, '/auth/v1/verify'),
+        evidence,
+      }),
+      ...publishEvidence(staging, out, evidence, directory),
+    ].filter(Boolean)
+    const { simulator, setupMs, steps, tests, error } = report ?? {}
+    publishSummary(
+      out,
+      {
+        suite,
+        fault,
+        ok: problems.length === 0,
+        problems,
+        exit: running.exit,
+        seconds: Math.round((Date.now() - started) / 1000),
+        cpus: os.cpus().length,
+        memoryGB: Math.round(os.totalmem() / 2 ** 30),
+        simulator,
+        setupMs,
+        steps,
+        tests,
+        error,
+        host: hostPeaks(samples),
+        samples,
+      },
+      directory
+    )
+    if (!problems.length) process.exitCode = 0
+  } finally {
+    fs.rmSync(staging, { recursive: true })
+  }
 }
 
 if (
@@ -315,8 +411,8 @@ if (
     options: {
       app: { type: 'string' },
       out: { type: 'string' },
-      suite: { type: 'string', default: 'specs' },
-      fault: { type: 'string', default: 'none' },
+      suite: { type: 'string' },
+      fault: { type: 'string' },
     },
   })
   if (positionals.join() !== 'run') throw new Error('usage: mobilewright-ios.mjs run ...')

@@ -1,6 +1,8 @@
 // Learning path Step 135: Mobilewright on a hosted Mac.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-135-mobilewright-on-a-hosted-mac
 import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,8 +10,14 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import {
-  codeRequested,
-  evidenceProblems,
+  BOOT_TIMEOUT_MS,
+  DRIVER_AGENT,
+  HOST_LOAD_POLICY,
+  INSTALL_CLIENT_TIMEOUT_MS,
+} from './native-ios-host-load.mjs'
+import {
+  authAnswered,
+  evidenceGaps,
   FAULTS,
   hostPeaks,
   judge,
@@ -111,26 +119,107 @@ describe('which events reach a Mac with Mobilewright', () => {
     })
 })
 
-test('the suites name spec files that exist', () => {
-  const missing = Object.values(SUITES)
-    .flat()
-    .filter((argument) => !argument.startsWith('--'))
-    .filter((name) => !fs.existsSync(path.join(root, 'mobilewright/tests', `${name}.ts`)))
+test('the suites name tests that their spec files hold', () => {
+  const missing = Object.values(SUITES).flatMap(({ args, tests }) =>
+    tests.filter((name) => {
+      const [file, title] = name.split(' › ')
+      const spec = path.join(root, 'mobilewright/tests', file)
+      return (
+        !args.includes(file.replace(/\.ts$/, '')) ||
+        !fs.readFileSync(spec, 'utf8').includes(`'${title}'`)
+      )
+    })
+  )
   assert.deepEqual(missing, [])
 })
 
-test('a fault waits until the app was sent a sign-in code', (t) => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-fault-'))
-  t.after(() => fs.rmSync(directory, { recursive: true }))
-  const file = path.join(directory, 'auth-observations.json')
-  const observe = (...rows) => fs.writeFileSync(file, JSON.stringify(rows))
-  assert.equal(codeRequested(directory), false)
-  observe({ path: '/auth/v1/signup', status: 200 }, { path: '/auth/v1/otp', status: 500 })
-  assert.equal(codeRequested(directory), false)
-  fs.writeFileSync(file, '[{"path":')
-  assert.equal(codeRequested(directory), false)
-  observe({ path: '/auth/v1/otp', status: 200 })
-  assert.equal(codeRequested(directory), true)
+test('the step that runs the specs has a cap that holds every limit inside it', () => {
+  const job = workflows()['mobilewright-ios.yml'].jobs['run-ios']
+  const step = job.steps.find((entry) => entry.run?.includes('mobilewright-ios.mjs run'))
+  // run.mjs gives `prepare` and `doctor` 180 seconds each and the services 60 to answer. The
+  // commands around them took at most 146 seconds on a hosted Mac (native-ios-startup-probe.test.mjs).
+  const launcher = (180 + 180 + 60) * 1000 + 150_000
+  const agent =
+    DRIVER_AGENT.downloads * DRIVER_AGENT.timeoutMs +
+    DRIVER_AGENT.waitsMs.reduce((sum, ms) => sum + ms, 0)
+  const budget =
+    launcher +
+    BOOT_TIMEOUT_MS +
+    INSTALL_CLIENT_TIMEOUT_MS +
+    2 * HOST_LOAD_POLICY.maxWaitSeconds * 1000 +
+    agent +
+    Number(step.env.MW_RUN_TIMEOUT_MS)
+  assert.ok(step['timeout-minutes'] * 60_000 > budget, `${budget / 60_000} minutes`)
+  assert.ok(job['timeout-minutes'] >= step['timeout-minutes'] + 30)
+})
+
+/** A folder that ends with the test. */
+function folder(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-ios-test-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  return directory
+}
+const write = (directory, name, value) =>
+  fs.writeFileSync(
+    path.join(directory, name),
+    typeof value === 'string' ? value : JSON.stringify(value)
+  )
+
+test('reads which requests local Auth has answered', (t) => {
+  const directory = folder(t)
+  const observe = (value) => write(directory, 'auth-observations.json', value)
+  const answered = () => authAnswered(directory, '/auth/v1/otp')
+  assert.equal(answered(), false)
+  observe([
+    { path: '/auth/v1/verify', status: 200 },
+    { path: '/auth/v1/otp', status: 500 },
+  ])
+  assert.equal(answered(), false)
+  observe('[{"path":')
+  assert.equal(answered(), false)
+  observe([{ path: '/auth/v1/otp', status: 200 }])
+  assert.equal(answered(), true)
+})
+
+describe('planting a fault', () => {
+  test('wrong-material changes the one pair of shoes of this member', async (t) => {
+    const directory = folder(t)
+    write(directory, 'owned-env.json', { DATABASE_URL: 'the-run-database' })
+    write(
+      directory,
+      'owned-resources.jsonl',
+      '{"kind":"address","id":"a"}\n{"kind":"user","id":"member-1"}\n'
+    )
+    const calls = []
+    const database = (rowCount) => async (url) => {
+      calls.push(url)
+      return {
+        query: async (sql, values) => (calls.push(sql, values), { rowCount }),
+        end: async () => calls.push('closed'),
+      }
+    }
+    await FAULTS['wrong-material'].plant(directory, database(1))
+    const [url, sql, values, closed] = calls
+    assert.equal(url, 'the-run-database')
+    assert.match(sql, /^UPDATE "GarmentItem" SET material = 'wool' WHERE user_id = \$1 /)
+    assert.match(sql, /category = 'shoes' AND material = 'cotton'$/)
+    assert.deepEqual([values, closed], [['member-1'], 'closed'])
+    for (const rows of [0, 2])
+      await assert.rejects(
+        FAULTS['wrong-material'].plant(directory, database(rows)),
+        new Error(`fault_rows:${rows}`)
+      )
+  })
+
+  test('stopped-api ends the API of this run', async (t) => {
+    const directory = folder(t)
+    const api = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+    t.after(() => api.kill('SIGKILL'))
+    const ended = once(api, 'exit')
+    write(directory, 'owned-processes.json', { apiPid: api.pid })
+    await FAULTS['stopped-api'].plant(directory)
+    assert.deepEqual(await ended, [null, 'SIGKILL'])
+  })
 })
 
 test('the peaks are the worst readings, and an unread measure stays null', () => {
@@ -156,132 +245,322 @@ test('the report is the last line, and a run that died has none', () => {
   assert.equal(lastReport(''), null)
 })
 
-const EVIDENCE = `stage=tests error=x
-
-===== step at failure =====
-a garment tag edit survives a relaunch
-expect(getByTestId('garment-detail-material')).toHaveText
-
-===== screen at failure =====
-picture 1
-
-===== element tree at failure =====
-[{"type":"Window"}]
-
-===== device at failure =====
-02:41:07.123 CoutureCastStory68 started
-`
+/** What the launcher leaves behind for a failed garment edit. */
+const evidenceOf = ({ step, screen, device = 'CoutureCastStory68[81234:a1] started' }) =>
+  [
+    'stage=tests error=x',
+    `===== step at failure =====\na garment tag edit survives a relaunch\n> expect\n> ${step}`,
+    '===== screen at failure =====\npicture 1',
+    `===== element tree at failure =====\n[\n  {\n    "label": "${screen}"\n  }\n]`,
+    `===== device at failure =====\n02:41:07.123 Df ${device}`,
+  ].join('\n\n') + '\n'
+const RED = {
+  'wrong-material': {
+    step: "screens/garment-detail.ts:21: await expect(id('garment-detail-material')).toHaveText()",
+    screen: 'Wool',
+    error: 'tests_failed: Expected element to have text "Cotton", but got "Wool"',
+  },
+  'stopped-api': {
+    step: "support/actions/sign-in.ts:95: await expect(id('notification-settings-screen')).toBeVisible()",
+    screen: 'Sign-in is down. Try again soon.',
+    error: 'tests_failed: ExpectError: Expected element to be visible, but it was not',
+  },
+}
+const EVIDENCE = evidenceOf(RED['wrong-material'])
 
 describe('evidence', () => {
-  test('complete evidence has no problem', () => {
-    assert.deepEqual(evidenceProblems(EVIDENCE), [])
+  test('complete evidence has no gap', () => {
+    assert.deepEqual(evidenceGaps(EVIDENCE), [])
   })
-
-  for (const [name, change, problem] of [
-    [
-      'no step',
-      ["expect(getByTestId('garment-detail-material')).toHaveText", 'no step'],
-      'missing: step at failure',
-    ],
-    ['no picture', ['picture 1', 'no picture'], 'missing: screen at failure'],
-    [
-      'no tree',
-      ['[{"type":"Window"}]', 'no element tree'],
-      'missing: element tree at failure',
-    ],
-    [
-      'no device log',
-      ['02:41:07.123 CoutureCastStory68 started', 'unavailable: timed out'],
-      'missing: device at failure',
-    ],
-    ['an empty section', ['picture 1', ''], 'missing: screen at failure'],
-    [
-      'a lost section',
-      ['===== device at failure =====', ''],
-      'missing: device at failure',
-    ],
-    ['an address', ['picture 1', 'picture 1 of a@b.test'], 'not public: email'],
-    ['a code', ['picture 1', 'picture 1 with 123456'], 'not public: code'],
-  ])
-    test(`reports ${name}`, () => {
-      const text = EVIDENCE.replace(change[0], change[1])
-      assert.notEqual(text, EVIDENCE)
-      assert.deepEqual(evidenceProblems(text), [problem])
-    })
 
   test('a picture that was withheld on purpose is no gap', () => {
     const text = EVIDENCE.replace('picture 1', 'picture withheld: the screen may show')
-    assert.deepEqual(evidenceProblems(text), [])
+    assert.deepEqual(evidenceGaps(text), [])
   })
+
+  const log = '02:41:07.123 Df CoutureCastStory68[81234:a1] started'
+  for (const [name, from, to, section] of [
+    ['no step', /\n> .*/g, '', 'step'],
+    ['no picture', 'picture 1', 'no picture', 'screen'],
+    ['an empty section', 'picture 1', '', 'screen'],
+    ['no tree', /\[\n[^\]]*\]/, 'no element tree', 'element tree'],
+    ['no device log', log, 'no device log', 'device'],
+    [
+      'a device log that failed on two lines',
+      log,
+      'unavailable: Command failed: xcrun simctl spawn sim log show\nInvalid device: sim',
+      'device',
+    ],
+    [
+      'a device log with only its header',
+      log,
+      'Timestamp  Ty Process[PID:TID]',
+      'device',
+    ],
+    ['a lost section', '===== device at failure =====', '', 'device'],
+  ])
+    test(`reports ${name}`, () => {
+      const text = EVIDENCE.replace(from, to)
+      assert.notEqual(text, EVIDENCE)
+      assert.deepEqual(evidenceGaps(text), [`missing: ${section} at failure`])
+    })
 })
 
 describe('the verdict', () => {
-  const passed = { passed: true, cleanup: true, tests: { expected: 3, selected: 3 } }
-  const red = {
-    passed: false,
-    cleanup: true,
-    error:
-      'tests_failed: ExpectError: Expected element to have text "Cotton", but got "Wool"',
-  }
-  const run = { suite: 'specs', fault: 'none', planted: false, evidence: '' }
-  const faulted = {
-    ...run,
-    report: red,
-    fault: 'wrong-material',
+  const passed = (suite, tests = SUITES[suite].tests) => ({
+    suite,
+    fault: 'none',
+    exit: 0,
+    evidence: '',
+    report: { passed: true, cleanup: true, tests: { passed: tests } },
+  })
+  const faulted = (fault, evidence = {}) => ({
+    fault,
+    exit: 1,
     planted: true,
-    evidence: EVIDENCE,
-  }
-
-  test('three passing tests with a clean end are green', () => {
-    assert.deepEqual(judge({ ...run, report: passed }), [])
-  })
-  test('a wrong material that fails its own step is what the control wants', () => {
-    assert.deepEqual(judge(faulted), [])
+    verified: true,
+    evidence: evidenceOf({ ...RED[fault], ...evidence }),
+    report: { passed: false, cleanup: true, error: RED[fault].error },
   })
 
-  for (const [name, input, problem] of [
-    ['a run that died', { ...run, report: null }, /without a report/],
-    [
-      'a leftover',
-      { ...run, report: { ...passed, cleanup: false } },
-      /left something behind/,
-    ],
-    [
-      'too few tests',
-      { ...run, report: { ...passed, tests: { expected: 2, selected: 2 } } },
-      /^2 of 2 tests passed, at least 3 expected$/,
-    ],
-    [
-      'a selected test that did not pass',
-      { ...run, report: { ...passed, tests: { expected: 3, selected: 4 } } },
-      /^3 of 4 tests passed/,
-    ],
-    [
-      'a red run without a fault',
-      { ...run, report: red, evidence: EVIDENCE },
-      /^the run failed: tests_failed/,
-    ],
-    ['a fault nobody planted', { ...faulted, planted: false }, /never planted/],
-    [
-      'specs that miss the fault',
-      { ...faulted, report: passed },
-      /passed with the fault/,
-    ],
-    ['another fault', { ...faulted, fault: 'stopped-api' }, /another step/],
-    [
-      'another error',
-      { ...faulted, report: { ...red, error: 'tests_failed: timeout' } },
-      /another reason/,
-    ],
-    ['a red run without evidence', { ...faulted, evidence: '' }, /missing: screen/],
-  ])
-    test(`names ${name}`, () => {
-      assert.match(judge(input).join('\n'), problem)
+  for (const suite of ['specs', 'fills'])
+    test(`${suite} is green when each of its tests passed`, () => {
+      assert.deepEqual(judge(passed(suite)), [])
+      assert.deepEqual(
+        judge(passed(suite, [...SUITES[suite].tests, 'new.spec.ts › one more'])),
+        []
+      )
     })
 
-  test('every fault of the workflow is known here', () => {
+  for (const [at, name] of SUITES.specs.tests.entries())
+    test(`names a missing test: ${name}`, () => {
+      // As many tests as before, so a count would not notice.
+      const tests = SUITES.specs.tests.with(at, 'other.spec.ts › another test')
+      assert.deepEqual(judge(passed('specs', tests)), [`did not pass: ${name}`])
+    })
+
+  test('nine of ten fill tests are not enough', () => {
+    const problems = judge(passed('fills', SUITES.fills.tests.slice(1)))
+    assert.deepEqual(problems, [`did not pass: ${SUITES.fills.tests[0]}`])
+  })
+
+  for (const fault of Object.keys(FAULTS))
+    test(`${fault} is caught when the garment edit fails for it`, () => {
+      assert.deepEqual(judge(faulted(fault)), [])
+    })
+
+  const material = faulted('wrong-material')
+  const stopped = faulted('stopped-api')
+  const green = passed('specs')
+  for (const [name, input, problems] of [
+    [
+      'a run that died',
+      { ...green, exit: 'SIGKILL', report: null },
+      ['the run ended with SIGKILL and no report'],
+    ],
+    [
+      'a leftover',
+      { ...green, report: { ...green.report, cleanup: false } },
+      ['the run left something behind'],
+    ],
+    [
+      'a launcher that failed after a green report',
+      { ...green, exit: 1 },
+      ['the launcher ended with 1'],
+    ],
+    [
+      'a killed launcher',
+      { ...green, exit: 'SIGTERM' },
+      ['the launcher ended with SIGTERM'],
+    ],
+    [
+      'a fault nobody planted',
+      { ...material, planted: false },
+      ['the fault was never planted'],
+    ],
+    [
+      'a sign-in that Auth refused',
+      { ...stopped, verified: false },
+      ['local Auth never accepted the code'],
+    ],
+    [
+      'a sign-in that hung with the API up',
+      faulted('stopped-api', { screen: 'Check your email for the sign-in code.' }),
+      ['the screen does not show the fault'],
+    ],
+    [
+      'a killed launcher with a fault',
+      { ...stopped, exit: 'SIGKILL' },
+      ['the launcher ended with SIGKILL'],
+    ],
+    [
+      'another error',
+      { ...material, report: { ...material.report, error: 'tests_failed: timeout' } },
+      ['failed for another reason: tests_failed: timeout'],
+    ],
+    [
+      'evidence without a device log',
+      faulted('wrong-material', { device: 'unavailable: timed out' }),
+      ['missing: device at failure'],
+    ],
+  ])
+    test(`names ${name}`, () => {
+      assert.deepEqual(judge(input), problems)
+    })
+
+  test('names a run that failed without a fault, and one that missed its fault', () => {
+    const red = { ...green, exit: 1, report: { ...material.report, tests: {} } }
+    assert.ok(judge(red).includes(`the run failed: ${RED['wrong-material'].error}`))
+    const missed = { ...material, exit: 0, report: { ...green.report } }
+    assert.ok(judge(missed).includes('the spec passed with the fault in place'))
+  })
+
+  test('names a fault that failed at the step of another', () => {
+    const problems = judge({ ...stopped, evidence: material.evidence })
+    assert.match(problems.join('\n'), /^failed at another step: a garment tag edit/)
+    const other = stopped.evidence.replace('a garment tag edit survives', 'another test')
+    assert.match(judge({ ...stopped, evidence: other }).join(), /failed at another step/)
+  })
+
+  test('every suite and fault of the workflow is known here', () => {
     const { inputs } = workflows()['mobilewright-ios.yml'].on.workflow_dispatch
     assert.deepEqual(inputs.fault.options, ['none', ...Object.keys(FAULTS)])
-    assert.deepEqual(inputs.suite.options, Object.keys(SUITES))
+    assert.deepEqual(inputs.suite.options, ['specs', 'fills'])
+  })
+})
+
+/**
+ * Runs the whole command against a launcher that does what `script` says. The script sees `out`, its
+ * evidence folder, and `mine`, its private one. Returns the exit code and all that became public.
+ */
+function command(t, script, options = {}) {
+  const directory = folder(t)
+  const [app, out, runs] = ['app', 'out', 'runs'].map((name) =>
+    path.join(directory, name)
+  )
+  fs.mkdirSync(app)
+  write(app, 'artifact.sha256', 'a'.repeat(64))
+  write(
+    directory,
+    'launcher.mjs',
+    `import fs from 'node:fs'
+     const out = process.env.MW_FAILURE_DIR
+     const mine = ${JSON.stringify(runs)} + '/private-Ab12'
+     fs.mkdirSync(mine)
+     const save = (name, value) => fs.writeFileSync(mine + '/' + name, JSON.stringify(value))
+     const report = (value) => console.log(JSON.stringify({ cleanup: true, ...value }))
+     ${script}`
+  )
+  const summary = path.join(directory, 'job-page.md')
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const { run } = await import(${JSON.stringify(path.join(import.meta.dirname, 'mobilewright-ios.mjs'))})
+       await run(${JSON.stringify({ app, out, ...options })}, ${JSON.stringify({
+         launcher: path.join(directory, 'launcher.mjs'),
+         runs,
+       })})`,
+    ],
+    { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary } }
+  )
+  return {
+    status,
+    files: fs.readdirSync(out).sort(),
+    summary: JSON.parse(fs.readFileSync(path.join(out, 'summary.json'), 'utf8')),
+    everything: [
+      stdout,
+      stderr,
+      fs.readFileSync(summary, 'utf8'),
+      ...fs.readdirSync(out).map((name) => fs.readFileSync(path.join(out, name), 'utf8')),
+    ].join('\n'),
+  }
+}
+const js = JSON.stringify
+const GREEN = `report({ passed: true, setupMs: 137605, tests: { passed: ${js(SUITES.specs.tests)} } })`
+const failWith = (evidence) => `
+  fs.writeFileSync(out + '/ios-1.log', ${js(evidence)})
+  fs.writeFileSync(out + '/ios-1-1.png', 'PNG')
+  report({ passed: false, error: ${js(RED['wrong-material'].error)} })
+  process.exitCode = 1`
+
+describe('the command', () => {
+  test('ends with 0 for a green run and keeps its measurements', (t) => {
+    const { status, files, summary } = command(t, GREEN)
+    assert.deepEqual([status, files], [0, ['summary.json']])
+    assert.deepEqual(
+      [summary.ok, summary.problems, summary.exit, summary.setupMs],
+      [true, [], 0, 137605]
+    )
+  })
+
+  test('ends with 1 when the launcher does, also after a green report', (t) => {
+    const { status, summary } = command(t, `${GREEN}; process.exitCode = 1`)
+    assert.equal(status, 1)
+    assert.deepEqual(summary.problems, ['the launcher ended with 1'])
+  })
+
+  test('ends with 1 for a launcher that was killed', (t) => {
+    const { status, summary } = command(
+      t,
+      `${GREEN}; process.kill(process.pid, 'SIGKILL')`
+    )
+    assert.deepEqual([status, summary.exit], [1, 'SIGKILL'])
+  })
+
+  test('publishes the evidence of a failed run', (t) => {
+    const { status, files } = command(t, failWith(EVIDENCE))
+    assert.deepEqual([status, files], [1, ['ios-1-1.png', 'ios-1.log', 'summary.json']])
+  })
+
+  for (const [kind, secret] of [
+    ['email', 'someone@example.test'],
+    ['code', 'code 123456'],
+    ['run value', 'a value of this run'],
+  ])
+    test(`publishes no file of a run whose evidence holds: ${kind}`, (t) => {
+      const { status, files, summary, everything } = command(
+        t,
+        `save('owned-env.json', { KEY: 'a value of this run' })
+         ${failWith(`${EVIDENCE}${secret}\n`)}`
+      )
+      assert.deepEqual([status, files], [1, ['summary.json']])
+      assert.ok(summary.problems.includes(`kept private, it holds: ${kind}`))
+      assert.ok(!everything.includes(secret), everything)
+    })
+
+  test('plants the fault once the code was sent, and passes when the spec saw it', (t) => {
+    const { status, summary } = command(
+      t,
+      `import('node:child_process').then(({ spawn }) => {
+         const api = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+         save('owned-processes.json', { apiPid: api.pid })
+         save('auth-observations.json', [
+           { path: '/auth/v1/otp', status: 200 },
+           { path: '/auth/v1/verify', status: 200 },
+         ])
+         api.once('exit', () => {
+           fs.writeFileSync(out + '/ios-1.log', ${js(evidenceOf(RED['stopped-api']))})
+           report({ passed: false, error: ${js(RED['stopped-api'].error)} })
+           process.exitCode = 1
+         })
+       })`,
+      { fault: 'stopped-api' }
+    )
+    assert.deepEqual([status, summary.problems], [0, []])
+  })
+
+  test('hides the private folder when planting fails, in every public place', (t) => {
+    const { status, summary, everything } = command(
+      t,
+      `save('auth-observations.json', [{ path: '/auth/v1/otp', status: 200 }])
+       console.error('Private diagnostics:', mine)
+       setTimeout(() => { ${GREEN} }, 1500)`,
+      { fault: 'stopped-api' }
+    )
+    assert.equal(status, 1)
+    assert.match(summary.problems[0], /^planting failed: ENOENT.*\[redacted-path\]/)
+    assert.ok(!everything.includes('private-Ab12'), everything)
   })
 })

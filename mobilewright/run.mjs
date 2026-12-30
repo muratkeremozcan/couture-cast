@@ -224,7 +224,12 @@ function checkReport(selected) {
   const file = join(directory, 'report.json')
   if (!fs.existsSync(file)) throw new Error('no_test_report')
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-  report.tests = { selected: selected.length, ...parsed.stats }
+  const passed = testsIn(parsed).filter((test) => test.status === 'expected')
+  report.tests = {
+    selected: selected.length,
+    ...parsed.stats,
+    passed: passed.map((test) => `${test.file} › ${test.title}`),
+  }
   report.answeredDialogs = testsIn(parsed)
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')

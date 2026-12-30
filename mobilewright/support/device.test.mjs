@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
   bundle,
   digest,
   installDriverAgent,
+  iosDevice,
   verifyArtifact,
   waitButton,
 } from './device.mjs'
+import {
+  BOOT_TIMEOUT_MS,
+  DRIVER_AGENT,
+  INSTALL_CLIENT_TIMEOUT_MS,
+} from '../../scripts/ci/native-ios-host-load.mjs'
 import { hermesBundle } from './hermes-bundle.fixture.mjs'
 
 const validEnv = {
@@ -121,12 +130,13 @@ describe('the driver agent of a new simulator', () => {
   /** Installs with these results in turn, and lists the waits between them. */
   const attempt = async (...results) => {
     const waits = []
-    const install = () => {
+    const execute = (_command, args) => {
+      assert.deepEqual(args, ['agent', 'install', '--device', 'sim'])
       const result = results.shift()
       if (result) throw result
     }
     const outcome = await installDriverAgent('sim', {
-      install,
+      execute,
       wait: async (ms) => waits.push(ms),
     }).catch((error) => error.message)
     return { outcome, waits, left: results.length }
@@ -150,5 +160,99 @@ describe('the driver agent of a new simulator', () => {
     const { outcome, waits } = await attempt(new Error('no such device'), null)
     assert.equal(outcome, 'driver_agent_not_installed: no such device')
     assert.deepEqual(waits, [])
+  })
+})
+
+describe('a simulator of its own', () => {
+  const UDID = '00000000-0000-4000-8000-000000000000'
+  /** An iOS device whose Mac commands are answered here, with every call it makes in order. */
+  function simulator(t, { installedJs = validJs, answers = {} } = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-ios-'))
+    t.after(() => fs.rmSync(directory, { recursive: true }))
+    const archive = path.join(directory, 'app.zip')
+    fs.writeFileSync(archive, validBytes)
+    const installed = path.join(directory, 'installed')
+    fs.mkdirSync(installed)
+    fs.writeFileSync(path.join(installed, 'main.jsbundle'), installedJs)
+    const calls = []
+    const plist = {
+      'Print :DTPlatformName': 'iphonesimulator',
+      'Print :CFBundleIdentifier': bundle,
+    }
+    const execute = (command, args, { timeout }) => {
+      const tool = path.basename(command)
+      if (tool === 'ditto') {
+        const app = path.join(args.at(-1), 'CoutureCastStory68.app')
+        fs.mkdirSync(app)
+        fs.writeFileSync(path.join(app, 'main.jsbundle'), validJs)
+        return ''
+      }
+      if (tool === 'PlistBuddy') return plist[args[1]]
+      const action = tool === 'xcrun' ? args[1] : tool
+      calls.push([action, timeout, args])
+      if (answers[action]) return answers[action]()
+      return { create: UDID, get_app_container: installed }[action] ?? ''
+    }
+    const settle = async (id, folder) => {
+      assert.deepEqual([id, folder], [UDID, directory])
+      calls.push(['settle'])
+      return { outcome: 'settled' }
+    }
+    const device = iosDevice(archive, validHash, validEnv, directory, { execute, settle })
+    return { device, calls }
+  }
+
+  test('boots, settles, installs and settles again before any test', async (t) => {
+    const { device, calls } = simulator(t)
+    const report = await device.install()
+    assert.deepEqual(
+      calls.map(([action]) => action),
+      [
+        'create',
+        'boot',
+        'bootstatus',
+        'settle',
+        'install',
+        'get_app_container',
+        'mobilecli',
+        'settle',
+      ]
+    )
+    const limit = (action) => calls.find(([name]) => name === action)[1]
+    assert.equal(limit('bootstatus'), BOOT_TIMEOUT_MS)
+    assert.equal(limit('install'), INSTALL_CLIENT_TIMEOUT_MS)
+    assert.equal(limit('mobilecli'), DRIVER_AGENT.timeoutMs)
+    assert.deepEqual(report.settled, {
+      afterBoot: { outcome: 'settled' },
+      afterInstall: { outcome: 'settled' },
+    })
+    assert.equal(report.agentDownloads, 1)
+    assert.ok(report.readyMs >= report.bootMs)
+  })
+
+  test('refuses an app whose JavaScript changed on the way', async (t) => {
+    const { device } = simulator(t, { installedJs: 'another bundle' })
+    await assert.rejects(device.install(), new Error('bundle_mismatch'))
+  })
+
+  test("reads the app's own log, and says why it could not", (t) => {
+    const lines = Array.from({ length: 500 }, (_, line) => `line ${line}`).join('\n')
+    const read = simulator(t, { answers: { spawn: () => lines } })
+    const log = read.device.diagnose().split('\n')
+    assert.deepEqual([log.length, log.at(-1)], [400, 'line 499'])
+    const [, , args] = read.calls.at(-1)
+    assert.deepEqual(args.slice(0, 5), ['simctl', 'spawn', UDID, 'log', 'show'])
+    assert.match(args.at(-1), /process == "CoutureCastStory68"/)
+    const fail = () => {
+      throw new Error('Command failed\nInvalid device')
+    }
+    const broken = simulator(t, { answers: { spawn: fail } })
+    assert.match(broken.device.diagnose(), /^unavailable: Command failed/)
+  })
+
+  test('is deleted when the run ends', (t) => {
+    const { device, calls } = simulator(t)
+    device.close()
+    assert.deepEqual(calls.at(-1)[2], ['simctl', 'delete', UDID])
   })
 })
