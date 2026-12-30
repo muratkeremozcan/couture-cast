@@ -1,0 +1,193 @@
+# Learning path Step 135: Mobilewright on a hosted Mac.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-135-mobilewright-on-a-hosted-mac
+# Runs the Mobilewright iOS specs on a GitHub Mac, with the standalone app and no Metro server.
+#
+# By hand only. The hosted Mac has three cores, and the jobs that ran a simulator, Metro, the API and
+# the database on it never passed a nightly. Story CC-10.5 asks for five green runs in a row before a
+# schedule. No macOS job runs on a pull request, a push or a merge gate
+# (scripts/ci/mobilewright-ios.test.mjs).
+#
+# `app` and `services` build what a run needs. A later run of the same commit names that run in
+# `prepared-run` and skips both. Nothing is cached, so a manual run cannot push out an entry of main.
+name: Mobilewright iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: The three specs, or 100 fills of one field
+        type: choice
+        options: [specs, fills]
+        default: specs
+      fault:
+        description: Break the backend during the garment edit. The run passes when the spec fails there
+        type: choice
+        options: [none, wrong-material, stopped-api]
+        default: none
+      prepared-run:
+        description: Id of an earlier run of this commit whose app and services to use
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mobilewright-ios-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NATIVE_SUPABASE_NODE_VERSION: '22.23.5'
+
+jobs:
+  app:
+    name: Build the standalone iOS app
+    if: ${{ inputs.prepared-run == '' }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    outputs:
+      sha256: ${{ steps.prepare.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest installed Xcode 27 and iOS 27 runtime
+        run: node scripts/ci/ios-sdk27-environment.mjs select
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Install dependencies
+        run: bash scripts/ci/install-dependencies.sh
+      - name: Build the shared packages the app imports
+        run: |
+          npm run build --workspace @couture/utils
+          npm run build --workspace @couture/api-client
+      - name: Build the native shell
+        run: node scripts/ci/standalone-app.mjs shell --platform ios
+      - name: Put this commit's JavaScript in the app, sign, check and scan it
+        id: prepare
+        run: node scripts/ci/standalone-app.mjs prepare --platform ios >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-ios-app
+          path: ${{ steps.prepare.outputs.path }}
+          retention-days: 3
+          if-no-files-found: error
+
+  services:
+    name: Build the native Supabase services
+    if: ${{ inputs.prepared-run == '' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # storage-api runs on the Node major its Dockerfile pins. The repository's own Node comes after
+      # it and stays first on PATH.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NATIVE_SUPABASE_NODE_VERSION }}
+      - run: echo "NATIVE_SUPABASE_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Install dependencies
+        run: bash scripts/ci/install-dependencies.sh
+      - name: Build PostgreSQL and Redis, and fetch the GoTrue source
+        run: |
+          node scripts/ci/native-supabase.mjs build postgres
+          node scripts/ci/native-supabase.mjs build redis
+          node scripts/ci/native-supabase.mjs fetch gotrue
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ runner.temp }}/native-supabase/sources/auth/go.mod
+          cache: false
+      - name: Build GoTrue and storage-api
+        run: |
+          node scripts/ci/native-supabase.mjs build gotrue
+          node scripts/ci/native-supabase.mjs build storage
+      # PostgreSQL keeps its install path, and every hosted Mac has the same one. A tar keeps the
+      # executable bits.
+      - name: Pack the services
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/services.tgz" native-supabase/{postgres,redis,gotrue,storage}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-ios-services
+          path: ${{ runner.temp }}/services.tgz
+          retention-days: 3
+          if-no-files-found: error
+
+  run-ios:
+    name: iOS ${{ inputs.suite }}, fault ${{ inputs.fault }}
+    needs: [app, services]
+    # A run with `prepared-run` skips both jobs it needs.
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      PLAYWRIGHT_SKIP_DB_RESET: 'true'
+      SOURCE_RUN: ${{ inputs.prepared-run || github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest installed Xcode 27 and iOS 27 runtime
+        run: node scripts/ci/ios-sdk27-environment.mjs select
+      - name: Turn Spotlight indexing off on this disposable Mac
+        run: sudo mdutil -a -i off
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NATIVE_SUPABASE_NODE_VERSION }}
+      - run: echo "NATIVE_SUPABASE_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Install root and mobilewright dependencies
+        run: |
+          bash scripts/ci/install-dependencies.sh
+          npm --prefix mobilewright ci
+      - name: Build the API and shared packages
+        run: |
+          npm run db:generate
+          npm run build:packages
+          npm run build --workspace api
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mobilewright-ios-*
+          path: ${{ runner.temp }}/prepared
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+      # An app of another commit fails here, also one from `prepared-run`.
+      - name: Verify the app
+        env:
+          BUILT_SHA256: ${{ needs.app.outputs.sha256 }}
+        run: |
+          app="$RUNNER_TEMP/prepared/mobilewright-ios-app"
+          node scripts/ci/standalone-app.mjs verify --platform ios --commit "$GITHUB_SHA" \
+            --sha256 "${BUILT_SHA256:-$(cat "$app/artifact.sha256")}" --directory "$app"
+      - name: Start the native Supabase stack
+        timeout-minutes: 8
+        env:
+          NATIVE_SUPABASE_PUBLIC_KEYS: '1'
+        run: |
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/prepared/mobilewright-ios-services/services.tgz"
+          node scripts/ci/native-supabase.mjs start
+      - name: Provision the local Storage buckets
+        run: node scripts/local-storage-buckets.mjs provision
+      - name: Run the specs
+        timeout-minutes: 45
+        env:
+          SUITE: ${{ inputs.suite }}
+          FAULT: ${{ inputs.fault }}
+          # The launcher's own deadline for all tests. The limit of one test stays 210 seconds.
+          MW_RUN_TIMEOUT_MS: '1200000'
+        run: >-
+          node scripts/ci/mobilewright-ios.mjs run --app "$RUNNER_TEMP/prepared/mobilewright-ios-app"
+          --out "$RUNNER_TEMP/mobilewright-ios" --suite "$SUITE" --fault "$FAULT"
+      - name: Upload the measurements and any failure evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-ios-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mobilewright-ios/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Stop the native Supabase stack
+        if: always()
+        run: node scripts/ci/native-supabase.mjs stop

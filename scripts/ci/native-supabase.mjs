@@ -16,7 +16,8 @@
  * `start` exports what `.github/actions/start-local-supabase` exports
  * (SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) plus REDIS_URL, to
  * $GITHUB_ENV. The keys are HS256 JWTs with the claims the Supabase CLI v2.62.5
- * signs, under a JWT secret generated for this run that never leaves the runtime.
+ * signs, under a JWT secret generated for this run that never leaves the runtime. The Mobilewright
+ * lane asks for the published local secret instead (`stackJwtSecret`).
  *
  * The root directory is $NATIVE_SUPABASE_ROOT, else $RUNNER_TEMP/native-supabase.
  */
@@ -27,6 +28,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { LOCAL_JWT_SECRET } from './standalone-app.mjs'
 import { story68PublicFixture } from '../lib/story68-public-build-env.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -167,6 +169,21 @@ export function apiKeys(jwtSecret, random = randomBytes) {
     publishableKey: `sb_publishable_${random(16).toString('base64url')}`,
     secretKey: `sb_secret_${random(16).toString('base64url')}`,
   }
+}
+
+/**
+ * The JWT secret of this stack: random, or with NATIVE_SUPABASE_PUBLIC_KEYS=1 the published one every
+ * local Supabase starts with. The standalone Mobilewright app is built before its stack exists and
+ * carries the anon key that secret signs (scripts/ci/standalone-app.mjs). The stack listens on the
+ * loopback address of a machine that ends with the job.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function stackJwtSecret(env) {
+  if (env.NATIVE_SUPABASE_PUBLIC_KEYS !== '1') return randomBytes(32).toString('hex')
+  if (env.RUNNER_ENVIRONMENT !== 'github-hosted')
+    throw new Error('native_supabase_public_keys_require_a_hosted_runner')
+  return LOCAL_JWT_SECRET
 }
 
 const apiExternalUrl = `http://127.0.0.1:${PORTS.gateway}`
@@ -688,7 +705,7 @@ async function start(root) {
     timings[label] = Math.round((Date.now() - at) / 100) / 10
   }
 
-  const jwtSecret = randomBytes(32).toString('hex')
+  const jwtSecret = stackJwtSecret(process.env)
   const keys = apiKeys(jwtSecret)
   const pgBin = (/** @type {string} */ name) => path.join(where.postgres, 'bin', name)
 

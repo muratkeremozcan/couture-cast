@@ -93,6 +93,7 @@ test(
   before the member is deleted. `signIn()` uses it to prove that the session count did not change.
 - Use `apiRequest`, `recurse` and `log` from playwright-utils for API calls, polling and steps.
   `apiRequest` never retries here. A call that needs a retry passes `retryConfig` and says why.
+- A spec that ports no Maestro flow says why it exists in an `adds` annotation.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -124,6 +125,18 @@ Two emulators can run at the same time. Each run has its own database, Redis, ho
 server, and `adb reverse` leads the ports built into the app to them.
 
 Explore a booted device from this folder with `npx mobilewright inspect`, or record a test with `npx mobilewright codegen`.
+
+On a hosted Mac, start the `Mobilewright iOS` workflow by hand. The first line runs
+the specs, the second 100 fills, and the third breaks the database and expects the garment edit to fail:
+
+```sh
+gh workflow run mobilewright-ios.yml --ref <branch>
+gh workflow run mobilewright-ios.yml --ref <branch> -f suite=fills -f prepared-run=<run id>
+gh workflow run mobilewright-ios.yml --ref <branch> -f fault=wrong-material -f prepared-run=<run id>
+```
+
+`prepared-run` reuses the app and services of an earlier run of the same commit.
+On your Mac, `node scripts/ci/mobilewright-ios.mjs run --app <folder> --out <folder>` does the same.
 
 `npm run test:mobilewright:unit` runs the checks that need no device.
 In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.
