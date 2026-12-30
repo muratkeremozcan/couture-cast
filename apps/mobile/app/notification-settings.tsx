@@ -12,13 +12,13 @@ import {
   TextInput,
   Switch,
   Pressable,
-  ScrollView,
   Linking,
   AccessibilityInfo,
   Platform,
 } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router } from 'expo-router'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { createSchemeStyles, Text } from '@/components/themed'
 import {
   LOAD_RETRY_DELAYS_MS,
@@ -246,7 +246,7 @@ export default function NotificationSettingsScreen() {
       AccessibilityInfo.announceForAccessibility(t(message))
   }, [message, t])
   return (
-    <ScrollView
+    <KeyboardScroll
       style={styles.screen}
       contentContainerStyle={styles.container}
       testID="notification-settings-screen"
@@ -359,7 +359,7 @@ export default function NotificationSettingsScreen() {
           {t('community.notifications.signout')}
         </ButtonLabel>
       </Pressable>
-    </ScrollView>
+    </KeyboardScroll>
   )
 }
 // Story CC-7.9 D2, D3: colors follow the OS scheme. Save (or Try again while nothing loaded)
