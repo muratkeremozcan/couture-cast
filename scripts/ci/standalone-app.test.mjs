@@ -727,17 +727,17 @@ describe('every device job tests the one file the app job signed', () => {
       assert.ok(deviceJobProblems(workflow).includes(problem), problem)
     })
 
-  test('the device script hands the runner the verified file and its digest', (t) => {
+  test('the device script hands the runner the verified file, its digest and the planned tests', (t) => {
     const hash = 'e'.repeat(64)
     const place = folder(t, {
       'app/artifact.sha256': `${hash}\n`,
       'bin/adb':
         "#!/bin/sh\nprintf 'List of devices attached\\nemulator-5554\\tdevice\\n'\n",
-      'bin/node': '#!/bin/sh\necho "node $*" >> "$CALLS"\n',
-      'bin/npm': '#!/bin/sh\nexit 0\n',
+      // One pair of brackets around each argument shows how the script split them.
+      'bin/node':
+        '#!/bin/sh\n{ printf "node"; printf " <%s>" "$@"; echo; } >> "$CALLS"\n',
     })
-    for (const name of ['adb', 'node', 'npm'])
-      fs.chmodSync(path.join(place, 'bin', name), 0o755)
+    for (const name of ['adb', 'node']) fs.chmodSync(path.join(place, 'bin', name), 0o755)
     const calls = path.join(place, 'calls.log')
     // ci.sh puts the SDK folders first on the PATH, so its SDK here is the empty test folder.
     const result = spawnSync('bash', ['mobilewright/ci.sh'], {
@@ -748,18 +748,18 @@ describe('every device job tests the one file the app job signed', () => {
         ANDROID_HOME: place,
         MW_ARTIFACT_DIR: path.join(place, 'app'),
         CALLS: calls,
+        MW_TEST_ARGS: '--project=android\n--grep=signs in\n--shard=1/6',
+        PSP_ARGS: '--add-reporter=/psp/reporter.js --another',
       },
     })
     assert.equal(result.status, 0, result.stderr)
-    const runs = fs
-      .readFileSync(calls, 'utf8')
-      .split('\n')
-      .filter((line) => line.startsWith('node mobilewright/run.mjs emulator-5554 '))
-    assert.ok(runs.length > 0, 'the script starts the runner')
     const app = path.join(place, 'app', APP_FILES.android)
-    assert.deepEqual(
-      runs.filter((line) => !line.includes(` ${app} ${hash}`)),
-      []
+    // The plan's arguments keep their spaces, and the balancing Action's are split as it asks.
+    assert.equal(
+      fs.readFileSync(calls, 'utf8'),
+      `node <mobilewright/run.mjs> <emulator-5554> <${app}> <${hash}> ` +
+        '<--project=android> <--grep=signs in> <--shard=1/6> ' +
+        '<--add-reporter=/psp/reporter.js> <--another>\n'
     )
   })
 

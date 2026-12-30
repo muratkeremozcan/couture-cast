@@ -16,7 +16,7 @@ import { publicLine } from './support/public-report.mjs'
 import { redact as redactFor, refusePrivate } from './support/public-text.mjs'
 import { beginRun, endRun, recoverRuns } from './support/recovery.mjs'
 import { diagnosedFailures, readSignIns } from './support/sign-ins.mjs'
-import { failuresIn, listTests, testsIn, verifyReport } from './support/tests.mjs'
+import { failuresIn, selectTests, testsIn, verifyReport } from './support/tests.mjs'
 
 const framework = import.meta.dirname
 const root = resolve(framework, '..')
@@ -207,8 +207,7 @@ async function exercise() {
   const args = testArgs.some((arg) => arg.startsWith('--project'))
     ? testArgs
     : [`--project=${platform}`, ...testArgs]
-  const selected = listTests(framework, args)
-  if (!selected.length) throw new Error('no_tests_ran')
+  const selected = selectTests(framework, args)
   try {
     await run(
       'tests',
@@ -232,6 +231,8 @@ function checkReport(selected) {
   if (!fs.existsSync(file)) throw new Error('no_test_report')
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
   report.tests = { selected: selected.length, ...parsed.stats }
+  // The lane's last job compares these with its plan, so every test ran in exactly one shard.
+  report.ran = testsIn(parsed).map(({ id, status }) => ({ id, status }))
   report.answeredDialogs = testsIn(parsed)
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')

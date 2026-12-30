@@ -13,8 +13,8 @@
  * This script is the data half of that report. It reads what the suite already
  * writes -- `maestro/artifacts/<flow>-report.xml` per flow, plus the combined
  * `parallel-suite-report.xml` the local sharded runner produces -- and turns it
- * into one JSON document. `.github/actions/mobile-e2e-report-comment` renders
- * that into the PR comment; a developer can run it directly after a local run.
+ * into one JSON document. `.github/actions/mobile-e2e-report` renders
+ * that into the job summary; a developer can run it directly after a local run.
  *
  * The reports are the authority on what happened, not the exit code. That rule
  * is `run-maestro.mjs`'s (see `readSuiteReport` there) and it holds here for the

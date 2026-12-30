@@ -53,6 +53,34 @@ for (const [title, planted] of [
     assert.match(line, /\[redacted-email\]/)
   })
 
+test('publishes which tests ran and where one failed, without an address', (t) => {
+  const { line } = publicLine(
+    report({
+      ran: [{ id: 'a-1', status: 'unexpected', title: 'not needed' }],
+      failures: [
+        {
+          id: 'a-1',
+          test: 'auth/signin.spec.ts:8 signs in',
+          step: `fill ${EMAIL}`,
+          reason: 'Error: 112233 is wrong',
+          screen: 'not needed',
+        },
+      ],
+    }),
+    run(t)
+  )
+  const { ran, failures } = JSON.parse(line)
+  assert.deepEqual(ran, [{ id: 'a-1', status: 'unexpected' }])
+  assert.deepEqual(failures, [
+    {
+      id: 'a-1',
+      test: 'auth/signin.spec.ts:8 signs in',
+      step: 'fill [redacted-email]',
+      reason: 'Error: [redacted-code] is wrong',
+    },
+  ])
+})
+
 test('leaves out a field nobody allowed', (t) => {
   assert.doesNotMatch(publicLine(report({ surprise: 'hello' }), run(t)).line, /hello/)
 })

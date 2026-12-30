@@ -334,7 +334,9 @@ test('the Mobilewright workflow runs for its whole folder, through ci.sh', () =>
     readFileSync(path.join(root, 'package.json'), 'utf8')
   )
   const ci = readFileSync(path.join(root, 'mobilewright/ci.sh'), 'utf8')
-  assert.match(ci, /^npm run test:mobilewright:unit$/m)
+  // The plan job checks the kit once, and every emulator job waits for it.
+  assert.ok(jobs.plan.steps.some(({ run }) => run === 'npm run test:mobilewright:unit'))
+  assert.ok(jobs['run-android'].needs.includes('plan'))
   assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
   for (const [test] of READ_IN_ITS_OWN_WORKFLOW)
     assert.ok(
@@ -630,7 +632,7 @@ const NOT_READ = [
 ]
 
 // Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
-// them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule and the
+// them: `test:mobilewright:unit`, in its plan job, runs the Maestro dispatch rule and the
 // standalone app's tests.
 const READ_IN_ITS_OWN_WORKFLOW = [
   ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],

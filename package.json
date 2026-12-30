@@ -37,7 +37,7 @@
     "typecheck:k6": "tsc --noEmit -p k6/tsconfig.json",
     "prepare:mobilewright": "npm --prefix mobilewright ls --silent > /dev/null 2>&1 || npm --prefix mobilewright ci",
     "typecheck:mobilewright": "npm run prepare:mobilewright && tsc --noEmit -p mobilewright/tsconfig.json",
-    "test:mobilewright:unit": "node --test 'mobilewright/**/*.test.mjs' scripts/ci/standalone-app.test.mjs && node scripts/ci/maestro-dispatch-only.mjs && node mobilewright/coverage/check.mjs",
+    "test:mobilewright:unit": "node --test 'mobilewright/**/*.test.mjs' scripts/ci/standalone-app.test.mjs scripts/ci/mobilewright-lane.test.mjs && node scripts/ci/maestro-dispatch-only.mjs && node mobilewright/coverage/check.mjs",
     "check:web:aliased-runtime-deps": "node scripts/check-web-aliased-runtime-deps.mjs",
     "typecheck:clear-cache": "find . -name \"*.tsbuildinfo\" -delete && rm -rf node_modules/.cache/typescript",
     "prelint": "npm run build:packages",

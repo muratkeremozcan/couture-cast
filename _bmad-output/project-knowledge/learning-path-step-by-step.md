@@ -222,6 +222,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 132](#step-132-build-the-standalone-app-once) records one standalone app, built once and shared by every native test job.
 - [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
 - [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
+- [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -18783,3 +18784,58 @@ Tests that cover this step:
   the phone asks once.
 - [locations-screen.keyboard.test.tsx](../../apps/mobile/src/features/locations/locations-screen.keyboard.test.tsx)
   covers the form in Places while the keyboard is open.
+
+## Step 138: A sharded Mobilewright lane with burn-in
+
+User/business impact:
+
+A pull request that adds or changes a native test shows whether that test is stable before it merges.
+The whole native suite can grow without a job that runs for an hour.
+
+Key takeaways:
+
+- Repeat a changed test before you trust it. Five repeats catch a test that fails one time in three in
+  87 of 100 tries. The planted test counts its repeats, so it is caught every time.
+- Put each repeat on its own fresh emulator. A slow first boot is a cause that ten repeats on one
+  warm emulator never show.
+- Let one job make the plan and another job check it. The checker compares what ran with the plan, so
+  a job that dies, an upload that fails or an empty list turns the run red.
+- One shard can be empty. Playwright splits by test count and keeps a file whole. The empty shard
+  passes, and the check over all shards still finds a test that nobody ran.
+- Share the library and the planning code between the web and the native burn-in. Only the limits
+  differ.
+- Report the test, the step and the reason first, then a link to the evidence.
+
+Story/Task mapping:
+
+Story CC-10.8.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.8.
+
+Sequence to follow:
+
+1. Read "Run it in CI" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `planChange` and `planGroups` in `mobilewright-plan.mjs`, from the changed files to the jobs.
+3. Follow one job through `mobilewright.yml`, `ci.sh` and `run.mjs`.
+4. Read `planProblems` in `mobilewright-lane.mjs` for every reason that turns the run red.
+5. Run `node --test mobilewright/support/burn-in.test.mjs` and make the planted test pass.
+
+Task owner map:
+
+- The plan: [mobilewright-plan.mjs](../../scripts/ci/mobilewright-plan.mjs).
+- The check, the report and the shard times: [mobilewright-lane.mjs](../../scripts/ci/mobilewright-lane.mjs).
+- The selection shared with the web suite:
+  [burn-in-changed.ts](../../playwright/scripts/burn-in-changed.ts).
+- The jobs: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
+
+Tests that cover this step:
+
+- [mobilewright-lane.test.mjs](../../scripts/ci/mobilewright-lane.test.mjs) covers the plan, every gap
+  the last job must refuse, the report and the workflow.
+- [burn-in.test.mjs](../../mobilewright/support/burn-in.test.mjs) runs real shards from a changed file
+  to the verdict, with the planted test.
+- [playwright-route.test.mjs](../../mobilewright/support/playwright-route.test.mjs) compares
+  Playwright's command with Mobilewright's.
+- [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers which tests one shard has to run.

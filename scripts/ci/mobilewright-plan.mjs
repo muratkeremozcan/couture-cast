@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+// The start of the Mobilewright lane: which tests run on which emulators.
+// Learning path Step 138: A sharded Mobilewright lane with burn-in.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
+//
+// It writes plan.json and the job matrix. A pull request burns in its changed specs, and runs the
+// whole suite once when it changes anything else the lane reads. A manual run picks its own specs.
+// Playwright loads every spec to list it, so this needs the installed packages and the built shared
+// ones. scripts/ci/mobilewright-lane.mjs compares the plan with what ran.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
+import { listTests } from '../../mobilewright/support/tests.mjs'
+import {
+  select,
+  shardCommand,
+  shardCount,
+} from '../../playwright/scripts/burn-in-changed.ts'
+import { matchesAny } from './lanes.mjs'
+import { outputFile } from './mobilewright-lane.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+/** Emulators for the whole suite. The nightly times decide whether this changes (`timing`). */
+export const SUITE_SHARDS = 6
+/**
+ * Test runs one emulator takes. On 2026-12-30 a hosted runner took 500 s for 13 tests, so ten runs
+ * end well inside the 12 minutes run.mjs allows.
+ */
+const RUNS_PER_SHARD = 10
+const BURN_IN_REPEATS = 5
+/** GitHub takes 256 jobs in one matrix, and the suite needs some of them. */
+const MAX_SHARDS = 200
+const SIGN_IN_RUNNERS = 20
+
+/** Each Playwright project with its phone, its timing history and its share of the whole suite. */
+const PROJECTS = [
+  {
+    project: 'android',
+    label: 'Android',
+    profile: 'pixel_6',
+    history: 'mobilewright-android',
+    shards: SUITE_SHARDS,
+  },
+  // No visual spec, no job. CC-10.7 brings the first ones, drawn for the small phone.
+  {
+    project: 'visual',
+    label: 'Visual',
+    profile: 'small_phone',
+    history: 'mobilewright-visual',
+    shards: 1,
+  },
+]
+
+/**
+ * What the library picks and how often it repeats it. Only a changed spec counts here. A change to
+ * a file that specs share runs the whole suite once instead.
+ */
+const BURN_IN = {
+  testPatterns: ['tests/**/*.spec.ts'],
+  skipBurnInPatterns: ['!tests/**/*.spec.ts'],
+  burnIn: { repeatEach: BURN_IN_REPEATS, retries: 0 },
+  burnInTestPercentage: 1,
+}
+
+const SPECS = ['mobilewright/tests/**/*.spec.ts']
+/** What the lane reads and no emulator run does. The plan job itself runs the unit tests. */
+const NOT_ON_DEVICE = ['**/*.md', '**/*.test.mjs', 'mobilewright/coverage/**']
+
+/**
+ * Whether a change needs the whole suite: it touches something the workflow's own path filter
+ * names, other than a spec or a file no emulator reads.
+ */
+export const needsSuite = (changed, paths) =>
+  changed.some(
+    (file) => matchesAny(file, paths) && !matchesAny(file, [...SPECS, ...NOT_ON_DEVICE])
+  )
+
+/**
+ * One group of tests for each project that has any, with a job for each of its shards.
+ * @param {string} id
+ * @param {string} kind follows the project in the name of the job
+ * @param {string[]} args the Playwright arguments that choose and repeat the tests
+ * @param {(runs: number, project: { shards: number }) => number} shards
+ */
+function groupsOf(id, kind, args, shards, list) {
+  return PROJECTS.flatMap((entry) => {
+    const { project, profile, history } = entry
+    const chosen = [`--project=${project}`, ...args]
+    const tests = list(chosen).map(({ id: test, file, title }) => ({
+      id: test,
+      file,
+      title,
+    }))
+    if (!tests.length) return []
+    const label = `${entry.label} ${kind}`
+    const total = Math.min(shards(tests.length, entry), tests.length)
+    const jobs = Array.from({ length: total }, (_, index) => ({
+      id: `${project}-${id}-${index + 1}`,
+      name: total > 1 ? `${label}, shard ${index + 1} of ${total}` : label,
+      profile,
+      history,
+      // One argument a line, so none of them passes through a shell.
+      args: shardCommand(['test', ...chosen], `${index + 1}/${total}`)
+        .slice(1)
+        .join('\n'),
+    }))
+    return [{ label, tests, jobs }]
+  })
+}
+
+const bySize = (runs) => shardCount(runs, { perShard: RUNS_PER_SHARD, max: MAX_SHARDS })
+
+/**
+ * The groups of a run.
+ * @param {{ specs?: string, repeat?: number, runners?: number, signIns?: number,
+ *   burnIn?: string[], suite?: boolean }} wanted `burnIn` holds the arguments that select and
+ *   repeat the changed specs.
+ * @param {(args: string[]) => { id: string, file: string, title: string }[]} list
+ */
+export function planGroups(
+  { specs = '', repeat = 1, runners = 0, signIns = 0, burnIn, suite = !burnIn },
+  list
+) {
+  const chosen = specs.split(/\s+/).filter(Boolean)
+  if (chosen.some((spec) => spec.startsWith('-')))
+    throw new Error('mobilewright_plan: `specs` takes file filters, no options')
+  for (const [name, count, least] of [
+    ['repeat', repeat, 1],
+    ['runners', runners, 0],
+    ['sign-ins', signIns, 0],
+  ])
+    if (!Number.isInteger(count) || count < least)
+      throw new Error(`mobilewright_plan: ${name} is no count`)
+  const groups = []
+  if (signIns)
+    groups.push(
+      ...groupsOf(
+        'sign-ins',
+        'sign-ins',
+        [
+          'auth/signin.spec.ts',
+          '--grep=signs in with an emailed code',
+          `--repeat-each=${signIns * SIGN_IN_RUNNERS}`,
+        ],
+        () => SIGN_IN_RUNNERS,
+        list
+      )
+    )
+  else if (chosen.length || repeat > 1 || runners)
+    groups.push(
+      ...groupsOf(
+        'chosen',
+        'chosen specs',
+        [...chosen, `--repeat-each=${repeat}`],
+        (runs) => runners || bySize(runs),
+        list
+      )
+    )
+  else {
+    if (burnIn)
+      groups.push(
+        ...groupsOf(
+          'burn-in',
+          'burn-in',
+          burnIn,
+          // One changed test still gets a fresh emulator for each of its repeats.
+          (runs) => Math.max(BURN_IN_REPEATS, bySize(runs)),
+          list
+        )
+      )
+    if (suite)
+      groups.push(...groupsOf('specs', 'specs', [], (_, { shards }) => shards, list))
+  }
+  if (!groups.length) throw new Error('mobilewright_plan: no test to run')
+  return groups
+}
+
+const git = (repository, ...args) =>
+  execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim()
+
+/** What the change against `base` burns in, and whether it needs the whole suite. */
+export async function planChange(base, repository = root) {
+  const workflow = path.join(repository, '.github/workflows/mobilewright.yml')
+  const { paths } = parse(fs.readFileSync(workflow, 'utf8')).on.pull_request
+  const changed = git(
+    repository,
+    ...['diff', '--no-renames', '--name-only', '-z', `${base}...HEAD`]
+  )
+    .split('\0')
+    .filter(Boolean)
+  const framework = path.join(repository, 'mobilewright')
+  // The library reads the Playwright project it stands in.
+  const before = process.cwd()
+  process.chdir(framework)
+  const selection = await select({ config: BURN_IN, baseBranch: base }).finally(() =>
+    process.chdir(before)
+  )
+  const files = selection
+    ? new Set(listTests(framework, selection.command.slice(1)).map(({ file }) => file))
+    : new Set()
+  // A change that selects nothing, such as a deleted spec, still runs the suite.
+  if (!files.size) return { suite: true }
+  return {
+    suite: needsSuite(changed, paths),
+    burnIn: [
+      ...[...files].map((file) => `tests/${file}`),
+      ...selection.command.filter((arg) => /^--(?:repeat-each|retries)=/.test(arg)),
+    ],
+  }
+}
+
+async function plan(env) {
+  const wanted = env.BASE
+    ? await planChange(git(root, 'rev-parse', env.BASE))
+    : {
+        specs: env.SPECS,
+        repeat: Number(env.REPEAT || 1),
+        runners: Number(env.RUNNERS || 0),
+        signIns: Number(env.SIGN_INS || 0),
+      }
+  const groups = planGroups(wanted, (args) =>
+    listTests(path.join(root, 'mobilewright'), args)
+  )
+  fs.mkdirSync(path.dirname(outputFile('plan.json')), { recursive: true })
+  fs.writeFileSync(outputFile('plan.json'), JSON.stringify(groups))
+  for (const { label, tests, jobs } of groups)
+    console.log(`${label}: ${tests.length} test runs on ${jobs.length} emulators`)
+  const matrix = groups.flatMap((planned) => planned.jobs)
+  if (env.GITHUB_OUTPUT)
+    fs.appendFileSync(env.GITHUB_OUTPUT, `jobs=${JSON.stringify(matrix)}\n`)
+}
+
+if (
+  process.argv[1] &&
+  fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+)
+  await plan(process.env)

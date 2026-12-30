@@ -5,17 +5,26 @@ import os from 'node:os'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
-/** The arguments that choose tests, without the ones that choose reporters. */
+/**
+ * The arguments that choose tests, without the ones that choose reporters. An added reporter
+ * stays: the one that balances the shards decides which tests this shard gets.
+ */
 export function selection(args) {
   const chosen = []
   for (let index = 0; index < args.length; index++) {
-    if (/^--(?:add-)?reporter$/.test(args[index])) index++
-    else if (!/^--(?:add-)?reporter=/.test(args[index])) chosen.push(args[index])
+    if (args[index] === '--reporter') index++
+    else if (!args[index].startsWith('--reporter=')) chosen.push(args[index])
   }
   return chosen
 }
 
 const oneLine = (text) => stripVTControlCharacters(text).replace(/\s+/g, ' ').trim()
+
+/** The innermost step that failed, by its title. */
+function failedStep({ steps = [] }) {
+  const step = steps.findLast(({ error }) => error)
+  return step && (failedStep(step) ?? oneLine(step.title))
+}
 
 /** Every test in a Playwright JSON report. Each repeat of a test has its own id. */
 export const testsIn = (report) => {
@@ -24,6 +33,7 @@ export const testsIn = (report) => {
       spec.tests.map((test) => ({
         id: spec.id,
         file: spec.file,
+        line: spec.line,
         title: spec.title,
         annotations: test.annotations ?? [],
         status: test.status,
@@ -34,6 +44,7 @@ export const testsIn = (report) => {
         causes: (test.results ?? [])
           .flatMap((result) => result.errors ?? [])
           .map((error) => oneLine((error.message ?? '').split('\n\n')[0])),
+        step: (test.results ?? []).map(failedStep).find(Boolean),
       }))
     ),
     ...(suite.suites ?? []).flatMap(inside),
@@ -66,6 +77,8 @@ export function listTests(framework, args = []) {
           MW_DEVICE: 'list',
           MW_TARGET: 'emulator-5554',
           MW_RUN_TIMEOUT_MS: '60000',
+          // The balancing reporter keeps its run record for the run itself.
+          PSP_RECORD: '',
         },
       }
     )
@@ -84,22 +97,39 @@ export function listTests(framework, args = []) {
 const failedIn = (report) =>
   testsIn(report).filter((test) => ['unexpected', 'flaky'].includes(test.status))
 
-/** One line per failed test, with its errors. */
+/** Each failed test with the step it failed at and its errors. */
 export const failuresIn = (report) =>
-  failedIn(report).map(
-    ({ title, causes }) => `${title}: ${causes.join('; ') || 'unknown'}`
-  )
+  failedIn(report).map(({ id, file, line, title, step, causes }) => ({
+    id,
+    test: `${file}:${line} ${title}`,
+    step,
+    reason: causes.join('; ') || 'unknown',
+  }))
+
+/**
+ * The tests a run has to run. One shard of a run may have none, because Playwright splits by test
+ * count and keeps a file whole. A run whose filters choose nothing throws.
+ */
+export function selectTests(framework, args) {
+  const selected = listTests(framework, args)
+  if (!selected.length) {
+    const whole = args.filter((arg) => !/^--(?:shard|add-reporter)=/.test(arg))
+    if (whole.length === args.length || !listTests(framework, whole).length)
+      throw new Error('no_tests_ran')
+  }
+  return selected
+}
 
 /**
  * Throws unless every selected test ran once and passed. Playwright's exit code alone could hide
  * a test that never started.
  * @param {object} report the JSON report of the run
- * @param {{ id: string, file: string, title: string }[]} selected from `listTests`
+ * @param {{ id: string, file: string, title: string }[]} selected from `selectTests`
  * @param {Set<string>} [allowed] the ids of tests that may have failed
  */
 export function verifyReport(report, selected, allowed = new Set()) {
   const ran = testsIn(report)
-  if (!selected.length || !ran.length) throw new Error('no_tests_ran')
+  if (selected.length && !ran.length) throw new Error('no_tests_ran')
   const failed = failedIn(report).filter((test) => !allowed.has(test.id))
   if (failed.length)
     throw new Error(

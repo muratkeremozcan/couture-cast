@@ -47,7 +47,7 @@ Three differences from Playwright on the web:
 | `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
 | `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
-| `ci.sh`                 | What CI runs on the emulator                                                  |
+| `ci.sh`                 | What each CI emulator runs: the tests the plan gave it                        |
 | `native/`, `snapshots/` | Empty until the nightly journeys and the pictures arrive                      |
 
 ## Write a spec
@@ -162,21 +162,49 @@ server, and `adb reverse` leads the ports built into the app to them.
 Explore a booted device from this folder with `npx mobilewright inspect`, or record a test with `npx mobilewright codegen`.
 
 `npm run test:mobilewright:unit` runs the checks that need no device.
-In CI, the `Mobilewright` workflow runs on PRs that change this folder, or by hand.
-
-To measure the sign-in, start the workflow by hand with `sign-ins` set to 15. Each of 20 fresh runners
-signs in 15 times, 300 in all, and the last job judges them together: at most one failure, a 95th
-percentile of 25 seconds or less, and a cause for every failure. A runner that had only a sign-in
-failure with a known cause stays green, so the last job decides. The `guests` input runs both guest
-specs on the same 20 runners.
-
-```sh
-gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
-gh workflow run mobilewright.yml --ref <branch> -f guests=1
-```
 
 A run that was killed leaves its members and its database behind. The next run in the same checkout
 removes them and leaves runs that are still going alone.
+
+## Run it in CI
+
+The `Mobilewright` workflow runs on pull requests that change this folder, every night on main, or by
+hand. No job may run longer than 20 minutes, and retries are off.
+
+| Change in the pull request    | What runs                                                               |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators         |
+| Anything else specs depend on | The whole suite once, on six emulators, and the visual specs on another |
+| Only Markdown                 | Nothing                                                                 |
+
+Your spec has to pass all five repeats. A test that fails one time in three is caught in 87 of 100
+burn-ins, so prove it with ten local repeats too.
+
+[`scripts/ci/mobilewright-plan.mjs`](../scripts/ci/mobilewright-plan.mjs) picks the tests and the
+emulators. `playwright-smart-parallelization` balances the shards by the times of earlier runs on main.
+The last job fails unless every planned test ran exactly once and passed. Its report, in the job
+summary and on the pull request, names each failed test with its step, reason and logs.
+
+Run chosen specs by hand, each as often as you like and on as many fresh emulators as you like:
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f specs=guest -f repeat=20 -f runners=20
+gh workflow run mobilewright.yml --ref <branch> -f as-pull-request=true
+```
+
+The second line plans the branch as a pull request against main, burn-in included.
+
+To measure the sign-in, set `sign-ins` to 15. Each of 20 fresh runners signs in 15 times, 300 in all,
+and the last job judges them together: at most one failure, a 95th percentile of 25 seconds or less,
+and a cause for every failure. A runner that had only a sign-in failure with a known cause stays green,
+so the last job decides.
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
+```
+
+After ten nightly runs, `node scripts/ci/mobilewright-lane.mjs timing` checks that the slowest shard
+stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_SHARDS` in the plan.
 
 ## When Android says an app isn't responding
 
