@@ -216,13 +216,18 @@ hand. No job may run longer than 20 minutes, and retries are off.
 | Anything else specs depend on | The whole suite once, on six emulators, and the visual specs on another |
 | Only Markdown                 | Nothing                                                                 |
 
+One run takes at most 20 emulators. A pull request that changes more than about 25 tests at once burns
+each of them in less often, and the names of the jobs say how often. When even one repeat of each does
+not fit, the plan fails: change fewer specs at once.
+
 Your spec has to pass all five repeats. A test that fails one time in three is caught in 87 of 100
 burn-ins, so prove it with ten local repeats too.
 
 [`scripts/ci/mobilewright-plan.mjs`](../scripts/ci/mobilewright-plan.mjs) picks the tests and the
 emulators. `playwright-smart-parallelization` balances the shards by the times of earlier runs on main.
 The last job fails unless every planned test ran exactly once and passed. Its report, in the job
-summary and on the pull request, names each failed test with its step, reason and logs.
+summary and on the pull request, names each failed test with its step, reason and logs. After a rerun it
+counts only what the last attempt of each job left.
 
 Run chosen specs by hand, each as often as you like and on as many fresh emulators as you like:
 

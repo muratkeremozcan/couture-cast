@@ -18870,6 +18870,9 @@ Key takeaways:
   passes, and the check over all shards still finds a test that nobody ran.
 - Share the library and the planning code between the web and the native burn-in. Only the limits
   differ.
+- Artifacts outlive a rerun. Name each one after its attempt, and let every job mark its start, so a
+  job that dies in the second attempt cannot pass on the result of the first.
+- Give the burn-in a budget. Above 20 emulators it repeats each test less often and says so.
 - Report the test, the step and the reason first, then a link to the evidence.
 
 Story/Task mapping:

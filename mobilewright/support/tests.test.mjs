@@ -92,6 +92,19 @@ describe('the result of a run', () => {
       assert.throws(() => verifyReport(actual, wanted), error)
     })
 
+  test('names an error outside every test, also for a shard without a test', () => {
+    const errors = [{ message: 'Timed out waiting 690s for the test suite' }]
+    for (const ids of [[], ['auth']])
+      assert.throws(
+        () =>
+          verifyReport(
+            { ...report(...ids.map((id) => ({ id }))), errors },
+            selected(...ids)
+          ),
+        /^Error: run_failed: Timed out waiting/
+      )
+  })
+
   test('passes for a shard that got no test and ran none', () => {
     verifyReport(report(), selected())
     assert.throws(
@@ -213,6 +226,35 @@ describe('the tests a run selects', () => {
       ['navigation/sanity.spec.ts']
     )
     assert.ok(!listTests(framework, args).some(({ file }) => /sanity/.test(file)))
+  })
+
+  test('leave the record of the run alone and may be none after balancing', (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-record-'))
+    const { PSP_RECORD } = process.env
+    t.after(() => {
+      fs.rmSync(folder, { recursive: true })
+      if (PSP_RECORD === undefined) delete process.env.PSP_RECORD
+      else process.env.PSP_RECORD = PSP_RECORD
+    })
+    const reporter = path.join(folder, 'reporter.cjs')
+    // Like the balancing reporter, it writes its record whenever it has a place for one.
+    fs.writeFileSync(
+      reporter,
+      `module.exports = class {
+         preprocess({ suite, testRun }) {
+           for (const test of suite.allTests()) testRun.exclude(test)
+           testRun.skipSharding()
+         }
+         onEnd() {
+           if (process.env.PSP_RECORD)
+             require('node:fs').writeFileSync(process.env.PSP_RECORD, 'listed')
+         }
+       }`
+    )
+    process.env.PSP_RECORD = path.join(folder, 'record.json')
+    const args = ['--project=android', 'sanity', '--shard=1/2']
+    assert.deepEqual(selectTests(framework, [...args, `--add-reporter=${reporter}`]), [])
+    assert.equal(fs.existsSync(process.env.PSP_RECORD), false)
   })
 
   test('may be none for one shard, and never for the whole run', () => {
