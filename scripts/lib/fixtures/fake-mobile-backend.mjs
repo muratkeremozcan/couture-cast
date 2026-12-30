@@ -14,12 +14,15 @@ const MODELS = {
   eventEnvelope: 'EventEnvelope',
   auditLog: 'AuditLog',
   premiumEntitlement: 'PremiumEntitlement',
+  communitySubject: 'CommunitySubject',
+  communityStreamHead: 'CommunityStreamHead',
 }
 const CASCADING = [
   'OutfitCapsule',
   'OutfitCapsuleGarment',
   'SavedLocation',
   'EventEnvelope',
+  'CommunitySubject',
 ]
 
 const matches = (row, where = {}) =>
@@ -61,13 +64,21 @@ function lockTable() {
 
 /**
  * `fail` names the requests and statements to refuse, and `hang` the ones that never answer.
+ * `lose` names the requests that do their work and whose answer never arrives.
  * `pause` maps a request to a promise it waits for before it does its work. `signup` changes what a
  * signup answers: `stranger` names another member, `replaced` finishes on a new row for the address.
  * `onStep(name, count)` runs before each request, statement and `BEGIN` does its
  * work, and at `COMMIT`.
  */
 export async function fakeMobileBackend(t, options = {}) {
-  const { fail = {}, hang = {}, pause = {}, signup, onStep = () => undefined } = options
+  const {
+    fail = {},
+    hang = {},
+    lose = {},
+    pause = {},
+    signup,
+    onStep = () => undefined,
+  } = options
   const auth = new Map()
   const files = new Set()
   const tables = Object.fromEntries(Object.values(MODELS).map((name) => [name, []]))
@@ -85,6 +96,33 @@ export async function fakeMobileBackend(t, options = {}) {
     onStep(name, counts[name])
   }
 
+  const findUsers = (url) => {
+    const wanted = new URL(url, 'http://fake').searchParams.get('filter')
+    const users = [...auth].map(([id, email]) => ({ id, email }))
+    return { users: users.filter(({ email }) => email.includes(wanted)) }
+  }
+  const createUser = (email) => {
+    const id = `auth-${auth.size + 1}`
+    auth.set(id, email)
+    return { id }
+  }
+
+  /** A database trigger gives every user a community subject and its stream head. */
+  const addUser = (row) => {
+    tables.User.push(row)
+    tables.CommunitySubject.push({ user_id: row.id })
+    tables.CommunityStreamHead.push({ subject: row.id })
+    return row
+  }
+  /** Deletes a user's rows, and what refers to those rows while foreign keys are on. */
+  const deleteRows = (name, column, id) => {
+    tables[name] = tables[name].filter((row) => row[column] !== id)
+    if (name === 'CommunitySubject' && !replica)
+      tables.CommunityStreamHead = tables.CommunityStreamHead.filter(
+        (row) => row.subject !== id
+      )
+  }
+
   /** The API's signup: under the lock of the address, for an Auth user that still exists. */
   const finishSignup = async (authUserId, email) => {
     const release = await lock(`address ${email}`)
@@ -93,10 +131,13 @@ export async function fakeMobileBackend(t, options = {}) {
       // The API has now proven the identity and still holds the lock.
       await pause['signup in its transaction']
       if (signup === 'stranger') return [201, { userId: 'stranger' }]
-      if (signup === 'replaced')
-        tables.User = tables.User.filter((row) => row.email !== email)
       let row = tables.User.find((user) => user.email === email)
-      if (!row) tables.User.push((row = { id: otherArmId(next++), email }))
+      if (row && signup === 'replaced') {
+        deleteRows('CommunitySubject', 'user_id', row.id)
+        deleteRows('User', 'id', row.id)
+        row = undefined
+      }
+      row ??= addUser({ id: otherArmId(next++), email })
       row.auth_user_id = authUserId
       return [201, { userId: row.id }]
     } finally {
@@ -119,11 +160,8 @@ export async function fakeMobileBackend(t, options = {}) {
     const { pathname } = new URL(url, 'http://fake')
     const json = () => JSON.parse(body.toString() || '{}')
     if (fail[`${method} ${pathname}`]) return [500, { message: 'planted failure' }]
-    if (pathname === '/auth/v1/admin/users') {
-      const id = `auth-${auth.size + 1}`
-      auth.set(id, json().email)
-      return [200, { id }]
-    }
+    if (pathname === '/auth/v1/admin/users')
+      return [200, method === 'GET' ? findUsers(url) : createUser(json().email)]
     if (pathname === '/auth/v1/admin/generate_link')
       return [200, { hashed_token: json().email }]
     if (pathname === '/auth/v1/verify') {
@@ -196,6 +234,7 @@ export async function fakeMobileBackend(t, options = {}) {
         const work = answer(req.method, req.url, Buffer.concat(chunks), bearer)
         answered.push(work)
         const [status, body] = await work
+        if (lose[step]) return
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(body ? JSON.stringify(body) : undefined)
       })
@@ -215,14 +254,13 @@ export async function fakeMobileBackend(t, options = {}) {
       tables[name] = tables[name].filter((row) => !matches(row, where))
       if (name === 'User' && !replica)
         for (const table of CASCADING)
-          tables[table] = tables[table].filter(
-            (row) => !gone.some((user) => user.id === row.user_id)
-          )
+          for (const { id } of gone) deleteRows(table, 'user_id', id)
     },
     updateMany: async () => undefined,
     create: async ({ data }) => {
       enter(`create ${name}`)
-      tables[name].push(data)
+      if (name === 'User') addUser(data)
+      else tables[name].push(data)
     },
     upsert: async ({ create }) => {
       enter(`create ${name}`)
@@ -258,7 +296,8 @@ export async function fakeMobileBackend(t, options = {}) {
         }
       },
       $executeRaw: async (sql) => {
-        if (sql.join('').includes("'replica'")) replica = true
+        const role = /session_replication_role = '(\w+)'/.exec(sql.join(''))?.[1]
+        if (role) replica = role === 'replica'
       },
       $executeRawUnsafe: async (sql, id) => {
         statementTimeout ??=
@@ -268,8 +307,7 @@ export async function fakeMobileBackend(t, options = {}) {
           releases.push(await lock(`address ${id}`))
         if (sql.includes('FOR UPDATE')) releases.push(await lock(`user ${id}`))
         const target = /^DELETE FROM "?(\w+)"? WHERE "(\w+)"/.exec(sql)
-        if (target)
-          tables[target[1]] = tables[target[1]].filter((row) => row[target[2]] !== id)
+        if (target) deleteRows(target[1], target[2], id)
       },
       $queryRawUnsafe: async (sql, wanted) => {
         const target = /SELECT DISTINCT "(\w+)" AS id FROM "?(\w+)"?/.exec(sql)

@@ -155,6 +155,18 @@ describe('the shared mobile end-to-end member', () => {
     assert.equal(fake.auth.size, 0)
   })
 
+  test('finds the Auth user by address when the answer that names it never arrives', async (t) => {
+    // The Maestro runner has no other cleanup that looks by address.
+    const fake = await setUp(t, { lose: { 'POST /auth/v1/admin/users': true } })
+    const late = { ...fake.context, deadline: Date.now() + 200 }
+    await assert.rejects(
+      createMobileE2EMember(late),
+      /timeout.* \(at POST \/auth\/v1\/admin\/users after/
+    )
+    await fake.settled()
+    onlyTheStrangerIsLeft(fake)
+  })
+
   test('deletes the rows even when the Auth user cannot be deleted', async (t) => {
     const fake = await setUp(t, { fail: { 'DELETE /auth/v1/admin/users/auth-1': true } })
     const member = await createMobileE2EMember(fake.context)

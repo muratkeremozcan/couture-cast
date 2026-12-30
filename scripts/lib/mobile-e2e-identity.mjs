@@ -41,6 +41,7 @@ import {
   VerifiedSignupError,
   createVerifiedIdentity,
   deleteAuthUser,
+  findAuthUserId,
   finishSignup,
 } from './verified-signup.mjs'
 
@@ -663,12 +664,15 @@ const deleteMember = (context, identity) =>
   })
 
 /**
- * Story 8.1: the verified Auth user the member was minted with. A guest account's Auth user is
- * deleted by its own cleanup, which passes no authUserId.
+ * Story 8.1: the verified Auth user the member was minted with. A seed that stopped before Auth
+ * answered has no id for it, so the address finds it. A guest account's Auth user is deleted by its
+ * own cleanup, which passes neither.
  */
-const deleteMemberAuthUser = async (context, { authUserId }) => {
-  if (authUserId)
-    await deleteAuthUser(context.auth(), authUserId, { fetchImpl: cleanupFetch })
+const deleteMemberAuthUser = async (context, { authUserId, email }) => {
+  const options = { fetchImpl: cleanupFetch }
+  const id =
+    authUserId || (email && (await findAuthUserId(context.auth(), email, options)))
+  if (id) await deleteAuthUser(context.auth(), id, options)
 }
 
 /** Deletes every row that names one app user. */
@@ -756,6 +760,8 @@ const deleteUserRows = async ({ cleanupComments }, tx, userId) => {
   if (canDeleteImmutableAuditRows) {
     await tx.auditLog.deleteMany({ where: { user_id: userId } })
     await tx.user.deleteMany({ where: { id: userId } })
+    // The next user of this transaction needs its cascades again.
+    await tx.$executeRaw`SET LOCAL session_replication_role = 'origin'`
   }
 }
 

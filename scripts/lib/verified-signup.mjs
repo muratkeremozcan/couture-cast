@@ -96,6 +96,25 @@ export async function deleteAuthUser(config, authUserId, { fetchImpl = fetch } =
 }
 
 /**
+ * The id of the Auth user with exactly this address, or undefined.
+ *
+ * @param {{ url: string, serviceRoleKey: string }} config
+ * @param {string} email
+ * @param {{ fetchImpl?: typeof fetch }} [options]
+ * @returns {Promise<string | undefined>}
+ */
+export async function findAuthUserId(config, email, { fetchImpl = fetch } = {}) {
+  const response = await fetchImpl(
+    `${config.url}/auth/v1/admin/users?filter=${encodeURIComponent(email)}`,
+    { headers: adminHeaders(config) }
+  )
+  const body = await readJson(response)
+  if (!response.ok || !Array.isArray(body?.users))
+    throw new VerifiedSignupError('Auth Admin find', response.status)
+  return body.users.find((user) => user.email === email)?.id
+}
+
+/**
  * Steps 1 to 3: a confirmed Auth user for `email` and a real session for it. A step that fails
  * after the user exists deletes that user before it throws, so no orphan is left behind.
  *
