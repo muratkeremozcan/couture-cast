@@ -192,6 +192,10 @@ need it. No job may run longer than 20 minutes, and retries are off.
 | The app, the API, Supabase, `maestro/`, or files they share | The whole suite once, on six emulators or more, and the visual specs on another |
 | Only text or the web app                                    | Nothing                                                                         |
 
+One run takes at most 20 emulators. A pull request that changes more than about 25 tests at once burns
+each of them in less often, and the names of the jobs say how often. When even one repeat of each does
+not fit, the plan fails: change fewer specs at once.
+
 Your spec has to pass all five repeats. A test that fails one time in three is caught in 87 of 100
 burn-ins, so prove it with ten local repeats too.
 
@@ -199,12 +203,14 @@ burn-ins, so prove it with ten local repeats too.
 emulators. `playwright-smart-parallelization` balances the shards by the times of earlier runs on main.
 The last job fails unless every planned test ran exactly once and passed. Its report, in the job
 summary and on the pull request, names each failed test with its step, reason and logs. It also gives
-the job minutes of the run and the Maestro flows that are still pending, by story.
+the job minutes and the Maestro flows that are still pending, by story. After a rerun it counts only
+the last attempt of each job.
 
 ### Join the gate
 
 A new spec joins without a change to the workflow or the lane. The plan finds it, and adds emulators
-when the suite outgrows ten tests on each. Your story adds one file, `coverage/accepted/<story>.json`:
+when the suite outgrows ten tests on each. The 20 emulators of one run hold 200 tests that way. Your
+story adds one file, `coverage/accepted/<story>.json`:
 
 ```json
 {
@@ -232,7 +238,7 @@ After a failure you fixed, count again from the fix. `node mobilewright/coverage
 spec without a complete record, so the gate stays red until it has one. The check reads the numbers.
 Whether they are true is for the reviewer, who opens the runs.
 
-Run chosen specs by hand, each as often as you like and on as many fresh emulators as you like:
+Run chosen specs by hand, each as often as you like and on up to 20 fresh emulators:
 
 ```sh
 gh workflow run mobilewright.yml --ref <branch> -f specs=guest -f repeat=20 -f runners=20

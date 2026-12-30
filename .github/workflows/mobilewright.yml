@@ -131,6 +131,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -159,10 +160,9 @@ jobs:
       - name: Upload the plan
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-plan
+          name: mobilewright-plan-${{ github.run_attempt }}
           path: test-results/mobilewright-lane/plan.json
-          overwrite: true
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error
       - name: Check the kit and the lane without a device
         run: npm run test:mobilewright:unit
@@ -209,6 +209,17 @@ jobs:
         uses: ./.github/actions/preload-supabase-images
         with:
           exclude: realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy
+      # GitHub keeps the result of an earlier attempt. With this marker the finish job sees that this
+      # attempt started, so a job that dies below cannot pass on an old result.
+      - name: Note the start
+        run: echo "attempt $GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/started.txt"
+      - name: Upload the start marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-start-${{ matrix.job.id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/started.txt
+          retention-days: 30
+          if-no-files-found: error
       - name: Install root and mobilewright dependencies
         uses: ./.github/actions/install
       - name: Install Mobilewright subpackage
@@ -247,7 +258,7 @@ jobs:
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-supabase-start-log-${{ github.run_attempt }}
+          name: mobilewright-supabase-start-log-${{ matrix.job.id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/supabase-start/start.log
           retention-days: 7
           if-no-files-found: ignore
@@ -316,16 +327,15 @@ jobs:
         run: |
           mkdir -p test-results/mobilewright
           echo "$EVIDENCE_URL" > test-results/mobilewright/evidence-url.txt
-      # The finish job fails when a planned job left none. A re-run replaces it.
+      # The finish job fails when a planned job left none in its last attempt.
       - name: Upload the result
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-result-${{ matrix.job.id }}
+          name: mobilewright-result-${{ matrix.job.id }}-${{ github.run_attempt }}
           path: |
             test-results/mobilewright/attempts.jsonl
             test-results/mobilewright/evidence-url.txt
-          overwrite: true
           retention-days: 30
           if-no-files-found: error
 
@@ -354,13 +364,14 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          pattern: mobilewright-{plan,result-*}
+          pattern: mobilewright-{plan,start,result}-*
           path: ${{ runner.temp }}/mw-results
       - name: Compare the plan with what ran
         env:
           RESULTS: ${{ runner.temp }}/mw-results
           APP_RESULT: ${{ needs.app.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_ATTEMPT: ${{ needs.plan.outputs.attempt }}
           DEVICE_RESULT: ${{ needs.run-android.result }}
           EXACTLY_ONCE: ${{ steps.balance.outputs.exactly-once }}
           GH_TOKEN: ${{ github.token }}
@@ -371,9 +382,7 @@ jobs:
         if: ${{ !cancelled() && inputs.sign-ins > 0 }}
         env:
           SIGN_INS: ${{ inputs.sign-ins }}
-        run: |
-          rm -rf "$RUNNER_TEMP/mw-results/mobilewright-plan"
-          node mobilewright/support/sign-in-result.mjs "$RUNNER_TEMP/mw-results" "$((SIGN_INS * 20))"
+        run: node mobilewright/support/sign-in-result.mjs test-results/mobilewright-lane/results "$((SIGN_INS * 20))"
       # A pull request from a fork has a token that cannot write. The job summary has the report too,
       # so a comment that GitHub refuses fails nothing.
       - name: Put the report on the pull request

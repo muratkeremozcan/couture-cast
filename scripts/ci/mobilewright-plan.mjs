@@ -33,8 +33,12 @@ export const SUITE_SHARDS = 6
  */
 const RUNS_PER_SHARD = 10
 const BURN_IN_REPEATS = 5
-/** GitHub takes 256 jobs in one matrix, and the suite needs some of them. */
-const MAX_SHARDS = 200
+/**
+ * The most emulators one run takes, over all its groups. It is what the 300 sign-ins need. A
+ * burn-in that needs more repeats each test less often, and the names of its jobs say so. A change
+ * too large for even one repeat of each test fails the plan.
+ */
+const MAX_JOBS = 20
 const SIGN_IN_RUNNERS = 20
 
 /** Each Playwright project with its phone, its timing history and its fewest emulators for the whole suite. */
@@ -61,13 +65,12 @@ const PROJECTS = [
 ]
 
 /**
- * What the library picks and how often it repeats it. Only a changed spec counts here. A change to
+ * What the library picks. Only a changed spec counts here. A change to
  * a file that specs share runs the whole suite once instead.
  */
 const BURN_IN = {
   testPatterns: ['tests/**/*.spec.ts'],
   skipBurnInPatterns: ['!tests/**/*.spec.ts'],
-  burnIn: { repeatEach: BURN_IN_REPEATS, retries: 0 },
   burnInTestPercentage: 1,
 }
 
@@ -121,13 +124,31 @@ function groupsOf(id, kind, args, shards, list) {
   })
 }
 
-const bySize = (runs) => shardCount(runs, { perShard: RUNS_PER_SHARD, max: MAX_SHARDS })
+const bySize = (runs) => shardCount(runs, { perShard: RUNS_PER_SHARD, max: Infinity })
+const jobsIn = (groups) => groups.flatMap(({ jobs }) => jobs).length
+
+/** The changed specs, five times each or as often as fits on this many emulators. */
+function burnInGroups(files, emulators, list) {
+  for (let repeats = BURN_IN_REPEATS; ; repeats--) {
+    const fewer =
+      repeats < BURN_IN_REPEATS ? ` with ${repeats} of ${BURN_IN_REPEATS} repeats` : ''
+    const groups = groupsOf(
+      'burn-in',
+      `burn-in${fewer}`,
+      [...files, `--repeat-each=${repeats}`, '--retries=0'],
+      // One changed test still gets a fresh emulator for each of its repeats.
+      (runs) => Math.max(repeats, bySize(runs)),
+      list
+    )
+    if (jobsIn(groups) <= emulators || repeats === 1) return groups
+  }
+}
 
 /**
  * The groups of a run.
  * @param {{ specs?: string, repeat?: number, runners?: number, signIns?: number,
- *   burnIn?: string[], suite?: boolean }} wanted `burnIn` holds the arguments that select and
- *   repeat the changed specs.
+ *   burnIn?: string[], suite?: boolean }} wanted `burnIn` holds the filters that select the
+ *   changed specs.
  * @param {(args: string[]) => { id: string, file: string, title: string }[]} list
  */
 export function planGroups(
@@ -170,34 +191,26 @@ export function planGroups(
       )
     )
   else {
-    if (burnIn)
-      groups.push(
-        ...groupsOf(
-          'burn-in',
-          'burn-in',
-          burnIn,
-          // One changed test still gets a fresh emulator for each of its repeats.
-          (runs) => Math.max(BURN_IN_REPEATS, bySize(runs)),
-          list
-        )
-      )
-    if (suite)
-      groups.push(
-        ...groupsOf(
-          'specs',
-          'specs',
-          [],
-          (runs, { shards }) => Math.max(shards, bySize(runs)),
-          list
-        )
-      )
+    // A port story adds its tests, and the suite takes the emulators they need.
+    const enough = (runs, { shards }) => Math.max(shards, bySize(runs))
+    const whole = suite ? groupsOf('specs', 'specs', [], enough, list) : []
+    if (burnIn) groups.push(...burnInGroups(burnIn, MAX_JOBS - jobsIn(whole), list))
+    groups.push(...whole)
   }
   if (!groups.length) throw new Error('mobilewright_plan: no test to run')
+  if (jobsIn(groups) > MAX_JOBS)
+    throw new Error(
+      `mobilewright_plan: this needs ${jobsIn(groups)} emulators, and one run takes ${MAX_JOBS}. ` +
+        'Change fewer specs at once, or lower `repeat` or `runners`.'
+    )
   return groups
 }
 
 const git = (repository, ...args) =>
   execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim()
+
+/** A filter for one spec, whatever characters its name holds. Playwright reads it as a pattern. */
+const filterFor = (file) => `/tests/${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
 
 /** What the change against `base` burns in, and whether it needs the whole suite. */
 export async function planChange(base, repository = root) {
@@ -226,10 +239,7 @@ export async function planChange(base, repository = root) {
   if (!files.size) return { suite: true }
   return {
     suite: needsSuite(changed),
-    burnIn: [
-      ...[...files].map((file) => `tests/${file}`),
-      ...selection.command.filter((arg) => /^--(?:repeat-each|retries)=/.test(arg)),
-    ],
+    burnIn: [...files].map(filterFor),
   }
 }
 

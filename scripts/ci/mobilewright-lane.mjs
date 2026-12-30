@@ -23,25 +23,39 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const P95_LIMIT_MINUTES = 17
 const NIGHTLY_RUNS = 10
 
-/** Where the plan and the report are written. */
+/** Where the plan, the report and the results it judged are written. */
 export const outputFile = (name) =>
-  path.join(root, 'test-results/mobilewright-lane', name)
+  path.join(
+    process.env.MW_LANE_OUTPUT ?? path.join(root, 'test-results/mobilewright-lane'),
+    name
+  )
 
-const RESULT = 'mobilewright-result-'
+const resultFolder = (id, attempt) => `mobilewright-result-${id}-${attempt}`
 
-/** What each job uploaded: the line its run printed last, and the link to its logs. */
-export function readResults(folder) {
+/**
+ * What each job uploaded in the last attempt that started it: the line its run printed last, and
+ * the link to its logs. GitHub keeps the artifacts of earlier attempts, so a rerun job that died
+ * leaves its start marker alone, and its old result does not count. A partial rerun leaves the
+ * plan and the other jobs as they were. A full rerun makes a new plan, and nothing older counts.
+ */
+export function readResults(folder, planAttempt) {
+  const latest = new Map()
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    const [, id, attempt] = /^mobilewright-(?:start|result)-(.+)-(\d+)$/.exec(name) ?? []
+    if (Number(attempt) >= Math.max(planAttempt, latest.get(id) ?? 0))
+      latest.set(id, Number(attempt))
+  }
   const results = new Map()
-  if (!fs.existsSync(folder)) return results
-  for (const name of fs.readdirSync(folder)) {
+  for (const [id, attempt] of latest) {
     const read = (file) => {
-      const full = path.join(folder, name, file)
+      const full = path.join(folder, resultFolder(id, attempt), file)
       return fs.existsSync(full) ? fs.readFileSync(full, 'utf8').trim() : ''
     }
     const line = read('attempts.jsonl').split('\n').at(-1)
-    if (name.startsWith(RESULT) && line)
-      results.set(name.slice(RESULT.length), {
+    if (line)
+      results.set(id, {
         ...JSON.parse(line),
+        attempt,
         evidence: read('evidence-url.txt'),
       })
   }
@@ -58,7 +72,7 @@ const named = (tests) =>
 export function planProblems(
   groups,
   results,
-  { appResult, planResult, deviceResult, exactlyOnce }
+  { appResult, planResult, deviceResult, exactlyOnce, attempt: current }
 ) {
   const problems = []
   const check = (ok, problem) => ok || problems.push(problem)
@@ -81,8 +95,13 @@ export function planProblems(
         problems.push(`${name} left no result`)
         continue
       }
-      if (!result.passed || !result.cleanup)
+      if (!result.passed || !result.cleanup) {
         problems.push(`${name}: ${result.error ?? 'failed without a reason'}`)
+        if (result.attempt < current)
+          problems.push(
+            `${name} failed in attempt ${result.attempt} and left nothing in attempt ${current}`
+          )
+      }
       for (const test of result.ran ?? []) {
         if (test.status !== 'skipped') ran.set(test.id, (ran.get(test.id) ?? 0) + 1)
       }
@@ -171,9 +190,18 @@ const minutesOfJob = ({ started_at: start, completed_at: end, conclusion }) =>
     ? 0
     : Math.max(0, new Date(end) - new Date(start)) / 60_000
 
-/** The minutes of all finished jobs of a run together. */
-export const totalJobMinutes = (jobs) =>
-  Number(jobs.reduce((sum, job) => sum + minutesOfJob(job), 0).toFixed(1))
+/**
+ * The minutes of all finished jobs of a run together. After a partial rerun GitHub lists a job that
+ * did not run again once more, with the same times, and it counts once.
+ */
+export function totalJobMinutes(jobs) {
+  const once = new Map(
+    jobs.map((job) => [`${job.name} ${job.started_at} ${job.completed_at}`, job])
+  )
+  return Number(
+    [...once.values()].reduce((sum, job) => sum + minutesOfJob(job), 0).toFixed(1)
+  )
+}
 
 function minutesLine(jobs) {
   if (!jobs) return '- Job minutes: GitHub did not give the job times'
@@ -253,20 +281,30 @@ function jobsSoFar(run) {
 }
 
 function finish(env) {
-  const file = path.join(env.RESULTS, 'mobilewright-plan/plan.json')
+  const file = path.join(env.RESULTS, `mobilewright-plan-${env.PLAN_ATTEMPT}/plan.json`)
   const groups = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
-  const results = readResults(env.RESULTS)
+  const results = readResults(env.RESULTS, Number(env.PLAN_ATTEMPT))
+  // The sign-in proof judges these.
+  fs.mkdirSync(outputFile('results'), { recursive: true })
+  for (const [id, { attempt }] of results)
+    fs.cpSync(
+      path.join(env.RESULTS, resultFolder(id, attempt)),
+      outputFile(`results/${id}`),
+      {
+        recursive: true,
+      }
+    )
   const problems = planProblems(groups, results, {
     appResult: env.APP_RESULT,
     planResult: env.PLAN_RESULT,
     deviceResult: env.DEVICE_RESULT,
     exactlyOnce: env.EXACTLY_ONCE,
+    attempt: Number(env.GITHUB_RUN_ATTEMPT),
   })
   const report = reportOf(groups, results, problems, env.RUN_URL, {
     pending: readPendingCoverage(root),
     jobs: jobsSoFar(env.GITHUB_RUN_ID),
   })
-  fs.mkdirSync(path.dirname(outputFile('report.md')), { recursive: true })
   fs.writeFileSync(outputFile('report.md'), report)
   console.log(report)
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, report)

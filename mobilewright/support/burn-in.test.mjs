@@ -149,11 +149,21 @@ test('a changed spec that fails one time in three turns the burn-in red', async 
   const { wanted, groups } = await planOf(repo)
   assert.deepEqual(wanted, {
     suite: false,
-    burnIn: ['tests/steady.spec.ts', '--repeat-each=5', '--retries=0'],
+    burnIn: ['/tests/steady\\.spec\\.ts$'],
   })
   assert.deepEqual(
     groups.map(({ label, tests, jobs }) => [label, tests.length, jobs.length]),
     [['Android burn-in', 5, 5]]
+  )
+  assert.equal(
+    groups[0].jobs[2].args,
+    [
+      '--project=android',
+      '/tests/steady\\.spec\\.ts$',
+      '--repeat-each=5',
+      '--retries=0',
+      '--shard=3/5',
+    ].join('\n')
   )
   const { results, problems } = runAll(repo, groups)
   assert.deepEqual(
@@ -168,6 +178,40 @@ test('a changed spec that fails one time in three turns the burn-in red', async 
     reportOf(groups, results, problems, 'https://example.test/run'),
     /^\| steady\.spec\.ts:3 flaky \(Android burn-in, failed 1 of 5 runs\) \| save the change \| Error: planted\\_failure \| \[run\]/m
   )
+})
+
+test('a changed spec and a changed shared file run the burn-in and the whole suite', async (t) => {
+  const repo = repository(t, {
+    'mobilewright/tests/steady.spec.ts': spec("test('steady, changed', () => {})"),
+    'mobilewright/support/shared.ts': 'export const shared = 2\n',
+  })
+  const { groups } = await planOf(repo)
+  assert.deepEqual(
+    groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
+    [
+      ['Android burn-in', Array(5).fill('steady, changed')],
+      ['Android specs', ['other', 'steady, changed']],
+    ]
+  )
+})
+
+test('changed specs burn in whatever characters their names hold, and no others', async (t) => {
+  const repo = repository(t, {
+    'mobilewright/tests/a+b.spec.ts': spec("test('plus', () => {})"),
+    'mobilewright/tests/(tabs) [id].spec.ts': spec("test('brackets', () => {})"),
+    'mobilewright/tests/her.spec.ts': spec("test('her', () => {})"),
+  })
+  const { groups } = await planOf(repo)
+  // `her.spec.ts` ends the name of `other.spec.ts`, which did not change.
+  assert.deepEqual(
+    groups.map(({ label, tests }) => [
+      label,
+      tests.length,
+      [...new Set(tests.map(({ title }) => title))].sort(),
+    ]),
+    [['Android burn-in', 15, ['brackets', 'her', 'plus']]]
+  )
+  assert.deepEqual(runAll(repo, groups).problems, [])
 })
 
 test('a sound new spec passes five times, and the others stay out', async (t) => {
@@ -232,7 +276,7 @@ test('a changed app file runs the whole suite once, and with a changed spec runs
   const second = await planOf(both)
   assert.deepEqual(second.wanted, {
     suite: true,
-    burnIn: ['tests/steady.spec.ts', '--repeat-each=5', '--retries=0'],
+    burnIn: ['/tests/steady\\.spec\\.ts$'],
   })
   assert.deepEqual(
     second.groups.map(({ label, tests }) => [label, tests.length]),
@@ -257,4 +301,33 @@ test('a changed iOS-only spec falls back to the Android suite', async (t) => {
     [['Android specs', ['other', 'steady']]]
   )
   assert.deepEqual(runAll(repo, groups).problems, [])
+})
+
+test('the plan command writes the plan and hands its jobs to the matrix', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-plan-'))
+  t.after(() => fs.rmSync(folder, { recursive: true }))
+  const output = path.join(folder, 'github-output.txt')
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    ['scripts/ci/mobilewright-plan.mjs'],
+    {
+      cwd: path.join(framework, '..'),
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        MW_LANE_OUTPUT: folder,
+        GITHUB_OUTPUT: output,
+        BASE: '',
+        SPECS: 'navigation/sanity.spec.ts',
+        REPEAT: '2',
+        RUNNERS: '2',
+      },
+    }
+  )
+  assert.equal(status, 0, stderr)
+  const [group] = JSON.parse(fs.readFileSync(path.join(folder, 'plan.json'), 'utf8'))
+  assert.equal(group.tests.length, 2)
+  assert.equal(group.jobs.length, 2)
+  assert.equal(fs.readFileSync(output, 'utf8'), `jobs=${JSON.stringify(group.jobs)}\n`)
 })
