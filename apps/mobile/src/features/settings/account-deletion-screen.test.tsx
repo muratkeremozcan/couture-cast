@@ -17,6 +17,7 @@ import {
   setMobileAccessTokenResolver,
   setMobileApplicationUserId,
 } from '@/src/lib/mobile-auth'
+import { expectReachableWithKeyboard } from '@/src/test-utils/keyboard-scroll'
 import { NativeSignInError } from '@/src/lib/native-signin-error'
 import AccountDeletionRoute from '../../../app/settings-account-delete'
 import { AccountDeletionRow } from './account-deletion-row'
@@ -75,6 +76,9 @@ vi.mock('react-native', async (importOriginal) => {
     useColorScheme: live.useColorScheme,
   }
 })
+vi.mock('@/components/keyboard-scroll', async (original) =>
+  (await import('@/src/test-utils/keyboard-scroll.js')).marked(await original())
+)
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
@@ -385,5 +389,13 @@ describe('native account deletion (Story 8.17)', () => {
     await tap('account-deletion-sign-in')
     expect(calls.router.push).toHaveBeenCalledWith('/signin')
     expect(calls.notice).not.toHaveBeenCalled()
+  })
+
+  it('keeps the code and the last button reachable while the keyboard is open', async () => {
+    await openCodeStep()
+    expectReachableWithKeyboard(
+      screen.getByTestId('account-deletion-code'),
+      screen.getByTestId('account-deletion-confirm')
+    )
   })
 })
