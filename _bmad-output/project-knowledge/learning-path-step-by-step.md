@@ -18744,9 +18744,11 @@ Key takeaways:
   lands on a key. A test that closes the keyboard first would have hidden that fault in the app.
 - Take the picture of a failure before the phone is put back. The first picture of a flaky test showed a
   Google window that its own cleanup had opened. The real cause was a keyboard that had crashed.
-- A button in the element tree is not always ready for a tap. Android lists the elements of a new window
-  before its first frame is drawn. On a slow phone that took more than two seconds, and the tap on
-  "While using the app" went to the app below. Wait for the state that the phone itself reports.
+- Read a place right before you tap it. A permission question that opens while the keyboard closes sits
+  377 pixels higher for a moment. The tap on "While using the app" went to the old place and hit the map
+  in the question. Wait until the keyboard is gone, then read the question.
+- A fix needs a proof that the old code fails the same way. The first fix for this lost tap waited for a
+  window that takes touches. That was a real gap, and the tap was still lost for the other reason.
 - Three causes can look like one flaky test: a crashed keyboard, text typed before the focus had moved,
   and a tap on the last visible line of a button. Each one got its own fix and its own test.
 - Undo every change to the phone, and fail when the undo fails. The next test shares that phone.

@@ -5,11 +5,11 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
   bundle,
+  closeButton,
   digest,
   installDriverAgent,
   iosDevice,
   verifyArtifact,
-  waitButton,
 } from './device.mjs'
 import {
   BOOT_TIMEOUT_MS,
@@ -112,15 +112,15 @@ for (const key of ['EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_SUPABASE_URL'])
     )
   })
 
-test('finds Wait on a not-responding dialog and leaves other dialogs alone', () => {
+test('finds Close app on a not-responding dialog and leaves other dialogs alone', () => {
   const button = (id, bounds) =>
     `<node index="1" text="x" resource-id="android:id/${id}" class="android.widget.Button" bounds="${bounds}" />`
   const dialog =
     button('aerr_close', '[90,1200][990,1330]') +
     button('aerr_wait', '[90,1330][990,1460]')
-  assert.deepEqual(waitButton(dialog), ['540', '1395'])
-  assert.equal(waitButton(button('button1', '[90,1330][990,1460]')), null)
-  assert.equal(waitButton(''), null)
+  assert.deepEqual(closeButton(dialog), ['540', '1265'])
+  assert.equal(closeButton(button('button1', '[90,1330][990,1460]')), null)
+  assert.equal(closeButton(''), null)
 })
 
 describe('the driver agent of a new simulator', () => {
