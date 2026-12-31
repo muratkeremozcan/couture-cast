@@ -112,6 +112,8 @@ test(
   `fillFocused`.
 - Animations are off on every device, and Android's spell checker is off, because it crashes Google's
   keyboard on the emulator. Wait for a state.
+- The Play Store is disabled during a run. On a new phone it updates Google Play services a few minutes
+  after the boot, and that ends Chrome, also in the middle of a test.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.

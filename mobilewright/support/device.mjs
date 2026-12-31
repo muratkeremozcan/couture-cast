@@ -143,6 +143,11 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
     ['global', 'animator_duration_scale'],
     spellChecker,
   ].map((setting) => ({ setting, value: shell('settings', 'get', ...setting) }))
+  // A new phone's Play Store updates Google Play services minutes after the boot. Chrome uses a part of
+  // it, so Chrome ends itself then, also in front of a test.
+  const playStore = 'com.android.vending'
+  const playStoreOn =
+    shell('pm', 'list', 'packages', '-e', playStore) === `package:${playStore}`
   return {
     id,
     serial,
@@ -162,6 +167,7 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
           ),
       })
       shell('settings', 'put', ...spellChecker, '0')
+      if (playStoreOn) shell('pm', 'disable-user', '--user', '0', playStore)
       adb('install', '-r', apk)
       const installed = shell('pm', 'path', bundle).replace(/^package:/, '')
       if (
@@ -255,6 +261,7 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
             ? shell('settings', 'delete', ...setting)
             : shell('settings', 'put', ...setting, value)
         )
+      if (playStoreOn) bestEffort(() => shell('pm', 'enable', '--user', '0', playStore))
       if (hasPackage()) errors.push('uninstall_failed')
       if (servers().length || forwards().length) errors.push('device_server_leak')
       if (errors.length) throw new Error(errors.join('; '))

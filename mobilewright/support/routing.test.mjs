@@ -33,6 +33,9 @@ else {
   const name = [serial, scope, key].join(' ')
   if (action === 'put') settings[name] = value
   if (action === 'delete') delete settings[name]
+  const store = serial + ' Play Store'
+  if (line === 'shell pm disable-user --user 0 com.android.vending') settings[store] = 'off'
+  if (line === 'shell pm enable --user 0 com.android.vending') settings[store] = 'on'
   fs.writeFileSync(settingsFile, JSON.stringify(settings))
   // The dialog of an app that got a key press while no window had the focus: Wait closes it for five
   // seconds, and only Close app ends it.
@@ -57,6 +60,7 @@ else {
     'shell getprop sys.boot_completed': '1',
     'shell getprop ro.build.version.sdk': phone.api,
     'shell getprop ro.product.cpu.abi': 'arm64-v8a',
+    'shell pm list packages -e com.android.vending': settings[store] === 'on' ? 'package:com.android.vending' : '',
     'shell wm size': 'Physical size: ' + phone.size,
     'shell wm density': 'Physical density: ' + phone.density,
     'shell pm path ${bundle}': fs.existsSync(path.join(__dirname, serial)) ? 'package:/data/app/x/base.apk' : '',
@@ -167,6 +171,21 @@ describe('the phone for each Android project', () => {
       /dedicated_api36_pixel_required/
     )
   })
+})
+
+test('the Play Store updates nothing during a run, and is then as it was before', (t) => {
+  const [first, second, third] = ['emulator-5554', 'emulator-5556', 'emulator-5558']
+  const store = (serial) => `${serial} Play Store`
+  const before = { [store(first)]: 'on', [store(second)]: 'off' }
+  const { device, settings } = setup(t, undefined, before)
+  const devices = [first, second, third].map((serial) => device(serial))
+  devices.forEach((phone) => phone.install())
+  assert.equal(settings()[store(first)], 'off')
+  assert.equal(settings()[store(second)], 'off')
+  assert.equal(settings()[store(third)], undefined) // An image without the Play Store.
+
+  devices.forEach((phone) => phone.close())
+  assert.deepEqual(settings(), before)
 })
 
 describe('a phone that has just started', () => {
