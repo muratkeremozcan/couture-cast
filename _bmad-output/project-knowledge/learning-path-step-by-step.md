@@ -18862,6 +18862,71 @@ Tests that cover this step:
 - [native-ios-host-load.test.mjs](../../scripts/ci/native-ios-host-load.test.mjs) covers settling.
 - [fill.spec.ts](../../mobilewright/tests/ios/fill.spec.ts) fills one field ten times per test.
 
+## Step 136: Debug client, share sheet and image export
+
+User/business impact:
+
+A member's share card reaches the photo library, or the app they pick, as the exact card they
+approved. The tests now compare those files byte for byte, on the app members install.
+
+Key takeaways:
+
+- Keep one connection open in a Node script and run `adb` between its steps. `stepsOn(app)` takes the
+  place of `maestro(flow)`, so a runner changes one function.
+- Do not trust a failure without its cause. One proof ended with "Command failed on iteration 1", which
+  hid that mobilecli had hung up. It asks a script for a sign of life every 54 seconds and waits 6 more,
+  and a script that sits in `spawnSync` cannot answer.
+- Ask the server what the right card is, then compare the file on the phone with it. A check that
+  reads both sides from the app can agree with a mistake.
+- Count every new picture. A search for the app's own file names would miss a second copy under
+  another name.
+- State what is not on screen before the action. The message of an earlier save would otherwise pass
+  for the new one.
+- A Release app gives its card no name on screen. Compare pictures of the card to see that the
+  watermark changed it.
+- Give each failure its own error: two new pictures, a changed byte, and a receiver that got nothing.
+- Connect to a phone with TalkBack only after TalkBack has started, and better after its focus has
+  landed. Reading the screen left the focus where it was in 10 of 10 rounds. When the connection was
+  open before TalkBack started, the app's own focus move was confirmed in only 2 of 5 rounds, against
+  5 of 5 without a connection.
+
+Story/Task mapping:
+
+Story CC-10.6.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.6.
+
+Sequence to follow:
+
+1. Read "Use Mobilewright in a Node script" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `connectNativeDevice` in `connect.mjs`, then `STEPS` and `stepsOn` in `steps.mjs`.
+3. Read `verifySavedCard` and `verifyReceivedCard` in `evidence.mjs`.
+4. Follow `share-card-export.spec.ts` from the open card to the file on the phone.
+5. Run `prove-debug-client.mjs` with one sign-in. Watch the three planted faults fail.
+
+Task owner map:
+
+- Connection: [connect.mjs](../../mobilewright/native/connect.mjs).
+- Steps: [steps.mjs](../../mobilewright/native/steps.mjs).
+- Files on the phone: [evidence.mjs](../../mobilewright/native/evidence.mjs).
+- Share sheet: [share-sheet.mjs](../../mobilewright/support/os/share-sheet.mjs).
+- Proof on the debug app: [prove-debug-client.mjs](../../mobilewright/native/prove-debug-client.mjs).
+
+Tests that cover this step:
+
+- [share-card-export.spec.ts](../../mobilewright/tests/share/share-card-export.spec.ts) covers the
+  watermark, the saved picture, the empty cache, a closed share sheet and the received file.
+- [evidence.test.mjs](../../mobilewright/native/evidence.test.mjs) covers each way a saved or a sent
+  card can be wrong.
+- [steps.test.mjs](../../mobilewright/native/steps.test.mjs) runs the steps on one app with work
+  between them, and plants faults in the composer.
+- [connect.test.mjs](../../mobilewright/native/connect.test.mjs) covers the device name, its own port,
+  the development link and the answered dialogs.
+- [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers opening, closing
+  and choosing in the share sheet.
+
 ## Step 138: A sharded Mobilewright lane with burn-in
 
 User/business impact:

@@ -143,6 +143,15 @@ describe('the phone for each Android project', () => {
     )
   })
 
+  test('runs the share specs on the standard Pixel', (t) => {
+    const args = ['--project=share', '--repeat-each=10']
+    assert.equal(setup(t).device(serial, args).serial, serial)
+    assert.throws(
+      () => setup(t, small).device(serial, args),
+      /dedicated_api36_pixel_required/
+    )
+  })
+
   for (const [name, changed] of [
     ['a different image', { api: 36 }],
     ['a different resolution', { size: '1080x2400' }],

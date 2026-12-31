@@ -65,9 +65,10 @@ function repository(t, files) {
        outputDir: '../results',
        workers: 1,
        projects: [
-         { name: 'android', testIgnore: ['visual/**', 'ios/**'] },
+         { name: 'android', testIgnore: ['visual/**', 'share/**', 'ios/**'] },
          { name: 'visual', testMatch: 'visual/**/*.spec.ts' },
-         { name: 'ios', testIgnore: 'visual/**' },
+         { name: 'share', testMatch: 'share/**/*.spec.ts' },
+         { name: 'ios', testIgnore: ['visual/**', 'share/**'] },
        ],
      }`
   )
@@ -255,6 +256,57 @@ test('a changed visual spec burns in with the visual project', async (t) => {
     groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
     [['Visual burn-in', Array(5).fill('home')]]
   )
+})
+
+test('a changed share spec burns in with the share project', async (t) => {
+  const repo = repository(t, {
+    'mobilewright/tests/share/card.spec.ts': spec("test('card', () => {})").replace(
+      '../support',
+      '../../support'
+    ),
+  })
+  const { wanted, groups } = await planOf(repo)
+  assert.equal(wanted.suite, false)
+  assert.deepEqual(
+    groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
+    [['Share burn-in', Array(5).fill('card')]]
+  )
+  assert.deepEqual(runAll(repo, groups).problems, [])
+})
+
+test('the whole suite of this repository plans every Android spec in one project', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-suite-'))
+  t.after(() => fs.rmSync(folder, { recursive: true }))
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    ['scripts/ci/mobilewright-plan.mjs'],
+    {
+      cwd: path.join(framework, '..'),
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        MW_LANE_OUTPUT: folder,
+        GITHUB_OUTPUT: '',
+        BASE: '',
+        SPECS: '',
+        REPEAT: '',
+        RUNNERS: '',
+        SIGN_INS: '',
+      },
+    }
+  )
+  assert.equal(status, 0, stderr)
+  const groups = JSON.parse(fs.readFileSync(path.join(folder, 'plan.json'), 'utf8'))
+  // Once for each group, so a spec that two projects take shows up twice.
+  const planned = groups.flatMap(({ tests }) => [
+    ...new Set(tests.map(({ file }) => file)),
+  ])
+  // ios/ belongs to the iOS workflow.
+  const specs = fs
+    .readdirSync(path.join(framework, 'tests'), { recursive: true })
+    .filter((file) => file.endsWith('.spec.ts') && !file.startsWith(`ios${path.sep}`))
+  assert.deepEqual(planned.sort(), specs.sort())
 })
 
 test('a changed iOS-only spec falls back to the Android suite', async (t) => {
