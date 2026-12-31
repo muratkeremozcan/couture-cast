@@ -86,6 +86,12 @@ async function cropImage(
   }
 }
 
+/** Lets a waiting touch in between two long steps. */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+/** Paeth, for every row. */
+const PNG_ROW_FILTER = 4
+
 async function applyCutout(prepared: PreparedGarmentImage, signal: AbortSignal) {
   // The decoder sees only bounded PNGs re-encoded by the platform image manipulator.
   const bytes = await prepared.file.bytes()
@@ -93,14 +99,23 @@ async function applyCutout(prepared: PreparedGarmentImage, signal: AbortSignal) 
   const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (!matchesCutoutHeader(input, prepared)) return false
   const { width, height, data } = PNG.sync.read(input)
+  await nextTask()
+  if (signal.aborted) return false
 
   const removed = maskGarmentBackground(data, width, height)
   if (!removed) return false
   // Fully transparent pixels can still contain RGB in a PNG. Remove the hidden backdrop.
   for (let offset = 0; offset < data.length; offset += 4) {
-    if (data[offset + 3] === 0) data.fill(0, offset, offset + 3)
+    if (data[offset + 3] === 0) data[offset] = data[offset + 1] = data[offset + 2] = 0
   }
-  const cutout = PNG.sync.write({ width, height, data }, { deflateLevel: 3 })
+  await nextTask()
+  if (signal.aborted) return false
+  // By default the encoder tries all five filters on every row, a third of the work of a cutout. The
+  // file is no larger with this one.
+  const cutout = PNG.sync.write(
+    { width, height, data },
+    { deflateLevel: 3, filterType: PNG_ROW_FILTER }
+  )
   if (cutout.byteLength > MAX_IMAGE_BYTES) return false
   // A plain copy: Expo's iOS code stops the app on a Buffer, and a copy starts at its first byte.
   await prepared.file.write(new Uint8Array(cutout))

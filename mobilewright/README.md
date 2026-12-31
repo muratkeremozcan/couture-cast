@@ -108,6 +108,9 @@ test(
 - The run prints and uploads only the fields that `support/public-report.mjs` names.
 - `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
   iOS, use `scrollDownTo`.
+- `scrollIntoViewIfNeeded()` looks in one direction only, and Android leaves out what is scrolled away.
+  A swipe that starts before the element is on the page goes past it for good. The driver waits until a
+  window is on the screen. When the page itself still has to change, wait for that change first.
 - `scrollIntoViewIfNeeded()` also accepts one line of an element at the edge of its page, and a tap on
   that line hits nothing. Before a tap at the top or end of a page, use `scrollWhole`.
 - `fill()` types into whatever has the focus, which can still be another field or none. Use

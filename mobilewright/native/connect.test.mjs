@@ -94,7 +94,8 @@ describe('the driver of a script', () => {
 
   test("answers another app's dialog with Wait and reads the screen again", async (t) => {
     const title = "System UI isn't responding"
-    const { driver, titles, taps } = driverOn(t, dialog(title), app)
+    // Android lists nothing for a moment while the dialog closes.
+    const { driver, titles, taps } = driverOn(t, dialog(title), [], app)
     assert.equal(await driver.getViewHierarchy(), app)
     assert.deepEqual([titles, taps], [[title], [[120, 210]]])
   })
@@ -104,6 +105,11 @@ describe('the driver of a script', () => {
     const { driver, titles, taps } = driverOn(t, own)
     assert.equal(await driver.getViewHierarchy(), own)
     assert.deepEqual([titles, taps], [[], []])
+  })
+
+  test('waits out the moment between two windows, when Android lists nothing', async (t) => {
+    const { driver } = driverOn(t, [], app)
+    assert.equal(await driver.getViewHierarchy(), app)
   })
 
   const lost = () =>
