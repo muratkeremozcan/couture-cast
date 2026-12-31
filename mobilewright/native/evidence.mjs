@@ -12,7 +12,11 @@ import {
   releaseSavedDigest,
   SAVED_CARDS_FILE,
 } from '../../scripts/lib/story68-prepared-card.mjs'
-import { SHARE_RECEIVER_PACKAGE } from '../../scripts/lib/story69-share-sheet.mjs'
+import {
+  SHARE_RECEIVER_APK,
+  SHARE_RECEIVER_PACKAGE,
+} from '../../scripts/lib/story69-share-sheet.mjs'
+import { attemptAll } from '../support/attempts.mjs'
 import { poll } from '../support/poll.mjs'
 
 const LIBRARY = 'content://media/external/images/media'
@@ -103,8 +107,25 @@ export async function verifySavedCard(adb, { before, digest, appId, release }) {
 /** Deletes a picture from the library and from the disk. @param {Adb} adb @param {string} file */
 export async function removePicture(adb, file) {
   await adb('shell', `content delete --uri ${LIBRARY} --where "_data='${file}'"`)
-  if ((await libraryPictures(adb)).includes(file)) throw new Error('picture_not_removed')
+  if ((await libraryPictures(adb)).includes(file))
+    throw new Error(`picture_not_removed: ${path.basename(file)}`)
 }
+
+/**
+ * Deletes every picture that was not in the library before. One that stays does not hold back the rest.
+ * @param {Adb} adb
+ * @param {string[]} before
+ */
+export async function removeAddedPictures(adb, before) {
+  const added = (await libraryPictures(adb)).filter((file) => !before.includes(file))
+  const errors = await attemptAll(added.map((file) => () => removePicture(adb, file)))
+  if (errors.length) throw new Error(errors.map((error) => error.message).join('; '))
+}
+
+/** The test receiver app: the file the environment names, or the one Gradle built here. */
+export const receiverApk = () =>
+  process.env.MW_SHARE_RECEIVER_APK ??
+  path.resolve(import.meta.dirname, '../..', SHARE_RECEIVER_APK)
 
 const inReceiver = (adb, command) =>
   adb('shell', '-T', `run-as ${SHARE_RECEIVER_PACKAGE} sh -c '${command}'`)

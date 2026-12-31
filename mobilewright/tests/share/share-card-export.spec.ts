@@ -1,17 +1,14 @@
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import fs from 'node:fs'
-import path from 'node:path'
-import {
-  SHARE_RECEIVER_APK,
-  SHARE_RECEIVER_PACKAGE,
-} from '../../../scripts/lib/story69-share-sheet.mjs'
+import { SHARE_RECEIVER_PACKAGE } from '../../../scripts/lib/story69-share-sheet.mjs'
 import {
   adbFor,
   approvedCard,
   emptyReceiver,
   libraryPictures,
-  removePicture,
+  receiverApk,
+  removeAddedPictures,
   verifyReceivedCard,
   verifySavedCard,
 } from '../../native/evidence.mjs'
@@ -62,8 +59,7 @@ const test = base.extend<{ card: Card; receiver: void; library: string[] }>({
   },
   /** The test receiver app, installed for one test. It keeps the last file it was sent. */
   receiver: async ({ device: _app }, use) => {
-    const apk =
-      process.env.MW_SHARE_RECEIVER_APK ?? path.resolve('..', SHARE_RECEIVER_APK)
+    const apk = receiverApk()
     if (!fs.existsSync(apk)) throw new Error('share_receiver_apk_missing')
     await adb('install', '-r', '-t', apk)
     try {
@@ -77,9 +73,7 @@ const test = base.extend<{ card: Card; receiver: void; library: string[] }>({
   library: async ({ device: _app }, use) => {
     const before = await libraryPictures(adb)
     await use(before)
-    const after = await libraryPictures(adb)
-    for (const added of after.filter((file) => !before.includes(file)))
-      await removePicture(adb, added)
+    await removeAddedPictures(adb, before)
   },
 })
 
@@ -96,6 +90,7 @@ test.describe('a share card', () => {
     async ({
       device,
       screen,
+      phone,
       platform,
       bundleId,
       backend,
@@ -104,7 +99,7 @@ test.describe('a share card', () => {
       signIn,
       saveScreenshot,
     }) => {
-      const app = { device, screen, platform: platform!, bundleId: bundleId! }
+      const app = { device, screen, phone, platform: platform!, bundleId: bundleId! }
       await signIn()
 
       await log.step('Open the card of today and turn its watermark off and on')
@@ -141,8 +136,8 @@ test.describe('a share card', () => {
       tag: '@P1',
       annotation: [{ type: 'evidence', description: 'share-card-cancelled' }],
     },
-    async ({ device, screen, platform, bundleId, signIn, saveScreenshot }) => {
-      const app = { device, screen, platform: platform!, bundleId: bundleId! }
+    async ({ device, screen, phone, platform, bundleId, signIn, saveScreenshot }) => {
+      const app = { device, screen, phone, platform: platform!, bundleId: bundleId! }
       await signIn()
       await openOutfitCard(app)
 
@@ -165,6 +160,7 @@ test.describe('a share card', () => {
     async ({
       device,
       screen,
+      phone,
       platform,
       bundleId,
       card,
@@ -172,7 +168,7 @@ test.describe('a share card', () => {
       signIn,
       saveScreenshot,
     }) => {
-      const app = { device, screen, platform: platform!, bundleId: bundleId! }
+      const app = { device, screen, phone, platform: platform!, bundleId: bundleId! }
       await signIn()
       await openOutfitCard(app)
 

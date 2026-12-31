@@ -14,6 +14,9 @@ function phone(front, later = []) {
     state,
     app: {
       bundleId,
+      phone: {
+        waitForTouch: async () => state.done.push(`${state.front} takes touches`),
+      },
       device: {
         async getForegroundApp() {
           const next = state.later.shift()
@@ -48,6 +51,8 @@ describe('the share sheet', () => {
         state.later = [bundleId, new Error('no window')]
       })
       assert.equal(state.later.length, 0)
+      // Android lists the sheet before it is drawn, and a touch then goes to the app below.
+      assert.deepEqual(state.done, [`${sheet} takes touches`])
     })
 
   test('is not looked for when another app is in front already', async () => {

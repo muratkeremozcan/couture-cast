@@ -1,6 +1,6 @@
 // The steps of the native journeys, one for each Maestro flow a runner calls today. Each works on an
 // open app and connection, so a runner can use `adb` or `simctl` between two of them. A spec can
-// call them too: `{ device, screen, platform, bundleId }` are its own fixtures.
+// call them too: `{ device, screen, phone, platform, bundleId }` are its own fixtures.
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import { createHash } from 'node:crypto'
@@ -20,6 +20,7 @@ import { poll } from '../support/poll.mjs'
  * @typedef {{
  *   device: import('@mobilewright/core').Device,
  *   screen: import('@mobilewright/core').Screen,
+ *   phone: Pick<import('../support/os/phone').Phone, 'waitForTouch'>,
  *   platform: string,
  *   bundleId: string,
  * }} App
@@ -27,6 +28,8 @@ import { poll } from '../support/poll.mjs'
 
 /** The first bundle of a debug app comes from Metro. */
 const FIRST_LOAD_MS = 60_000
+/** The first read of a new member's notification settings is slow. */
+const SETTINGS_LOAD_MS = 60_000
 /** The API draws every preview, and checks the card again before a save or a share. */
 const CARD_MS = 25_000
 
@@ -50,13 +53,17 @@ async function clearTheWay(screen) {
   return false
 }
 
-/** From any screen of the app, or its first load, to the tabs. @param {App} app */
-export async function openApp({ screen }) {
+/**
+ * From any screen of the app, or its first load, to the tabs.
+ * @param {App} app
+ * @param {{ timeout?: number }} [options]
+ */
+export async function openApp({ screen }, { timeout = FIRST_LOAD_MS } = {}) {
   const home = screen.getByTestId('tab-home')
   await poll(
     async () => !(await clearTheWay(screen)) && (await home.isVisible()),
     (open) => open,
-    { timeout: FIRST_LOAD_MS, interval: 500, error: 'tabs_not_reached' }
+    { timeout, interval: 500, error: 'tabs_not_reached' }
   )
 }
 
@@ -87,13 +94,20 @@ export async function requestSignInCode({ screen, platform }, { email }) {
   await expect(submit).toHaveText('Verify code')
 }
 
-/** Ends on the member's own notification settings. @param {App} app @param {{ code: string }} options */
-export async function verifySignInCode({ screen, platform }, { code }) {
+/**
+ * Ends on the member's own notification settings.
+ * @param {App} app
+ * @param {{ code: string, timeout?: number }} options
+ */
+export async function verifySignInCode(
+  { screen, platform },
+  { code, timeout = SETTINGS_LOAD_MS }
+) {
   await fillPrivately({ screen, recurse: poll, platform }, 'signin-code-input', code)
   await screen.getByTestId('signin-submit').tap()
   await expect(
     screen.getByRole('switch', { name: 'Engagement notifications' })
-  ).toBeVisible({ timeout: 60_000 })
+  ).toBeVisible({ timeout })
   await expect(screen.getByTestId('notification-settings-retry')).not.toBeVisible()
 }
 
@@ -106,9 +120,13 @@ const idsOf = (nodes) =>
  * `picture` is the hash of the card as drawn on this phone, so any app shows when its card changes.
  * @param {Pick<App, 'screen'>} app
  * @param {(card: { digest?: string, picture: string }) => boolean} [wanted]
- * @param {number} [timeout]
+ * @param {{ timeout?: number, error?: string }} [options]
  */
-export async function shownCard({ screen }, wanted = () => true, timeout = CARD_MS) {
+export async function shownCard(
+  { screen },
+  wanted = () => true,
+  { timeout = CARD_MS, error = 'share_card_not_shown' } = {}
+) {
   return poll(
     async () => {
       const [id, digest] =
@@ -124,7 +142,7 @@ export async function shownCard({ screen }, wanted = () => true, timeout = CARD_
       }
     },
     (card) => card !== undefined && wanted(card),
-    { timeout, interval: 250, error: 'share_card_not_shown' }
+    { timeout, interval: 250, error }
   )
 }
 
@@ -158,19 +176,20 @@ export async function toggleWatermark(app, { timeout } = {}) {
   await watermark.tap()
   await expect(watermark).not.toBeChecked()
   const isMarked = ({ picture }) => picture === marked.picture
-  const plain = await shownCard(app, (card) => !isMarked(card), timeout)
+  const plain = await shownCard(app, (card) => !isMarked(card), { timeout })
   if (marked.digest && marked.digest === plain.digest)
     throw new Error('watermark_kept_the_card')
   await watermark.tap()
   await expect(watermark).toBeChecked()
-  await shownCard(app, isMarked, timeout)
+  await shownCard(app, isMarked, { timeout })
 }
 
 /**
  * The composer after a save or a share: this message, no error, the same card, and both buttons
- * ready again. The message was not there before `act`.
+ * ready again. The message was not there before `act`. A Release app names no card, so the picture on
+ * the phone decides there.
  */
-async function settles(app, message, act) {
+async function settles(app, message, act, timeout) {
   const id = (name) => app.screen.getByTestId(name)
   const before = await shownCard(app)
   await expect(app.screen.getByText(message, { exact: true })).not.toBeVisible()
@@ -179,8 +198,11 @@ async function settles(app, message, act) {
   await expect(id('share-card-error')).not.toBeVisible()
   await expect(id('share-card-save')).toBeEnabled()
   await expect(id('share-card-share')).toBeEnabled()
-  const after = await shownCard(app)
-  if (after.digest !== before.digest) throw new Error('share_card_changed')
+  await shownCard(
+    app,
+    ({ digest, picture }) => digest === before.digest && picture === before.picture,
+    { timeout, error: 'share_card_changed' }
+  )
 }
 
 const tapButton = async ({ screen }, testId) => {
@@ -189,31 +211,54 @@ const tapButton = async ({ screen }, testId) => {
   await button.tap()
 }
 
-/** Saves the card to the phone's photos, and allows that when the phone asks. @param {App} app */
-export async function saveCard(app) {
+/**
+ * Saves the card to the phone's photos, and allows that when the phone asks.
+ * @param {App} app
+ * @param {{ timeout?: number }} [options] how long the same card may take to show again
+ */
+export async function saveCard(app, { timeout } = {}) {
   const allow = (dialog) => dialog.accept()
   app.screen.on('dialog', allow)
   try {
-    await settles(app, 'Saved to photos', () => tapButton(app, 'share-card-save'))
+    const save = () => tapButton(app, 'share-card-save')
+    await settles(app, 'Saved to photos', save, timeout)
   } finally {
     app.screen.off('dialog', allow)
   }
 }
 
-/** Opens the phone's share sheet and closes it without a choice. @param {App} app */
-export async function cancelShare(app) {
-  await settles(app, 'Share closed. Your card is still here.', async () => {
-    await openShareSheet(app, () => tapButton(app, 'share-card-share'))
-    await closeShareSheet(app)
-  })
+/**
+ * Opens the phone's share sheet and closes it without a choice.
+ * @param {App} app
+ * @param {{ timeout?: number }} [options] how long the same card may take to show again
+ */
+export async function cancelShare(app, { timeout } = {}) {
+  await settles(
+    app,
+    'Share closed. Your card is still here.',
+    async () => {
+      await openShareSheet(app, () => tapButton(app, 'share-card-share'))
+      await closeShareSheet(app)
+    },
+    timeout
+  )
 }
 
-/** Sends the card to the test receiver app through the phone's share sheet. @param {App} app */
-export async function shareWithReceiver(app) {
-  await settles(app, 'Sent to the app you chose.', async () => {
-    await openShareSheet(app, () => tapButton(app, 'share-card-share'))
-    await chooseInShareSheet(app, RECEIVER)
-  })
+/**
+ * Sends the card to the test receiver app through the phone's share sheet.
+ * @param {App} app
+ * @param {{ timeout?: number }} [options] how long the same card may take to show again
+ */
+export async function shareWithReceiver(app, { timeout } = {}) {
+  await settles(
+    app,
+    'Sent to the app you chose.',
+    async () => {
+      await openShareSheet(app, () => tapButton(app, 'share-card-share'))
+      await chooseInShareSheet(app, RECEIVER)
+    },
+    timeout
+  )
 }
 
 /** Closes the composer. @param {App} app */

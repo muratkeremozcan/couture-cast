@@ -16,10 +16,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { expect } from '@mobilewright/test'
 import { cleanup } from '../../scripts/e2e-share-card/cleanup.mjs'
-import {
-  androidReversePorts,
-  restoreAndroidReverse,
-} from '../../scripts/lib/story68-native-safety.mjs'
+import { androidReversePorts } from '../../scripts/lib/story68-native-safety.mjs'
 import { SHARE_RECEIVER_PACKAGE } from '../../scripts/lib/story69-share-sheet.mjs'
 import { openTab } from '../support/actions/navigation.ts'
 import { attemptAll } from '../support/attempts.mjs'
@@ -34,6 +31,7 @@ import {
   adbFor,
   emptyReceiver,
   libraryPictures,
+  removeAddedPictures,
   removePicture,
   verifyReceivedCard,
   verifySavedCard,
@@ -72,18 +70,21 @@ const env = {
 const { cleanupCommunityCommentFixtures } = createRequire(import.meta.url)(
   '@couture/testing'
 )
-const services = []
+/** What this proof started or changed, each with the step that undoes it. The last one goes first. */
+const undo = [
+  // A setup that failed before its first resource leaves nothing to remove.
+  () => fs.existsSync(path.join(directory, 'resources.json')) && cleanup(directory),
+]
 const say = (row) => console.log(JSON.stringify(row))
 const reason = (error) => redact(String(error?.message ?? error), directory).slice(0, 300)
 
 function start(name, args, more = {}) {
   const log = fs.openSync(path.join(directory, `${name}.log`), 'wx')
-  services.push(
-    spawn(process.execPath, args, {
-      env: { ...env, ...more },
-      stdio: ['ignore', log, log],
-    })
-  )
+  const service = spawn(process.execPath, args, {
+    env: { ...env, ...more },
+    stdio: ['ignore', log, log],
+  })
+  undo.push(() => stop(service))
   fs.closeSync(log)
 }
 
@@ -115,12 +116,17 @@ async function warmMetro() {
 /** Leads the ports built into the app to this run's own, and installs both apps. */
 async function prepareDevice() {
   const hosts = { [DEVICE_PORTS.api]: ports.api, [DEVICE_PORTS.auth]: ports.auth }
-  const forwarded = androidReversePorts([...Object.values(DEVICE_PORTS), ports.metro])
-  restoreAndroidReverse({ adb: 'adb', device: serial, ports: forwarded })
-  for (const [port, host] of Object.entries(hosts))
-    await adb('reverse', `tcp:${port}`, `tcp:${host}`)
-  await adb('install', '-r', '-t', appApk)
-  await adb('install', '-r', '-t', otherApk)
+  for (const port of androidReversePorts([...Object.values(DEVICE_PORTS), ports.metro])) {
+    await adb('reverse', `tcp:${port}`, `tcp:${hosts[port] ?? port}`)
+    undo.push(() => adb('reverse', '--remove', `tcp:${port}`))
+  }
+  for (const [file, name] of [
+    [appApk, 'com.couturecast.story68'],
+    [otherApk, SHARE_RECEIVER_PACKAGE],
+  ]) {
+    await adb('install', '-r', '-t', file)
+    undo.push(() => adb('uninstall', name))
+  }
 }
 
 async function signInAndOpenTabs(app, backend, member) {
@@ -151,9 +157,8 @@ async function signInAndOpenTabs(app, backend, member) {
 }
 
 /** Saves, cancels and sends one card, and plants a fault after each proof. */
-async function exportCard(app) {
+async function exportCard(app, before) {
   const step = stepsOn(app)
-  const before = await libraryPictures(adb)
   await step('maestro/story68/open-outfit.yaml')
   await step('maestro/story68/watermark.yaml')
   const { digest } = await shownCard(app)
@@ -232,6 +237,7 @@ async function prove() {
   const backend = openBackend(directory)
   const app = await connectNativeDevice(serial)
   let passed = 0
+  let shareCard = 'not run'
   try {
     for (let run = 1; run <= runs; run++) {
       const { seeded, remove } = await createMember(
@@ -239,26 +245,47 @@ async function prove() {
         `debug client, run ${run}`,
         cleanupCommunityCommentFixtures
       )
-      const started = Date.now()
-      const seconds = () => (Date.now() - started) / 1000
       try {
-        await signInAndOpenTabs(app, backend, seeded)
-        passed++
-        say({ run, passed: true, seconds: seconds() })
-        if (run === runs) await exportCard(app)
-      } catch (error) {
-        process.exitCode = 1
-        say({ run, passed: false, seconds: seconds(), error: reason(error) })
-        const file = path.join(directory, `failed-${run}`)
-        fs.writeFileSync(`${file}.png`, await app.screen.screenshot({ format: 'png' }))
-        fs.writeFileSync(`${file}.json`, JSON.stringify(await app.screen.viewTree()))
+        const signedIn = await attempt(app, `run ${run}`, () =>
+          signInAndOpenTabs(app, backend, seeded)
+        )
+        if (signedIn) passed++
+        if (signedIn && run === runs) {
+          const before = await libraryPictures(adb)
+          undo.push(() => removeAddedPictures(adb, before))
+          const exported = await attempt(app, 'share card', () => exportCard(app, before))
+          shareCard = exported ? 'passed' : 'failed'
+        }
       } finally {
         await remove()
       }
     }
   } finally {
-    say({ passed, of: runs, answeredDialogs: app.answeredDialogs })
+    say({ passed, of: runs, shareCard, answeredDialogs: app.answeredDialogs })
     await app.close()
+  }
+}
+
+/** Says how one part went. A failure is counted, its screen is kept, and the proof goes on. */
+async function attempt(app, part, work) {
+  const started = Date.now()
+  const result = (more) => say({ part, seconds: (Date.now() - started) / 1000, ...more })
+  try {
+    await work()
+    result({ passed: true })
+    return true
+  } catch (error) {
+    process.exitCode = 1
+    result({ passed: false, error: reason(error) })
+    const file = path.join(directory, `failed ${part}`)
+    // A phone that is gone shows no screen. The next run still counts.
+    await attemptAll([
+      async () =>
+        fs.writeFileSync(`${file}.png`, await app.screen.screenshot({ format: 'png' })),
+      async () =>
+        fs.writeFileSync(`${file}.json`, JSON.stringify(await app.screen.viewTree())),
+    ])
+    return false
   }
 }
 
@@ -275,12 +302,7 @@ try {
   process.exitCode = 1
   say({ error: reason(error) })
 } finally {
-  const errors = await attemptAll([
-    () => adb('uninstall', SHARE_RECEIVER_PACKAGE),
-    () => adb('uninstall', 'com.couturecast.story68'),
-    ...services.map((service) => () => stop(service)),
-    () => cleanup(directory),
-  ])
+  const errors = await attemptAll(undo.toReversed())
   for (const error of errors) say({ cleanup: reason(error) })
   if (errors.length) process.exitCode = 1
   else endRun(directory)

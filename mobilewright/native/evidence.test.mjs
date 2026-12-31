@@ -6,10 +6,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { crc32 } from 'node:zlib'
-import { describe, test } from 'node:test'
+import { afterEach, describe, test } from 'node:test'
+import { SHARE_RECEIVER_APK } from '../../scripts/lib/story69-share-sheet.mjs'
 import {
   approvedCard,
   libraryPictures,
+  receiverApk,
+  removeAddedPictures,
   removePicture,
   verifyReceivedCard,
   verifySavedCard,
@@ -143,6 +146,42 @@ describe('the picture library', () => {
       ),
       /picture_not_removed/
     )
+  })
+
+  test('deletes every added picture, also after one that stays', async () => {
+    const stuck = '/storage/emulated/0/Pictures/cc68-2222.png'
+    const pictures = { [OLD]: card(), [stuck]: card(), [NEW]: card() }
+    const { sync } = phone({ pictures })
+    const adb = async (...args) => {
+      const command = args.join(' ')
+      return command.includes('delete') && command.includes(stuck)
+        ? Buffer.alloc(0)
+        : sync(...args)
+    }
+    await assert.rejects(removeAddedPictures(adb, [OLD]), /picture_not_removed/)
+    assert.deepEqual(Object.keys(pictures), [OLD, stuck])
+  })
+})
+
+describe('the test receiver app', () => {
+  const given = process.env.MW_SHARE_RECEIVER_APK
+  const from = process.cwd()
+  afterEach(() => {
+    process.chdir(from)
+    if (given === undefined) delete process.env.MW_SHARE_RECEIVER_APK
+    else process.env.MW_SHARE_RECEIVER_APK = given
+  })
+
+  test('is the built file of this checkout, from any folder', () => {
+    delete process.env.MW_SHARE_RECEIVER_APK
+    process.chdir(os.tmpdir())
+    const root = path.resolve(import.meta.dirname, '../..')
+    assert.equal(receiverApk(), path.join(root, SHARE_RECEIVER_APK))
+  })
+
+  test('is the file the environment names', () => {
+    process.env.MW_SHARE_RECEIVER_APK = '/apps/receiver.apk'
+    assert.equal(receiverApk(), '/apps/receiver.apk')
   })
 })
 

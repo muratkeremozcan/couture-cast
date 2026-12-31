@@ -3,7 +3,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
 import { poll } from '../poll.mjs'
 
-/** @typedef {{ device: import('@mobilewright/core').Device, screen: import('@mobilewright/core').Screen, bundleId: string }} AppOnScreen */
+/** @typedef {{ device: import('@mobilewright/core').Device, screen: import('@mobilewright/core').Screen, phone: Pick<import('./phone').Phone, 'waitForTouch'>, bundleId: string }} AppOnScreen */
 
 /** `android` draws the sheet on older versions, its own app does on newer ones. */
 const SHEET_APPS = ['com.android.intentresolver', 'android']
@@ -24,11 +24,12 @@ const waitForFront = (device, wanted, error) =>
   )
 
 /**
- * Taps the button that opens the share sheet and waits for the sheet.
+ * Taps the button that opens the share sheet and waits until the sheet takes touches. Until it is
+ * drawn, a touch goes to the app below.
  * @param {AppOnScreen} app
  * @param {() => Promise<void>} tap
  */
-export async function openShareSheet({ device, bundleId }, tap) {
+export async function openShareSheet({ device, phone, bundleId }, tap) {
   const { bundleId: front } = await device.getForegroundApp()
   if (front !== bundleId) throw new Error(`share_sheet_app_not_in_front: ${front}`)
   await tap()
@@ -37,6 +38,7 @@ export async function openShareSheet({ device, bundleId }, tap) {
     (name) => SHEET_APPS.includes(name),
     'share_sheet_did_not_open'
   )
+  await phone.waitForTouch()
 }
 
 const waitForApp = ({ device, bundleId }) =>

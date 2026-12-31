@@ -6,7 +6,9 @@ import { connectDevice } from 'mobilewright'
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import { story68DevClientUrl } from '../../scripts/lib/story68-dev-client-url.mjs'
 import { foreignNotRespondingDialog } from '../support/os/driver.mjs'
+import { androidPhone } from '../support/os/phones.mjs'
 import { hostPorts } from '../support/ports.mjs'
+import { adbFor } from './evidence.mjs'
 
 const APP_LABEL = 'CoutureCast'
 const BUNDLE_ID = 'com.couturecast.story68'
@@ -85,9 +87,15 @@ export async function connectNativeDevice(
     appLaunchTimeout: 30_000,
     deviceSettings: { animations: 'off' },
   })
+  const { sync } = android ? adbFor(target) : {}
+  const phone = android
+    ? androidPhone((...args) => sync(...args).toString(), [], { app: BUNDLE_ID })
+    : { waitForTouch: async () => undefined }
   return {
     device,
     screen: device.screen,
+    /** Waits until a screen of another app takes touches. iOS needs no wait. */
+    phone: { waitForTouch: () => phone.waitForTouch() },
     platform,
     bundleId: BUNDLE_ID,
     answeredDialogs,
