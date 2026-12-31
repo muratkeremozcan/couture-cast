@@ -319,6 +319,54 @@ describe('where the Android keyboard starts', () => {
   })
 })
 
+describe('a screen that opens over the app', () => {
+  const APP = 'com.example.app'
+  const QUESTION = 'com.android.permissioncontroller/.GrantPermissionsActivity'
+  /** What `dumpsys input` says: the window with the focus, then the windows from top to bottom. */
+  const input = (focused, windows) =>
+    [
+      '  FocusedWindows:',
+      focused ? `    displayId=0, name='1 ${focused}'` : '    <none>',
+      '    Windows:',
+      ...Object.entries(windows).map(
+        ([name, region], at) =>
+          `      ${at}: name=1 ${name}, id=${at}, inputConfig=0x0, frame=[0,0][9,9], touchableRegion=${region}, ownerPid=1`
+      ),
+    ].join('\n')
+  const app = { [`${APP}/.MainActivity`]: '[0,0][1080,2400]' }
+  /** Waits on a phone that gives these answers one after another, and the last one from then on. */
+  async function wait(...answers) {
+    let clock = 0
+    const phone = androidPhone(
+      () => (answers.length > 1 ? answers.shift() : answers[0]),
+      [],
+      { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
+    )
+    await phone.waitForTouch()
+    return answers.length
+  }
+
+  test('is ready once its own window takes touches', async () => {
+    const left = await wait(
+      // Its elements are in the tree already, and a touch still goes to the app below.
+      input(`${APP}/.MainActivity`, { [QUESTION]: '<empty>', ...app }),
+      input(undefined, { [QUESTION]: '<empty>', ...app }),
+      input(QUESTION, { [QUESTION]: '<empty>', ...app }),
+      input(QUESTION, { [QUESTION]: '[0,0][1080,2400]', ...app })
+    )
+    assert.equal(left, 1)
+  })
+
+  test('fails when its window never takes touches', async () => {
+    const never = input(QUESTION, { [QUESTION]: '<empty>', ...app })
+    await assert.rejects(wait(never), /takes_no_touches/)
+  })
+
+  test('fails when only the app is there', async () => {
+    await assert.rejects(wait(input(`${APP}/.MainActivity`, app)), /takes_no_touches/)
+  })
+})
+
 describe('the name of a photo in the system picker', () => {
   test('on Android, with and without the comma and the seconds', () => {
     const name = androidPhone(fakeAndroid().adb, []).addPhoto(

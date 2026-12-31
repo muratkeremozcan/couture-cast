@@ -3,7 +3,13 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Screen } from '@mobilewright/core'
-import { answerPermission, openLink, pickPhoto } from './system-screens.ts'
+import {
+  answerPermission,
+  closeBrowserAt,
+  expectAfterPosition,
+  openLink,
+  pickPhoto,
+} from './system-screens.ts'
 
 let top = 0
 const node = (type, text, identifier = '', children = []) => ({
@@ -40,10 +46,14 @@ const androidQuestion = () => [
 ]
 const picker = () => [node('Image', 'Photo A'), node('Image', 'Photo B')]
 
-/** A phone that shows `first`, and one of `next` after a tap on its key. Lists the taps. */
+/**
+ * A phone that shows `first`, and one of `next` after a tap on its key. Lists the taps. As on Android,
+ * a screen is in the tree before it takes touches, and an early tap goes to the app below.
+ */
 function phone(first, next = {}) {
   const taps = []
   let nodes = first
+  let ready = false
   const flatten = (list) => list.flatMap((entry) => [entry, ...flatten(entry.children)])
   const driver = {
     getViewHierarchy: () => Promise.resolve(nodes),
@@ -52,12 +62,20 @@ function phone(first, next = {}) {
       const hit = flatten(nodes).findLast(
         ({ bounds }) => y >= bounds.y && y <= bounds.y + bounds.height
       )
-      taps.push(hit?.label)
-      nodes = next[hit?.label] ?? nodes
+      taps.push(ready ? hit?.label : 'the app below')
+      if (ready && next[hit?.label]) {
+        nodes = next[hit.label]
+        ready = false
+      }
       return Promise.resolve()
     },
   }
-  return { screen: new Screen(driver, { timeout: 500 }), taps }
+  const waitForTouch = () => {
+    ready = true
+    return Promise.resolve()
+  }
+  const screen = new Screen(driver, { timeout: 500 })
+  return { screen, phone: { waitForTouch }, taps }
 }
 const done = () => Promise.resolve()
 
@@ -67,28 +85,40 @@ describe('picking a photo', () => {
     ['Android 12', androidQuestion(), 'Allow'],
   ])
     test(`allows the library when ${name} asks`, async () => {
-      const { screen, taps } = phone(question, { [allow]: picker() })
-      await pickPhoto(screen, /^Photo B$/, done)
+      const { taps, ...context } = phone(question, { [allow]: picker() })
+      await pickPhoto(context, /^Photo B$/, done)
       assert.deepEqual(taps, [allow, 'Photo B'])
     })
 
   test('goes straight on when the phone has its answer already', async () => {
-    const { screen, taps } = phone(picker())
-    await pickPhoto(screen, /^Photo B$/, done)
+    const { taps, ...context } = phone(picker())
+    await pickPhoto(context, /^Photo B$/, done)
     assert.deepEqual(taps, ['Photo B'])
   })
 })
 
 describe('answering a permission', () => {
   test('refuses with the button that refuses', async () => {
-    const { screen, taps } = phone(iosQuestion())
-    await answerPermission(screen, /photo library/, 'deny', done)
+    const { taps, ...context } = phone(iosQuestion(), { 'Don’t Allow': [] })
+    await answerPermission(context, /photo library/, 'deny', done)
     assert.deepEqual(taps, ['Don’t Allow'])
   })
 
+  test('fails when the question stays open, and answers it once', async () => {
+    const { taps, ...context } = phone(androidQuestion())
+    await assert.rejects(
+      answerPermission(context, /photos/, 'allow', done, { timeout: 300 }),
+      /the question closes/
+    )
+    assert.deepEqual(taps, ['Allow'])
+  })
+
   test('fails on a question about something else, and touches nothing', async () => {
-    const { screen, taps } = phone(androidQuestion())
-    await assert.rejects(answerPermission(screen, /location/i, 'allow', done), /location/)
+    const { taps, ...context } = phone(androidQuestion())
+    await assert.rejects(
+      answerPermission(context, /location/i, 'allow', done),
+      /location/
+    )
     assert.deepEqual(taps, [])
   })
 })
@@ -100,9 +130,34 @@ test('opening a link answers the question of iOS once, and only when it is there
     [node('StaticText', 'Open in “CoutureCast”?'), node('Button', 'Open')],
     { Open: alert }
   )
-  await openLink(asked.screen, device, 'app://x', asked.screen.getByTestId('alert'))
+  await openLink(asked, device, 'app://x', asked.screen.getByTestId('alert'))
   assert.deepEqual(asked.taps, ['Open'])
   const used = phone(alert)
-  await openLink(used.screen, device, 'app://x', used.screen.getByTestId('alert'))
+  await openLink(used, device, 'app://x', used.screen.getByTestId('alert'))
   assert.deepEqual(used.taps, [])
+})
+
+test('a position turns on Location Accuracy when Google asks for it', async () => {
+  const place = [node('StaticText', 'Chicago', 'place')]
+  const { taps, ...context } = phone(
+    [
+      node('TextView', 'Turn on Location Accuracy', 'com.google.android.gms:id/message'),
+      node('Button', 'Turn on'),
+    ],
+    { 'Turn on': place }
+  )
+  await expectAfterPosition(context, context.screen.getByTestId('place'))
+  assert.deepEqual(taps, ['Turn on'])
+})
+
+test('the in-app browser is closed at the host it opened', async () => {
+  const { taps, ...context } = phone(
+    [
+      node('EditText', 'shop.example', 'com.android.chrome:id/url_bar'),
+      node('ImageButton', 'Close tab', 'com.android.chrome:id/close_button'),
+    ],
+    { 'Close tab': [] }
+  )
+  await closeBrowserAt(context, 'android', 'shop.example')
+  assert.deepEqual(taps, ['Close tab'])
 })

@@ -119,15 +119,19 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-| You need                      | Use                                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                     |
-| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)` |
-| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, name, () => button.tap())`   |
-| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`           |
-| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed    |
-| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`             |
-| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                               |
+Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
+the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
+yourself before you tap another screen of the phone.
+
+| You need                      | Use                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                     |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                      |
+| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed    |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                          |
 
 - Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
   Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the

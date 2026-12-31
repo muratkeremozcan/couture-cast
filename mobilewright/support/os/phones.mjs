@@ -21,12 +21,19 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /**
  * @param {(...args: string[]) => string} adb
  * @param {Undo} undo
- * @param {{ clearTimeoutMs?: number, clearIntervalMs?: number, pause?: (ms: number) => Promise<void>, now?: () => number }} [timing]
+ * @param {{ app?: string, clearTimeoutMs?: number, clearIntervalMs?: number, touchTimeoutMs?: number, pause?: (ms: number) => Promise<void>, now?: () => number }} [options] `app` is the bundle ID of the app under test
  */
 export function androidPhone(
   adb,
   undo,
-  { clearTimeoutMs = 5_000, clearIntervalMs = 100, pause = delay, now = Date.now } = {}
+  {
+    app = '',
+    clearTimeoutMs = 5_000,
+    clearIntervalMs = 100,
+    touchTimeoutMs = 15_000,
+    pause = delay,
+    now = Date.now,
+  } = {}
 ) {
   const shell = (command) => adb('shell', command)
   const scan = () =>
@@ -45,8 +52,8 @@ export function androidPhone(
   const locationOn = () => shell('cmd location set-location-enabled true')
   const hasMockLocation = () => /last location=.* mock\]/.test(shell('dumpsys location'))
   /** Reads the phone until the answer is yes or the time is up. */
-  const until = async (answer) => {
-    const deadline = now() + clearTimeoutMs
+  const until = async (answer, timeoutMs = clearTimeoutMs) => {
+    const deadline = now() + timeoutMs
     while (!answer() && now() < deadline) await pause(clearIntervalMs)
   }
   /**
@@ -62,6 +69,15 @@ export function androidPhone(
   }
   const warningOpen = () =>
     /mCurrentFocus=.*LocationOffWarningActivity/.test(shell('dumpsys window'))
+  /** Whether the window with the focus belongs to another app and has an area that takes touches. */
+  const otherWindowTakesTouches = () => {
+    const input = shell(
+      'dumpsys input | grep -E "^ +(displayId=0|[0-9]+:.* touchableRegion=)"'
+    )
+    const name = input.match(/displayId=0, name='([0-9a-f]+ [^']+)'/)?.[1]
+    if (!name || name.includes(` ${app}/`)) return false
+    return new RegExp(`: name=${escaped(name)}, .*touchableRegion=\\[`).test(input)
+  }
   /** Turning location off clears the cached mock position asynchronously in LocationManagerService. */
   const clearLocation = async () => {
     const due = warningDue()
@@ -143,6 +159,14 @@ export function androidPhone(
       shell(`am set-debug-app --persistent ${CHROME}`)
       stop()
     },
+    /**
+     * Android lists the elements of a new window before it has drawn its first frame. Until then the
+     * window takes no touches, and a tap goes to the app below without an error.
+     */
+    async waitForTouch() {
+      await until(otherWindowTakesTouches, touchTimeoutMs)
+      if (!otherWindowTakesTouches()) throw new Error('other_screen_takes_no_touches')
+    },
     keyboardTop() {
       const frame = /type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]* visible=true/.exec(
         shell('dumpsys window')
@@ -187,6 +211,7 @@ export function iosPhone(simctl, device, undo) {
     },
     // Safari shows no welcome.
     readyBrowser: () => undefined,
+    waitForTouch: () => Promise.resolve(),
     keyboardTop: () => undefined,
   }
 }

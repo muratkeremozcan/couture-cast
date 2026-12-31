@@ -26,6 +26,11 @@ export interface Phone {
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
   readyBrowser: () => void
   /**
+   * Waits until a screen that another app has opened over this one takes touches. Its elements can be
+   * in the tree sooner. The helpers in `system-screens.ts` wait before each tap. iOS needs no wait.
+   */
+  waitForTouch: () => Promise<void>
+  /**
    * Where the open software keyboard starts, in the element tree's own pixels. Undefined while it is
    * closed, and always on iOS, where the simulator types through a hardware keyboard.
    */
@@ -45,12 +50,14 @@ const command =
     }).trim()
 
 export const test = base.extend<{ phone: Phone }>({
-  phone: async ({ device, platform }, use, testInfo) => {
+  phone: async ({ device, platform, bundleId }, use, testInfo) => {
     const undo: (() => unknown)[] = []
     const system =
       platform === 'ios'
         ? iosPhone(command('xcrun', 'simctl'), device, undo)
-        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo)
+        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo, {
+            app: bundleId,
+          })
 
     await use({
       setLocation: (position) => system.setLocation(position),
@@ -68,6 +75,7 @@ export const test = base.extend<{ phone: Phone }>({
         }
       },
       readyBrowser: () => system.readyBrowser(),
+      waitForTouch: () => system.waitForTouch(),
       keyboardTop: () => system.keyboardTop(),
     })
 
