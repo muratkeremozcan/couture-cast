@@ -94,7 +94,7 @@ export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex'
 
 // The JWT secret every local Supabase stack starts with. It is published in Supabase's docs and
 // signs nothing outside a stack on this machine.
-const LOCAL_JWT_SECRET = 'super-secret-jwt-token-with-at-least-32-characters-long'
+export const LOCAL_JWT_SECRET = 'super-secret-jwt-token-with-at-least-32-characters-long'
 const base64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 /**

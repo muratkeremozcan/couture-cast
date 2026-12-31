@@ -30,6 +30,8 @@ export const testsIn = (report) => {
         errors: (test.results ?? []).flatMap((result) =>
           [result.error, ...(result.errors ?? [])].filter(Boolean)
         ),
+        steps: (test.results ?? []).flatMap((result) => result.steps ?? []),
+        attachments: (test.results ?? []).flatMap((result) => result.attachments ?? []),
         // Every error by its own message, without the source lines Playwright adds below it.
         causes: (test.results ?? [])
           .flatMap((result) => result.errors ?? [])

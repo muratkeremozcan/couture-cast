@@ -2,7 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-122-expo-sdk-58-upgrade-and-live-font-scale-fix
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -18,8 +18,10 @@ import {
   nativeRoot,
   redactLogText,
   signJwt,
+  stackJwtSecret,
   storageEnv,
 } from './native-supabase.mjs'
+import { localSupabaseKey } from './standalone-app.mjs'
 import { localSupabasePorts } from '../lib/local-supabase-ports.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -334,6 +336,8 @@ test('the bootstrap SQL provides exactly the parity roles, schemas and storage l
     'GRANT USAGE, CREATE ON SCHEMA auth TO supabase_auth_admin',
     'CREATE SCHEMA storage AUTHORIZATION supabase_storage_admin',
     'GRANT USAGE ON SCHEMA auth, storage TO anon, authenticated, service_role',
+    'GRANT USAGE ON SCHEMA auth, storage TO postgres',
+    'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_auth_admin IN SCHEMA auth GRANT SELECT ON TABLES TO postgres',
     'SET ROLE supabase_storage_admin',
     'CREATE TABLE storage.migrations ( id integer PRIMARY KEY, name varchar(100) UNIQUE NOT NULL, hash varchar(40) NOT NULL, executed_at timestamp DEFAULT current_timestamp )',
     'RESET ROLE',
@@ -394,4 +398,39 @@ test('service log text printed to the public job log carries no secret', () => {
     assert.equal(out.includes(secret), false, secret)
   assert.match(out, /gotrue: listening on 127\.0\.0\.1:9999 after 12 ms/)
   assert.match(out, /postgresql:\/\/owner:\[redacted\]@127\.0\.0\.1:54322\/db/)
+})
+
+test('a stack has a new random secret unless the Mobilewright lane asks for the local one', () => {
+  const hosted = { RUNNER_ENVIRONMENT: 'github-hosted' }
+  for (const env of [{}, hosted, { ...hosted, NATIVE_SUPABASE_PUBLIC_KEYS: '0' }]) {
+    const secrets = [stackJwtSecret(env), stackJwtSecret(env)]
+    assert.match(secrets[0], /^[a-f0-9]{64}$/)
+    assert.notEqual(secrets[0], secrets[1])
+  }
+  const secret = stackJwtSecret({ ...hosted, NATIVE_SUPABASE_PUBLIC_KEYS: '1' })
+  // The key the standalone app was built with.
+  assert.equal(apiKeys(secret).anonKey, localSupabaseKey('anon'))
+  assert.throws(
+    () => stackJwtSecret({ NATIVE_SUPABASE_PUBLIC_KEYS: '1' }),
+    /require_a_hosted_runner/
+  )
+})
+
+test('the stack signs with the secret its environment asks for', async () => {
+  const source = await readFile(path.join(root, 'scripts/ci/native-supabase.mjs'), 'utf8')
+  assert.match(source, /^ {2}const jwtSecret = stackJwtSecret\(process\.env\)$/m)
+  // Its import and the return of `stackJwtSecret`: nothing else may use the published secret.
+  assert.equal(source.match(/\bLOCAL_JWT_SECRET\b/g).length, 2)
+})
+
+test('only the Mobilewright iOS workflow asks for the local secret', async () => {
+  const directory = path.join(root, '.github')
+  const asking = []
+  for (const name of await readdir(directory, { recursive: true }))
+    if (
+      /\.ya?ml$/.test(name) &&
+      (await readFile(path.join(directory, name), 'utf8')).includes('PUBLIC_KEYS')
+    )
+      asking.push(name)
+  assert.deepEqual(asking, [path.join('workflows', 'mobilewright-ios.yml')])
 })

@@ -53,6 +53,38 @@ for (const [title, planted] of [
     assert.match(line, /\[redacted-email\]/)
   })
 
+test('names the tests that passed, and how the simulator got ready', (t) => {
+  const settled = { outcome: 'settled', startLoad1: 187, load1: 74, waitedSeconds: 75 }
+  const { line } = publicLine(
+    report({
+      tests: { selected: 1, passed: ['a.spec.ts › a test'] },
+      evidenceError: `no log for ${EMAIL}`,
+      simulator: {
+        runtime: 'iOS-27-3',
+        bootMs: 117420,
+        readyMs: 206810,
+        agentDownloads: 1,
+        settled: {
+          afterBoot: { ...settled, quietError: `ps ${EMAIL}` },
+          afterInstall: null,
+        },
+      },
+    }),
+    run(t)
+  )
+  const { tests, simulator, evidenceError } = JSON.parse(line)
+  assert.deepEqual(tests.passed, ['a.spec.ts › a test'])
+  assert.equal(evidenceError, 'no log for [redacted-email]')
+  assert.deepEqual(simulator, {
+    runtime: 'iOS-27-3',
+    bootSeconds: 117.42,
+    readySeconds: 206.81,
+    agentDownloads: 1,
+    afterBoot: { ...settled, quietError: 'ps [redacted-email]' },
+    afterInstall: null,
+  })
+})
+
 test('leaves out a field nobody allowed', (t) => {
   assert.doesNotMatch(publicLine(report({ surprise: 'hello' }), run(t)).line, /hello/)
 })

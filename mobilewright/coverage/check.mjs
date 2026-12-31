@@ -1,8 +1,8 @@
 // Every Maestro flow in the root of `maestro/` is replaced by a spec, pending, or retained. A test
 // names what it replaces in its `replaces` annotations, and only a test Playwright really selects
-// counts. A story that has not ported its flows yet lists them in `pending/<story>.json`, and a
-// flow or journey that stays is in `retained/`, each as { "flow": "reason" }. So no two stories
-// edit the same file.
+// counts. A test with no Maestro flow behind it says why it exists in an `adds` annotation. A story
+// that has not ported its flows yet lists them in `pending/<story>.json`, and a flow or journey that
+// stays is in `retained/`, each as { "flow": "reason" }. So no two stories edit the same file.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +32,11 @@ function readClaims(root, tests) {
         .filter((annotation) => annotation.type === 'replaces')
         .map((annotation) => path.posix.normalize(annotation.description ?? ''))
     )
-    if (!replaced.size) problems.push(`tests/${spec}: no 'replaces' annotation`)
+    const adds = selected
+      .flatMap((test) => test.annotations)
+      .some((annotation) => annotation.type === 'adds' && annotation.description?.trim())
+    if (!replaced.size && !adds)
+      problems.push(`tests/${spec}: no 'replaces' annotation, and no 'adds' with a reason`)
     for (const flow of replaced) claims.push([flow, `tests/${spec}`])
   }
   const coverage = path.join(root, 'mobilewright/coverage')

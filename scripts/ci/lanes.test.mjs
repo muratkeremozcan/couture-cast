@@ -631,10 +631,14 @@ const NOT_READ = [
 
 // Files a test reads that a path-filtered workflow owns. That workflow applies the same rule to
 // them: `test:mobilewright:unit`, in mobilewright/ci.sh, runs the Maestro dispatch rule and the
-// standalone app's tests.
+// tests of the standalone app and of the hosted iOS run.
 const READ_IN_ITS_OWN_WORKFLOW = [
   ['scripts/ci/maestro-dispatch-only.test.mjs', 'mobilewright/package.json'],
   ['scripts/ci/standalone-app.test.mjs', 'mobilewright/ci.sh'],
+  ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/run.mjs'],
+  ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/owned.mjs'],
+  ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/public-text.mjs'],
+  ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/tests/ios/fill.spec.ts'],
 ]
 
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {
