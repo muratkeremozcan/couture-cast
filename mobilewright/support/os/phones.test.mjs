@@ -1,15 +1,21 @@
 // Learning path Step 134: Permissions, location, photos and links on a real phone screen.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { describe, test } from 'node:test'
 import { attemptAll } from '../attempts.mjs'
 import { androidPhone, iosPhone, uniqueMinute } from './phones.mjs'
 
 const CHICAGO = { latitude: 41.871234, longitude: -87.641234 }
 const SPRINGFIELD = { latitude: 39.7817, longitude: -89.6501 }
+const DAY_MS = 86_400_000
+const NOW_MS = Date.UTC(2027, 0, 2)
 
 /** Enough of an Android phone to see what a test leaves on it. `fail` makes one command fail. */
-function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
+function fakeAndroid(
+  fail = () => false,
+  { clearAfterReads = 0, warnings = 'none', warnedAt = 0, startsAfter = 0 } = {}
+) {
   const state = {
     mockAllowed: false,
     providers: {},
@@ -17,11 +23,17 @@ function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
     locationOn: true,
     clearingReads: 0,
     reEnabledEarly: false,
+    warning: 'none',
     files: new Map(),
     library: new Map(),
     switches: null,
     debugApp: null,
   }
+  /** How often the state of Google's location service was read. */
+  let serviceReads = 0
+  /** Play services decides on its warning a moment after location goes off, and only then. */
+  const play = { warnedAt, readsUntilWarning: Number.POSITIVE_INFINITY }
+  const warningDue = () => warnings !== 'none' && play.warnedAt + DAY_MS <= NOW_MS
   const handlers = [
     [
       /^appops set \S+ android:mock_location (\w+)/,
@@ -35,6 +47,7 @@ function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
         if (command === 'add-test-provider') state.providers[name] = null
         if (position) {
           state.providers[name] = position
+          if (serviceReads < startsAfter) state.missed = true
           // Play services keeps the first position it gets until location goes off.
           state.remembered ??= position
         }
@@ -44,12 +57,45 @@ function fakeAndroid(fail = () => false, { clearAfterReads = 0 } = {}) {
       /^cmd location set-location-enabled (\w+)/,
       (on) => {
         state.locationOn = on === 'true'
+        play.readsUntilWarning = warningDue() && !state.locationOn ? 2 : Infinity
         if (!state.locationOn) {
           if (clearAfterReads === 0) state.remembered = null
           else state.clearingReads = clearAfterReads
         } else if (state.remembered) {
           state.reEnabledEarly = true
         }
+      },
+    ],
+    [/^date \+%s$/, () => NOW_MS / 1000],
+    [
+      /^dumpsys activity service com\.google\.android\.gms\//,
+      () => {
+        serviceReads += 1
+        if (warnings === 'none' || serviceReads <= startsAfter) return 'No services match'
+        const backoff = warnings === 'not ready' ? 0 : DAY_MS
+        return `enabled providers=[fused, gps, passive] (cached)\n lowd displayed time ms: ${play.warnedAt}\n lowd backoff duration ms: ${backoff}`
+      },
+    ],
+    [
+      /^pm list packages com\.google\.android\.gms$/,
+      () => (warnings === 'none' ? '' : 'package:com.google.android.gms'),
+    ],
+    [
+      /^dumpsys window$/,
+      () => {
+        if (warnings !== 'silent' && --play.readsUntilWarning === 0) {
+          state.warning = 'open'
+          play.warnedAt = NOW_MS
+        }
+        const front = state.warning === 'open' ? 'gms/.LocationOffWarning' : 'app/.Main'
+        return `mCurrentFocus=Window{1 u0 com.${front}Activity}`
+      },
+    ],
+    [
+      /^input keyevent BACK$/,
+      () => {
+        assert.equal(state.warning, 'open', 'BACK goes to the warning')
+        if (warnings !== 'stuck') state.warning = 'closed'
       },
     ],
     [
@@ -96,6 +142,7 @@ const untouched = {
   locationOn: true,
   clearingReads: 0,
   reEnabledEarly: false,
+  warning: 'none',
   files: new Map(),
   library: new Map(),
   switches: null,
@@ -125,7 +172,8 @@ async function use(steps, fail, options = {}) {
     error = cause
   }
   ending = true
-  return { state, error, errors: await attemptAll(undo.toReversed()) }
+  const errors = await attemptAll(undo.toReversed())
+  return { state, error, errors, waited: clock }
 }
 
 const everything = async (phone) => {
@@ -191,6 +239,48 @@ describe('what a test changes on an Android phone', () => {
     assert.deepEqual(state, untouched)
   })
 
+  test('sets no position before Google Play services can hear it', async () => {
+    const starting = { warnings: 'daily', warnedAt: NOW_MS, startsAfter: 30 }
+    const { state, error, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      starting
+    )
+    assert.equal(error, undefined)
+    assert.deepEqual(errors, [])
+    assert.equal(state.missed, undefined)
+  })
+
+  test('fails when Google Play services never starts, and changes nothing', async () => {
+    const { state, error, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      { warnings: 'daily', startsAfter: Number.POSITIVE_INFINITY }
+    )
+    assert.match(String(error), /google_location_not_ready/)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+  })
+
+  test('reports the last position again, and none before there is one', async () => {
+    const { state } = await use((phone, state) => {
+      phone.reportLocation()
+      assert.deepEqual(state.providers, {})
+      return Promise.resolve()
+    })
+    assert.deepEqual(state, untouched)
+    const { error, errors } = await use(async (phone, state) => {
+      await phone.setLocation(CHICAGO)
+      await phone.setLocation(SPRINGFIELD)
+      // Google Play services has restarted and heard neither of them.
+      state.remembered = null
+      phone.reportLocation()
+      assert.equal(state.remembered, '39.7817,-89.6501')
+    })
+    assert.equal(error, undefined)
+    assert.deepEqual(errors, [])
+  })
+
   test('waits for Android to clear a mock position before turning location back on', async () => {
     const { state, errors } = await use(
       async (phone, seen) => {
@@ -204,6 +294,50 @@ describe('what a test changes on an Android phone', () => {
     assert.deepEqual(errors, [])
     assert.equal(state.reEnabledEarly, false)
     assert.deepEqual(state, untouched)
+  })
+
+  test("closes Google's daily warning that location is off before it turns it back on", async () => {
+    const { state, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      {
+        warnings: 'daily',
+      }
+    )
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, { ...untouched, warning: 'closed' })
+  })
+
+  for (const [when, options] of [
+    ['it came less than a day ago', { warnings: 'daily', warnedAt: NOW_MS - DAY_MS + 1 }],
+    ['Google Play services is not ready to warn', { warnings: 'not ready' }],
+  ])
+    test(`waits for no warning when ${when}`, async () => {
+      const { waited, errors } = await use(
+        (phone) => phone.setLocation(CHICAGO),
+        undefined,
+        options
+      )
+      assert.deepEqual(errors, [])
+      assert.equal(waited, 0)
+    })
+
+  test('fails when BACK leaves the warning open', async () => {
+    const { errors } = await use((phone) => phone.setLocation(CHICAGO), undefined, {
+      warnings: 'stuck',
+    })
+    assert.match(errors.join(), /location_warning_not_closed/)
+  })
+
+  test('goes on when a warning that is due does not open', async () => {
+    const { state, waited, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      { warnings: 'silent' }
+    )
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+    assert.equal(waited, 5_000)
   })
 
   test('still restores location and fails when a mock position never clears', async () => {
@@ -234,6 +368,66 @@ describe('where the Android keyboard starts', () => {
   test('is unknown while it is closed', () => {
     assert.equal(top(`${source('[0,1517][1080,2400]', false)}\n${bar}`), undefined)
     assert.equal(top(bar), undefined)
+  })
+})
+
+describe('a screen that opens over the app', () => {
+  const APP = 'com.example.app'
+  const QUESTION = 'com.android.permissioncontroller/.GrantPermissionsActivity'
+  /** What `dumpsys input` says: the window with the focus, then the windows from top to bottom. */
+  const input = (focused, windows) =>
+    [
+      '  FocusedWindows:',
+      focused ? `    displayId=0, name='1 ${focused}'` : '    <none>',
+      '    Windows:',
+      ...Object.entries(windows).map(
+        ([name, region], at) =>
+          `      ${at}: name=1 ${name}, id=${at}, inputConfig=0x0, frame=[0,0][9,9], touchableRegion=${region}, ownerPid=1`
+      ),
+    ].join('\n')
+  const app = { [`${APP}/.MainActivity`]: '[0,0][1080,2400]' }
+  /** Waits on a phone that gives these answers one after another, and the last one from then on. */
+  async function wait(...answers) {
+    let clock = 0
+    const phone = androidPhone(
+      () => (answers.length > 1 ? answers.shift() : answers[0]),
+      [],
+      { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
+    )
+    await phone.waitForTouch()
+    return answers.length
+  }
+
+  test('is ready once its own window takes touches', async () => {
+    const left = await wait(
+      // Its elements are in the tree already, and a touch still goes to the app below.
+      input(`${APP}/.MainActivity`, { [QUESTION]: '<empty>', ...app }),
+      input(undefined, { [QUESTION]: '<empty>', ...app }),
+      input(QUESTION, { [QUESTION]: '<empty>', ...app }),
+      input(QUESTION, { [QUESTION]: '[0,0][1080,2400]', ...app })
+    )
+    assert.equal(left, 1)
+  })
+
+  test('fails when its window never takes touches', async () => {
+    const never = input(QUESTION, { [QUESTION]: '<empty>', ...app })
+    await assert.rejects(wait(never), /takes_no_touches/)
+  })
+
+  test('fails when only the app is there', async () => {
+    await assert.rejects(wait(input(`${APP}/.MainActivity`, app)), /takes_no_touches/)
+  })
+
+  test('keeps waiting while the input dump has nothing to show', async () => {
+    let clock = 0
+    // The command runs in a real shell, as on the phone, over a dump with no matching line.
+    const phone = androidPhone(
+      (_shell, command) =>
+        execFileSync('sh', ['-c', `dumpsys() { :; }\n${command}`], { encoding: 'utf8' }),
+      [],
+      { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
+    )
+    await assert.rejects(phone.waitForTouch(), /takes_no_touches/)
   })
 })
 

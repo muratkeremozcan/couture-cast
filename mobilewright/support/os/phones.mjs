@@ -12,18 +12,29 @@ const CHROME = 'com.android.chrome'
 /** Chrome reads its switches here when it is the debug app. */
 const CHROME_SWITCHES = '/data/local/tmp/chrome-command-line'
 
+const PLAY_LOCATION =
+  'com.google.android.gms/com.google.android.location.internal.GoogleLocationManagerService'
+
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * @param {(...args: string[]) => string} adb
  * @param {Undo} undo
- * @param {{ clearTimeoutMs?: number, clearIntervalMs?: number, pause?: (ms: number) => Promise<void>, now?: () => number }} [timing]
+ * @param {{ app?: string, clearTimeoutMs?: number, clearIntervalMs?: number, touchTimeoutMs?: number, googleTimeoutMs?: number, pause?: (ms: number) => Promise<void>, now?: () => number }} [options] `app` is the bundle ID of the app under test
  */
 export function androidPhone(
   adb,
   undo,
-  { clearTimeoutMs = 5_000, clearIntervalMs = 100, pause = delay, now = Date.now } = {}
+  {
+    app = '',
+    clearTimeoutMs = 5_000,
+    clearIntervalMs = 100,
+    touchTimeoutMs = 15_000,
+    googleTimeoutMs = 60_000,
+    pause = delay,
+    now = Date.now,
+  } = {}
 ) {
   const shell = (command) => adb('shell', command)
   const scan = () =>
@@ -41,22 +52,74 @@ export function androidPhone(
   const locationOff = () => shell('cmd location set-location-enabled false')
   const locationOn = () => shell('cmd location set-location-enabled true')
   const hasMockLocation = () => /last location=.* mock\]/.test(shell('dumpsys location'))
+  /** Reads the phone until the answer is yes or the time is up. Returns the last answer. */
+  const until = async (answer, timeoutMs = clearTimeoutMs) => {
+    const deadline = now() + timeoutMs
+    while (!answer()) {
+      if (now() >= deadline) return false
+      await pause(clearIntervalMs)
+    }
+    return true
+  }
+  const googleLocation = () => shell(`dumpsys activity service ${PLAY_LOCATION}`)
+  /** On a slow phone Android restarts Google Play services, which then hears of no position. */
+  const googleReady = async () => {
+    if (!shell('pm list packages com.google.android.gms').includes(':')) return
+    const listens = () => /enabled providers=\[[^\]]*\bgps\b/.test(googleLocation())
+    if (!(await until(listens, googleTimeoutMs)))
+      throw new Error('google_location_not_ready')
+  }
+  /**
+   * Google Play services warns once a day that location is off, in a window over every app. Its state
+   * says when it did so last. Before it is ready it has no `backoff` and does not warn.
+   */
+  const warningDue = () => {
+    const state = googleLocation()
+    const ms = (name) => Number(state.match(`lowd ${name} ms: (\\d+)`)?.[1] ?? 0)
+    const backoff = ms('backoff duration')
+    if (!backoff) return false
+    return ms('displayed time') + backoff <= Number(shell('date +%s')) * 1000
+  }
+  const warningOpen = () =>
+    /mCurrentFocus=.*LocationOffWarningActivity/.test(shell('dumpsys window'))
+  /** Whether the window with the focus belongs to another app and has an area that takes touches. */
+  const otherWindowTakesTouches = () => {
+    const input = shell(
+      'dumpsys input | grep -E "^ +(displayId=0|[0-9]+:.* touchableRegion=)" || true'
+    )
+    const name = input.match(/displayId=0, name='([0-9a-f]+ [^']+)'/)?.[1]
+    if (!name || name.includes(` ${app}/`)) return false
+    return new RegExp(`: name=${escaped(name)}, .*touchableRegion=\\[`).test(input)
+  }
   /** Turning location off clears the cached mock position asynchronously in LocationManagerService. */
   const clearLocation = async () => {
+    const due = warningDue()
     locationOff()
-    const deadline = now() + clearTimeoutMs
-    while (hasMockLocation() && now() < deadline) await pause(clearIntervalMs)
+    await until(() => !hasMockLocation())
+    if (!due) return
+    // The warning opens a moment after the switch. Left alone, it would cover a later step.
+    if (!(await until(warningOpen))) return
+    shell('input keyevent BACK')
+    if (!(await until(() => !warningOpen())))
+      throw new Error('location_warning_not_closed')
   }
-  let placed = false
+  /** @type {Position | undefined} */
+  let position
+  const report = (name) =>
+    provider(
+      'set-test-provider-location',
+      name,
+      `--location ${position.latitude},${position.longitude} --accuracy 100`
+    )
   return {
-    /** @param {Position} position */
-    async setLocation({ latitude, longitude }) {
-      if (placed) {
+    /** @param {Position} next */
+    async setLocation(next) {
+      await googleReady()
+      if (position) {
         // Google Play services keeps the last position until location goes off.
         await clearLocation()
         locationOn()
       } else {
-        placed = true
         undo.push(() => {
           if (hasMockLocation()) throw new Error('position_not_removed')
         })
@@ -67,16 +130,17 @@ export function androidPhone(
         )
         shell('appops set com.android.shell android:mock_location allow')
       }
+      position = next
       for (const name of providers) {
         undo.push(() => provider('remove-test-provider', name))
         provider('add-test-provider', name)
         provider('set-test-provider-enabled', name, 'true')
-        provider(
-          'set-test-provider-location',
-          name,
-          `--location ${latitude},${longitude} --accuracy 100`
-        )
+        report(name)
       }
+    },
+    /** A phone with a GPS reports its position again and again, and a mock one only when asked. */
+    reportLocation() {
+      if (position) providers.forEach(report)
     },
     allowLocationInSettings() {
       throw new Error('Android asks again after a refusal: use answerPermission()')
@@ -114,6 +178,14 @@ export function androidPhone(
       shell(`echo 'chrome --disable-fre --no-first-run' > ${CHROME_SWITCHES}`)
       shell(`am set-debug-app --persistent ${CHROME}`)
       stop()
+    },
+    /**
+     * Android lists the elements of a new window before it has drawn its first frame. Until then the
+     * window takes no touches, and a tap goes to the app below without an error.
+     */
+    async waitForTouch() {
+      if (!(await until(otherWindowTakesTouches, touchTimeoutMs)))
+        throw new Error('other_screen_takes_no_touches')
     },
     keyboardTop() {
       const frame = /type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]* visible=true/.exec(
@@ -157,8 +229,11 @@ export function iosPhone(simctl, device, undo) {
         `^Photo, ${part({ month: 'long' })} 0?${taken.getDate()},(?: ${taken.getFullYear()},)? ${time}$`
       )
     },
+    // The simulator keeps its position.
+    reportLocation: () => undefined,
     // Safari shows no welcome.
     readyBrowser: () => undefined,
+    waitForTouch: () => Promise.resolve(),
     keyboardTop: () => undefined,
   }
 }

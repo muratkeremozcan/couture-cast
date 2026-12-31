@@ -18740,6 +18740,13 @@ Key takeaways:
 - State what is on screen before a link opens. Without that, a link that does nothing can pass.
 - The element tree does not know about the keyboard. A button under it reads as visible, and the touch
   lands on a key. A test that closes the keyboard first would have hidden that fault in the app.
+- Take the picture of a failure before the phone is put back. The first picture of a flaky test showed a
+  Google window that its own cleanup had opened. The real cause was a keyboard that had crashed.
+- A button in the element tree is not always ready for a tap. Android lists the elements of a new window
+  before its first frame is drawn. On a slow phone that took more than two seconds, and the tap on
+  "While using the app" went to the app below. Wait for the state that the phone itself reports.
+- Three causes can look like one flaky test: a crashed keyboard, text typed before the focus had moved,
+  and a tap on the last visible line of a button. Each one got its own fix and its own test.
 - Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
 
 Story/Task mapping:
@@ -18779,6 +18786,8 @@ Tests that cover this step:
 - [deep-link-handling.spec.ts](../../mobilewright/tests/links/deep-link-handling.spec.ts) covers links
   into the open and the closed app, a link that is not valid, and the in-app browser.
 - [picture.test.mjs](../../mobilewright/support/os/picture.test.mjs) covers the picture comparison.
+- [text.test.mjs](../../mobilewright/support/actions/text.test.mjs) covers typing while another field has
+  the focus.
 - [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) covers putting the phone back, also
   after a command that fails.
 - [system-screens.test.mjs](../../mobilewright/support/os/system-screens.test.mjs) covers the questions
