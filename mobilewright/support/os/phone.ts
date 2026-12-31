@@ -17,6 +17,11 @@ export interface Phone {
    */
   setLocation: (position: Position) => Promise<void>
   /**
+   * Reports the position of `setLocation` once more. On a slow phone Android restarts Google Play
+   * services, and a position reported in that moment is lost.
+   */
+  reportLocation: () => void
+  /**
    * Allows the app to read the position, as a member does in Settings. For iOS only, which asks a
    * member once and never again. The app sees it at its next start.
    */
@@ -61,6 +66,7 @@ export const test = base.extend<{ phone: Phone }>({
 
     await use({
       setLocation: (position) => system.setLocation(position),
+      reportLocation: () => system.reportLocation(),
       allowLocationInSettings: (bundleId) => system.allowLocationInSettings(bundleId),
       addPhoto(png) {
         const name = `cc-known-${randomUUID()}.png`

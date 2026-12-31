@@ -6,13 +6,15 @@ import type { Phone } from './phone'
 
 export interface PhoneScreens {
   screen: Screen
-  phone: Pick<Phone, 'waitForTouch'>
+  phone: Pick<Phone, 'waitForTouch' | 'reportLocation'>
 }
 
 /** The system photo picker is another app, and its first start on a new phone is slow. */
 const PICKER_OPENS_MS = 30_000
 /** A cold start of the app, or a slow first position. */
 const RESULT_MS = 30_000
+/** Between two looks at the screen. */
+const POLL_MS = 250
 /** The in-app browser is another app too. */
 const BROWSER_OPENS_MS = 30_000
 /** A slow phone needs seconds to close a question. */
@@ -57,21 +59,30 @@ async function expectAfterQuestion(
   phone: PhoneScreens['phone'],
   result: Locator,
   question: Locator,
-  answer: Locator
+  answer: Locator,
+  meanwhile?: () => void
 ) {
-  await expect(result.or(question), 'the result, or the question before it').toBeVisible({
-    timeout: RESULT_MS,
-  })
+  const appears = async (locator: Locator, name: string) => {
+    const deadline = Date.now() + RESULT_MS
+    while (meanwhile && !(await locator.isVisible()) && Date.now() < deadline) {
+      meanwhile()
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+    }
+    await expect(locator, name).toBeVisible({
+      timeout: Math.max(POLL_MS, deadline - Date.now()),
+    })
+  }
+  await appears(result.or(question), 'the result, or the question before it')
   if (await question.isVisible()) {
     await phone.waitForTouch()
     await answer.tap()
   }
-  await expect(result).toBeVisible({ timeout: RESULT_MS })
+  await appears(result, 'the result')
 }
 
 /**
  * Waits for what a position brings to the screen. Google Play services may first ask to turn on
- * Location Accuracy, which the app needs to get a position.
+ * Location Accuracy, which the app needs to get a position. The phone reports its position until then.
  */
 export const expectAfterPosition = ({ screen, phone }: PhoneScreens, result: Locator) =>
   expectAfterQuestion(
@@ -80,7 +91,8 @@ export const expectAfterPosition = ({ screen, phone }: PhoneScreens, result: Loc
     screen
       .getByTestId('com.google.android.gms:id/message')
       .filter({ hasText: /Location Accuracy/ }),
-    screen.getByRole('button', { name: 'Turn on' })
+    screen.getByRole('button', { name: 'Turn on' }),
+    () => phone.reportLocation()
   )
 
 /** Opens a link in the app's own scheme and waits for its result. iOS may first ask to open it. */

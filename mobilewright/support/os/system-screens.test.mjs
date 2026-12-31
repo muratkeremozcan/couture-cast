@@ -75,7 +75,8 @@ function phone(first, next = {}) {
     return Promise.resolve()
   }
   const screen = new Screen(driver, { timeout: 500 })
-  return { screen, phone: { waitForTouch }, taps }
+  const show = (next) => (nodes = next)
+  return { screen, phone: { waitForTouch, reportLocation: () => undefined }, taps, show }
 }
 const done = () => Promise.resolve()
 
@@ -148,6 +149,20 @@ test('a position turns on Location Accuracy when Google asks for it', async () =
   )
   await expectAfterPosition(context, context.screen.getByTestId('place'))
   assert.deepEqual(taps, ['Turn on'])
+})
+
+test('a position that Google missed is reported until the result comes', async () => {
+  const { taps, ...context } = phone([])
+  let reports = 0
+  const reportLocation = () => {
+    if (++reports === 3) context.show([node('StaticText', 'Chicago', 'place')])
+  }
+  await expectAfterPosition(
+    { ...context, phone: { ...context.phone, reportLocation } },
+    context.screen.getByTestId('place')
+  )
+  assert.equal(reports, 3)
+  assert.deepEqual(taps, [])
 })
 
 test('the in-app browser is closed at the host it opened', async () => {

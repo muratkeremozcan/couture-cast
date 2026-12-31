@@ -13,7 +13,7 @@ const NOW_MS = Date.UTC(2027, 0, 2)
 /** Enough of an Android phone to see what a test leaves on it. `fail` makes one command fail. */
 function fakeAndroid(
   fail = () => false,
-  { clearAfterReads = 0, warnings = 'none', warnedAt = 0 } = {}
+  { clearAfterReads = 0, warnings = 'none', warnedAt = 0, startsAfter = 0 } = {}
 ) {
   const state = {
     mockAllowed: false,
@@ -28,6 +28,8 @@ function fakeAndroid(
     switches: null,
     debugApp: null,
   }
+  /** How often the state of Google's location service was read. */
+  let serviceReads = 0
   /** Play services decides on its warning a moment after location goes off, and only then. */
   const play = { warnedAt, readsUntilWarning: Number.POSITIVE_INFINITY }
   const warningDue = () => warnings !== 'none' && play.warnedAt + DAY_MS <= NOW_MS
@@ -44,6 +46,7 @@ function fakeAndroid(
         if (command === 'add-test-provider') state.providers[name] = null
         if (position) {
           state.providers[name] = position
+          if (serviceReads < startsAfter) state.missed = true
           // Play services keeps the first position it gets until location goes off.
           state.remembered ??= position
         }
@@ -65,10 +68,16 @@ function fakeAndroid(
     [/^date \+%s$/, () => NOW_MS / 1000],
     [
       /^dumpsys activity service com\.google\.android\.gms\//,
-      () =>
-        warnings === 'none'
-          ? 'No services match'
-          : `lowd displayed time ms: ${play.warnedAt}\n lowd backoff duration ms: ${warnings === 'not ready' ? 0 : DAY_MS}`,
+      () => {
+        serviceReads += 1
+        if (warnings === 'none' || serviceReads <= startsAfter) return 'No services match'
+        const backoff = warnings === 'not ready' ? 0 : DAY_MS
+        return `enabled providers=[fused, gps, passive] (cached)\n lowd displayed time ms: ${play.warnedAt}\n lowd backoff duration ms: ${backoff}`
+      },
+    ],
+    [
+      /^pm list packages com\.google\.android\.gms$/,
+      () => (warnings === 'none' ? '' : 'package:com.google.android.gms'),
     ],
     [
       /^dumpsys window$/,
@@ -227,6 +236,48 @@ describe('what a test changes on an Android phone', () => {
     })
     assert.deepEqual(errors, [])
     assert.deepEqual(state, untouched)
+  })
+
+  test('sets no position before Google Play services can hear it', async () => {
+    const starting = { warnings: 'daily', warnedAt: NOW_MS, startsAfter: 30 }
+    const { state, error, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      starting
+    )
+    assert.equal(error, undefined)
+    assert.deepEqual(errors, [])
+    assert.equal(state.missed, undefined)
+  })
+
+  test('fails when Google Play services never starts, and changes nothing', async () => {
+    const { state, error, errors } = await use(
+      (phone) => phone.setLocation(CHICAGO),
+      undefined,
+      { warnings: 'daily', startsAfter: Number.POSITIVE_INFINITY }
+    )
+    assert.match(String(error), /google_location_not_ready/)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(state, untouched)
+  })
+
+  test('reports the last position again, and none before there is one', async () => {
+    const { state } = await use((phone, state) => {
+      phone.reportLocation()
+      assert.deepEqual(state.providers, {})
+      return Promise.resolve()
+    })
+    assert.deepEqual(state, untouched)
+    const { error, errors } = await use(async (phone, state) => {
+      await phone.setLocation(CHICAGO)
+      await phone.setLocation(SPRINGFIELD)
+      // Google Play services has restarted and heard neither of them.
+      state.remembered = null
+      phone.reportLocation()
+      assert.equal(state.remembered, '39.7817,-89.6501')
+    })
+    assert.equal(error, undefined)
+    assert.deepEqual(errors, [])
   })
 
   test('waits for Android to clear a mock position before turning location back on', async () => {

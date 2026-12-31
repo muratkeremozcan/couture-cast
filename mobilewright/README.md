@@ -107,7 +107,8 @@ test(
   iOS, use `scrollDownTo`.
 - `scrollIntoViewIfNeeded()` also accepts one line of an element at the edge of its page, and a tap on
   that line hits nothing. Before a tap at the top or end of a page, use `scrollWhole`.
-- `fill()` types into whatever has the focus. When another field has it, use `fillFocused`.
+- `fill()` types into whatever has the focus, which can still be another field or none. Use
+  `fillFocused`.
 - Animations are off on every device, and Android's spell checker is off, because it crashes Google's
   keyboard on the emulator. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
@@ -122,6 +123,10 @@ phone's own screens. They are in `support/os/system-screens.ts`.
 Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
 the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
 yourself before you tap another screen of the phone.
+
+On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
+waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
+there, as a real GPS does.
 
 | You need                      | Use                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
