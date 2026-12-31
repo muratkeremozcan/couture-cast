@@ -223,6 +223,8 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
 - [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
 - [Step 135](#step-135-mobilewright-on-a-hosted-mac) records CC-10.5, the proof run of the iOS specs on a hosted Mac.
+- [Step 136](#step-136-debug-client-share-sheet-and-image-export) records CC-10.6, one script connection for the debug app, and the share card export.
+- [Step 137](#step-137-pictures-of-the-smallest-phone) records CC-10.7, twelve approved pictures and the largest text on the smallest phone.
 - [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
@@ -18742,12 +18744,16 @@ Key takeaways:
   lands on a key. A test that closes the keyboard first would have hidden that fault in the app.
 - Take the picture of a failure before the phone is put back. The first picture of a flaky test showed a
   Google window that its own cleanup had opened. The real cause was a keyboard that had crashed.
-- A button in the element tree is not always ready for a tap. Android lists the elements of a new window
-  before its first frame is drawn. On a slow phone that took more than two seconds, and the tap on
-  "While using the app" went to the app below. Wait for the state that the phone itself reports.
+- Read a place right before you tap it. A permission question that opens while the keyboard closes sits
+  377 pixels higher for a moment. The tap on "While using the app" went to the old place and hit the map
+  in the question. Wait until the keyboard is gone, then read the question.
+- A fix needs a proof that the old code fails the same way. The first fix for this lost tap waited for a
+  window that takes touches. That was a real gap, and the tap was still lost for the other reason.
 - Three causes can look like one flaky test: a crashed keyboard, text typed before the focus had moved,
   and a tap on the last visible line of a button. Each one got its own fix and its own test.
 - Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
+- Never block a test that holds a connection. A slow photo scan ran in `execFileSync`, so the test could
+  not answer mobilecli's sign-of-life question, and mobilecli hung up. The app was fine.
 
 Story/Task mapping:
 
@@ -18790,6 +18796,8 @@ Tests that cover this step:
   the focus.
 - [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) covers putting the phone back, also
   after a command that fails.
+- [command.test.mjs](../../mobilewright/support/os/command.test.mjs) covers a slow phone command that
+  leaves the test free.
 - [system-screens.test.mjs](../../mobilewright/support/os/system-screens.test.mjs) covers the questions
   the phone asks once.
 - [locations-screen.keyboard.test.tsx](../../apps/mobile/src/features/locations/locations-screen.keyboard.test.tsx)
@@ -18924,6 +18932,80 @@ Tests that cover this step:
   the development link and the answered dialogs.
 - [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers opening, closing
   and choosing in the share sheet.
+
+## Step 137: Pictures of the smallest phone
+
+User/business impact:
+
+A change that moves the shell, breaks dark mode or hides a control behind large text shows up before a
+member with a small phone sees it.
+
+Key takeaways:
+
+- Run on the smallest phone you support. The first run there found that the keyboard covered "Verify
+  code" and the sign-in screen did not scroll. The larger phone never showed it. Five more forms had the
+  same fault, and one of them asks a guardian for consent.
+- Read what a pixel limit can miss. With a limit of 1%, a storm warning that moves by 24 px fails and a
+  Sign out button that moves by 24 px passes. A position that matters gets its own assertion. A small
+  picture that matters gets a close-up with the same limit of its own.
+- Swap two approved pictures and see the comparison fail. Today with and without the photo of the top
+  passed as each other until the close-up.
+- Take a picture when two in a row are the same. A fixed wait is too short on one machine and too long
+  on another.
+- Set up the phone before the app's first launch, and put it back after the device is released. A
+  failure picture then still shows the phone as the test left it.
+- List the way back before the first change. A test that throws, and a setup that fails halfway, leave
+  the same phone as a test that passes.
+- An element tree cuts an element off where its page ends. "Above the tab bar" can be true for a button
+  that shows only its top edge, so ask for the whole of it.
+- Change a setting the way a member does. Android tells an app its new text size when the app comes back
+  to the front.
+- A fixture that knows one test token does not know the token of an app that signs in itself. Compare
+  the user the token names.
+
+Story/Task mapping:
+
+Story CC-10.7.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.7.
+
+Sequence to follow:
+
+1. Read "Compare the screen with an approved picture" in the
+   [Mobilewright README](../../mobilewright/README.md).
+2. Open the twelve pictures in `mobilewright/snapshots/shell-visual/`.
+3. Read `smallPhone` in `small-phone.mjs`: the way back comes first, then the changes.
+4. Read `fixtures.ts`: the phone, the fixed Today and the pictures.
+5. Run `node --test mobilewright/support/visual/pictures.test.mjs`. It moves one element by 24 px and
+   swaps pictures, and expects the comparison to name the picture.
+
+Task owner map:
+
+- The journeys: [shell-visual-snapshots.spec.ts](../../mobilewright/tests/visual/shell-visual-snapshots.spec.ts).
+- The phone and its way back: [small-phone.mjs](../../mobilewright/support/visual/small-phone.mjs).
+- The fixtures: [fixtures.ts](../../mobilewright/support/visual/fixtures.ts).
+- The fixed Today: [today-visual-fixtures.mjs](../../scripts/lib/today-visual-fixtures.mjs).
+- The comparison, shared with the Maestro flow:
+  [compare-native.mjs](../../scripts/visual-baselines/compare-native.mjs).
+- The keyboard on a form: [keyboard-scroll.tsx](../../apps/mobile/components/keyboard-scroll.tsx), used by
+  sign-in, guardian acceptance, the last signup step, account deletion, notification settings and the
+  guest age check.
+
+Tests that cover this step:
+
+- [pictures.test.mjs](../../mobilewright/support/visual/pictures.test.mjs) plants a moved element, a wrong
+  theme and a wrong Today.
+- [small-phone.test.mjs](../../mobilewright/support/visual/small-phone.test.mjs) covers the way back when
+  a command or the setup fails.
+- [today-visual-fixtures.test.mjs](../../scripts/lib/today-visual-fixtures.test.mjs) covers the fixed
+  Today for both runners.
+- [scroll.test.mjs](../../mobilewright/support/actions/scroll.test.mjs) covers a button past the end of a
+  form while the keyboard is open.
+- [signin-keyboard.test.tsx](../../apps/mobile/src/screens/signin-keyboard.test.tsx) covers the sign-in
+  screen itself. The other forms use the same check,
+  [keyboard-scroll.tsx](../../apps/mobile/src/test-utils/keyboard-scroll.tsx), in their own tests.
 
 ## Step 138: A sharded Mobilewright lane with burn-in
 

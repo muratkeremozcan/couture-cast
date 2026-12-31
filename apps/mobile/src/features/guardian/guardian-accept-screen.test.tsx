@@ -14,6 +14,10 @@ vi.mock('@/src/lib/native-session', async (importOriginal) => ({
   requestNativeOtp: auth.request,
   verifyNativeOtp: auth.verify,
 }))
+vi.mock('@/components/keyboard-scroll', async (original) =>
+  (await import('@/src/test-utils/keyboard-scroll.js')).marked(await original())
+)
+import { expectReachableWithKeyboard } from '@/src/test-utils/keyboard-scroll'
 import { NativeSignInError } from '@/src/lib/native-signin-error'
 import { GuardianAcceptScreen } from './guardian-accept-screen'
 
@@ -162,5 +166,24 @@ describe('GuardianAcceptScreen', () => {
     )
     expect(screen.queryByTestId('guardian-accept-submit')).toBeNull()
     expect(acceptInvitation).not.toHaveBeenCalled()
+  })
+
+  it('keeps the email, the code and the button reachable while the keyboard is open', async () => {
+    render(
+      <GuardianAcceptScreen
+        token="signed-token"
+        acceptInvitation={vi.fn()}
+        readSession={() => Promise.resolve(null)}
+      />
+    )
+    const email = await screen.findByTestId('signin-email-input')
+    expectReachableWithKeyboard(email, screen.getByTestId('signin-submit'))
+
+    fireEvent.change(email, { target: { value: 'guardian1@example.com' } })
+    fireEvent.click(screen.getByTestId('signin-submit'))
+    expectReachableWithKeyboard(
+      await screen.findByTestId('signin-code-input'),
+      screen.getByTestId('signin-submit')
+    )
   })
 })

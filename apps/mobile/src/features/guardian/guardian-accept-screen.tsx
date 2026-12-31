@@ -5,6 +5,7 @@ import type {
   GuardianInvitationAcceptInput,
   GuardianInvitationAcceptResponse,
 } from '@couture/api-client/contracts/http'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { createSchemeStyles, Text, View } from '@/components/themed'
 import { acceptGuardianInvitationFromMobile } from '@/src/lib/guardian'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
@@ -97,7 +98,7 @@ export function GuardianAcceptScreen({
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardScroll style={styles.page} contentContainerStyle={styles.container}>
       <Text style={styles.eyebrow}>{t('guardian.accept.title')}</Text>
       <Text style={styles.title} accessibilityRole="header">
         {t('guardian.accept.heading')}
@@ -180,14 +181,14 @@ export function GuardianAcceptScreen({
           </Pressable>
         </>
       ) : null}
-    </View>
+    </KeyboardScroll>
   )
 }
 
 // Story CC-7.9 D2, D3: colors follow the OS scheme; Accept is the screen's main action.
 const useStyles = createSchemeStyles((colors) => ({
+  page: { backgroundColor: colors.page },
   container: {
-    flex: 1,
     paddingHorizontal: 24,
     paddingVertical: 32,
     gap: 12,

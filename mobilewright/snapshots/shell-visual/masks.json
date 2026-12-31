@@ -1,0 +1,53 @@
+{
+  "_comment": "CC-7.9 native snapshot masks: regions that change every run by design, ignored by scripts/visual-baselines/compare-native.mjs in both schemes. Pixels on the 720 x 1280 small_phone capture: [x, y, width, height]. Keep each one as small as what it covers.",
+  "home": [
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator: a tab's scroll view flashes it on show or scroll restore and it fades on its own clock, so a capture may or may not hold it (CI 40ee2f90 light-profile, dark-community)"
+    }
+  ],
+  "home-empty-closet": [
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator can fade between capture frames"
+    }
+  ],
+  "home-missing-photo": [
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator can fade between capture frames"
+    }
+  ],
+  "wardrobe": [
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator: a tab's scroll view flashes it on show or scroll restore and it fades on its own clock, so a capture may or may not hold it (CI 40ee2f90 light-profile, dark-community)"
+    }
+  ],
+  "community": [
+    {
+      "rect": [140, 566, 450, 52],
+      "reason": "spotlight author alias: Style Explorer <8 hex of a seeded user id>, new each run (CC-7.11: New post moved into the top bar, so the Spotlight sits 270 px higher)"
+    },
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator: a tab's scroll view flashes it on show or scroll restore and it fades on its own clock, so a capture may or may not hold it (CI 40ee2f90 light-profile, dark-community)"
+    }
+  ],
+  "profile": [
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator: a tab's scroll view flashes it on show or scroll restore and it fades on its own clock, so a capture may or may not hold it (CI 40ee2f90 light-profile, dark-community)"
+    }
+  ],
+  "looks": [
+    {
+      "rect": [40, 814, 220, 36],
+      "reason": "CC-7.12 Saved tile state line: Saved <date> of the capsule run-maestro seeds at capture (Saved Nov 26 on 7194a7ca), new each day. The tile, its name and the collage stay compared"
+    },
+    {
+      "rect": [704, 160, 16, 960],
+      "reason": "Android scroll indicator: a tab's scroll view flashes it on show or scroll restore and it fades on its own clock, so a capture may or may not hold it (CI 40ee2f90 light-profile, dark-community)"
+    }
+  ]
+}

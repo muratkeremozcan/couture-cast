@@ -31,15 +31,13 @@ export async function answerPermission(
   ask: () => Promise<void>,
   { timeout = QUESTION_CLOSES_MS } = {}
 ) {
-  const asked = screen.waitForEvent('dialog', { timeout: 15_000 })
-  // The step can fail first. Its error is the one to report.
-  asked.catch(() => undefined)
   await ask()
-  const dialog = await asked
+  // The dialog keeps the places its buttons had when it was read, so it is read once it stands still.
+  await phone.waitForTouch()
+  const dialog = await screen.waitForEvent('dialog', { timeout: 15_000 })
   expect(dialog.type(), 'the phone asks for a permission').toBe('permission')
   // iOS asks in the title, Android in the message.
   expect(`${dialog.title()} ${dialog.message()}`).toMatch(question)
-  await phone.waitForTouch()
   if (answer === 'deny') await dialog.dismiss()
   // iOS lists each button of this question twice, and `accept()` then picks the wrong one.
   else if (dialog.buttons().includes('Allow Full Access'))
@@ -60,12 +58,12 @@ async function expectAfterQuestion(
   result: Locator,
   question: Locator,
   answer: Locator,
-  meanwhile?: () => void
+  meanwhile?: () => Promise<void>
 ) {
   const appears = async (locator: Locator, name: string) => {
     const deadline = Date.now() + RESULT_MS
     while (meanwhile && !(await locator.isVisible()) && Date.now() < deadline) {
-      meanwhile()
+      await meanwhile()
       await new Promise((resolve) => setTimeout(resolve, POLL_MS))
     }
     await expect(locator, name).toBeVisible({

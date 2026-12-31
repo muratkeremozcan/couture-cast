@@ -1,12 +1,13 @@
 // What a share card left on the phone: the saved picture, the app's cache, and what another app got.
 // Learning path Step 136: Debug client, share sheet and image export.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-136-debug-client-share-sheet-and-image-export
-import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { promisify } from 'node:util'
 import { validateShareCardPng } from '@couture/api-client'
-import { assertShareCardCacheEmpty } from '../../scripts/lib/share-card-cache.mjs'
+import {
+  assertCacheListingEmpty,
+  cacheListingCommand,
+} from '../../scripts/lib/share-card-cache.mjs'
 import {
   readSavedCards,
   releaseSavedDigest,
@@ -17,6 +18,7 @@ import {
   SHARE_RECEIVER_PACKAGE,
 } from '../../scripts/lib/story69-share-sheet.mjs'
 import { attemptAll } from '../support/attempts.mjs'
+import { run } from '../support/os/command.mjs'
 import { poll } from '../support/poll.mjs'
 
 const LIBRARY = 'content://media/external/images/media'
@@ -44,32 +46,20 @@ export const approvedCard = (directory) =>
   releaseSavedDigest(readSavedCards(path.join(directory, SAVED_CARDS_FILE)).slice(-1))
 
 /**
- * Runs one adb command and throws when it fails. The plain call leaves the script free to answer
- * the driver, which hangs up on a script that stays blocked. `sync` is for one short command.
- * @typedef {((...args: string[]) => Promise<Buffer>) & { sync: (...args: string[]) => Buffer }} Adb
+ * Runs one adb command, resolves with what it printed and throws when it fails. The script stays free
+ * to answer the driver, which hangs up on one that is blocked.
+ * @typedef {(...args: string[]) => Promise<Buffer>} Adb
  */
 
 /** @param {string} serial @returns {Adb} */
-export function adbFor(serial) {
-  const command = (args) => ['-s', serial, ...args]
-  const limits = { timeout: 60_000, maxBuffer: 30 * 1024 * 1024 }
-  return Object.assign(
-    async (...args) => {
-      const { stdout } = await promisify(execFile)('adb', command(args), {
-        ...limits,
-        encoding: 'buffer',
-      })
-      return stdout
-    },
-    {
-      sync: (...args) =>
-        execFileSync('adb', command(args), {
-          ...limits,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }),
-    }
-  )
-}
+export const adbFor =
+  (serial) =>
+  (...args) =>
+    run('adb', ['-s', serial, ...args], {
+      encoding: 'buffer',
+      timeout: 60_000,
+      maxBuffer: 30 * 1024 * 1024,
+    })
 
 /** Every picture in the phone's library, by path. @param {Adb} adb @returns {Promise<string[]>} */
 export async function libraryPictures(adb) {
@@ -96,11 +86,9 @@ export async function verifySavedCard(adb, { before, digest, appId, release }) {
   const [file] = added
   if (!SAVED_CARD.test(file)) throw new Error('saved_card_unknown_name')
   expectCard('saved_card', await adb('exec-out', 'cat', file), digest)
-  assertShareCardCacheEmpty({
-    shell: (...args) => adb.sync('shell', ...args).toString(),
-    appId,
-    release,
-  })
+  const cache = { appId, release }
+  const listing = await adb('shell', ...cacheListingCommand(cache))
+  assertCacheListingEmpty(listing.toString(), cache)
   return file
 }
 

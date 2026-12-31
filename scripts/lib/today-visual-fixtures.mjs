@@ -7,12 +7,27 @@ import { setTimeout } from 'node:timers/promises'
 const route = '/__today_visual/'
 const variants = new Set(['full', 'missing', 'empty'])
 
-/** Only the Android visual shard uses this loopback proxy. Other API traffic is unchanged. */
+/**
+ * Only the Android visual specs use this loopback proxy. Other API traffic is unchanged.
+ *
+ * @param {{
+ *   apiOrigin: string,
+ *   garmentId: string,
+ *   mobileHost?: string,
+ *   mobileOrigin?: string,
+ *   accessToken?: string,
+ *   isMember?: (authorization: string | undefined) => boolean,
+ * }} options `mobileOrigin` is where the app reaches this proxy. Without it the app uses
+ *   `mobileHost` and the proxy's own port. `isMember` decides whose Today is replaced. Without it
+ *   that is the holder of `accessToken`; an app that signs in itself has a token of its own.
+ */
 export async function startTodayVisualFixtures({
   apiOrigin,
-  mobileHost,
-  accessToken,
   garmentId,
+  mobileHost,
+  mobileOrigin,
+  accessToken,
+  isMember = (authorization) => authorization === `Bearer ${accessToken}`,
 }) {
   const photo = readFileSync(
     new URL(
@@ -21,10 +36,9 @@ export async function startTodayVisualFixtures({
     )
   )
   const upstream = new URL(apiOrigin)
-  const bearer = `Bearer ${accessToken}`
   let variant = 'full'
   let missingPhoto = Promise.withResolvers()
-  let mobileOrigin
+  let appOrigin
   async function serveFixtureRoute(request, response, action) {
     if (request.method === 'POST' && variants.has(action)) {
       variant = action
@@ -49,7 +63,7 @@ export async function startTodayVisualFixtures({
   async function serveRitual(request, response, selected) {
     try {
       const actual = await fetch(`${apiOrigin}${request.url}`, {
-        headers: { authorization: bearer },
+        headers: { authorization: request.headers.authorization },
         signal: AbortSignal.timeout(15_000),
       })
       const body = await actual.json()
@@ -79,7 +93,7 @@ export async function startTodayVisualFixtures({
                   id: garmentId,
                   category: 'top',
                   imageAccess: {
-                    url: `${mobileOrigin}${route}${filename}`,
+                    url: `${appOrigin}${route}${filename}`,
                     expiresAt: new Date(Date.now() + 900_000).toISOString(),
                   },
                 },
@@ -99,8 +113,7 @@ export async function startTodayVisualFixtures({
     if (pathname.startsWith(route))
       return serveFixtureRoute(request, response, pathname.slice(route.length))
 
-    const memberRead =
-      request.method === 'GET' && request.headers.authorization === bearer
+    const memberRead = request.method === 'GET' && isMember(request.headers.authorization)
     if (
       memberRead &&
       pathname === '/api/v1/wardrobe/garments' &&
@@ -139,10 +152,10 @@ export async function startTodayVisualFixtures({
     server.listen(0, '127.0.0.1', resolve)
   })
   const { port } = server.address()
-  mobileOrigin = `http://${mobileHost}:${port}`
+  appOrigin = mobileOrigin ?? `http://${mobileHost}:${port}`
   return {
     port,
-    mobileOrigin,
+    mobileOrigin: appOrigin,
     controlUrl: `http://127.0.0.1:${port}${route}`,
     close: async () => {
       server.closeAllConnections()

@@ -45,11 +45,12 @@ Three differences from Playwright on the web:
 | `screens/`         | Steps and checks that belong to one app area                                  |
 | `support/actions/` | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
 | `support/os/`      | The phone around the app: driver, permissions, position, photos, browser      |
+| `support/visual/`  | The small phone, its fixed Today, and the approved pictures                   |
 | `coverage/`        | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`          | Starts the backend and app once, runs the specs, cleans up                    |
 | `ci.sh`            | What each CI emulator runs: the tests the plan gave it                        |
 | `native/`          | Mobilewright in a Node script: one connection, steps, share card checks       |
-| `snapshots/`       | Empty until the pictures arrive                                               |
+| `snapshots/`       | The twelve approved pictures                                                  |
 
 ## Write a spec
 
@@ -113,6 +114,8 @@ test(
   `fillFocused`.
 - Animations are off on every device, and Android's spell checker is off, because it crashes Google's
   keyboard on the emulator. Wait for a state.
+- The Play Store is disabled during a run. On a new phone it updates Google Play services a few minutes
+  after the boot, and that ends Chrome, also in the middle of a test.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -122,32 +125,64 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
-the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
-yourself before you tap another screen of the phone.
+A tap on another app's screen can miss without an error. Until a new window has drawn its first frame,
+the tap goes to the app below. When the window opens while the keyboard closes, it sits higher first and
+moves down once the keyboard is gone. These helpers call `phone.waitForTouch()`, and then read the
+screen they tap. Do the same before you tap another screen of the phone.
 
 On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
 waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
 there, as a real GPS does.
 
-| You need                      | Use                                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------------------- |
-| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                     |
-| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
-| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
-| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                      |
-| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed    |
-| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
-| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                          |
+| You need                      | Use                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                           |
+| The phone at a place          | `await phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
+| A photo from the library      | `await phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                            |
+| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed          |
+| A partner page                | `await phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                                |
 
 - Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
-  Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
+  Android asks once more. iOS does not: use `await phone.allowLocationInSettings(bundleId!)` and start the
   app again.
+- Await every `phone` and `look` call. ESLint fails on one that is not awaited.
+- To run `adb` or `simctl` in a test, use `command` or `run` from `support/os/command.mjs`. A
+  synchronous call such as `execFileSync` blocks the test, and mobilecli hangs up on a test that it
+  cannot reach for 6 seconds. The next step then fails with `WebSocket connection closed (code=1006)`.
+  ESLint fails on that import in the code that tests run.
 - Use `phone.setLocation()` in place of `device.setGeolocation()`. On Android the driver moves the GPS
   alone, and the app's low accuracy request never reads the GPS.
 - The element tree does not know about the keyboard: it calls a covered button visible, and a tap on it
   lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
   A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
+
+## Compare the screen with an approved picture
+
+Specs in `tests/visual/` run on the smallest supported phone, 360 x 640 dp on API 34, in their own
+project. Import `test` from `support/visual/fixtures`. It fixes the status bar at 12:00 until the text
+size changes, and shows the same Today at any hour. When the test ends, passed or failed, it puts back
+the theme, text size, status bar, app data and API address.
+
+- `pictures.take('light-home')` saves the screen once it stands still. Each name works once.
+  `pictures.expectBaselines()` compares all twelve and names each one that differs. A channel may move by
+  16, and 1% of the pixels may change. A picture that is not one of the twelve fails too.
+- `snapshots/shell-visual/close-ups.json` lists small parts that are also compared on their own, with the
+  same limits. The photo of the top on Today is one: it covers 0.15% of the screen.
+- `look.setTheme()`, `look.setEnlargedText()` and `look.setToday()` change the phone or Today while the
+  app is open.
+- A small element can move without changing 1% of the pixels. Give a position that matters its own
+  assertion, such as `isAbove`.
+- After a failure the pictures and red `-diff.png` files are in the private folder the run names. CI
+  uploads the ones without private text. When the change is wanted, look at each picture, then copy it
+  to `snapshots/shell-visual/`.
+
+```sh
+node mobilewright/run.mjs emulator-5574 "$APP" "$HASH" --project=visual
+```
+
+A run that was killed can leave the phone 640 pixels wide. Reset it with `adb shell wm size reset`.
 
 ## Run it
 
@@ -155,7 +190,8 @@ Install once with `npm ci` at the repo root and `npm --prefix mobilewright ci`.
 You also need Docker, local Supabase, built packages and API, and `ANDROID_HOME` set, even for iOS.
 For Android, put `platform-tools` and `build-tools/36.0.0` on your `PATH`.
 
-Android needs a booted API 36 Pixel 6 emulator whose name starts with `cc-mw-poc-`.
+Android needs a booted API 36 Pixel 6 emulator whose name starts with `cc-mw-poc-`. The visual project
+needs an API 34 `small_phone` with the same start of its name.
 iOS creates and deletes its own simulator.
 
 ```sh
@@ -214,15 +250,17 @@ The nightly runners need `adb` between two steps, so they use Mobilewright as a 
 ```js
 const app = await connectNativeDevice('emulator-5576')
 const step = stepsOn(app)
+const adb = adbFor('emulator-5576')
 await app.openDevClient()
 await step('maestro/story65/open-app.yaml')
-adb('shell', 'cmd', 'statusbar', 'collapse')
+await adb('shell', 'cmd', 'statusbar', 'collapse')
 await step('maestro/story68/open-outfit.yaml')
 await app.close()
 ```
 
-`adb` may be `spawnSync`. While a script waits in it, the script cannot answer mobilecli, which then
-hangs up after a minute. The next read of the screen connects again.
+Use `adbFor(serial)` from [`native/evidence.mjs`](native/evidence.mjs), and await it. A script that
+still calls `spawnSync` cannot answer mobilecli meanwhile, and mobilecli hangs up after a minute. The
+next read of the screen connects again.
 
 `STEPS` in [`native/steps.mjs`](native/steps.mjs) lists the flows that have a step. Any other name
 throws `native_step_unknown`. This proves all of it on the debug app, 20 sign-ins and one share card:
@@ -278,8 +316,11 @@ stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_S
 
 ## When Android says an app isn't responding
 
-- Before the first test, setup taps Wait until the screen stays clear for five seconds. If the dialog
-  keeps coming back, the run fails with `device_not_responding`.
+- Before the first test, setup taps Close app until a window has held the focus for five seconds.
+  After 120 seconds the run fails with `device_not_responding`. Wait would not end the usual case:
+  the emulator action presses a key before the launcher has a window, and Android then opens the
+  dialog again five seconds after every Wait.
 - During a test, the driver in `support/os/` taps Wait on a dialog about another app, such as System
   UI, and the run report lists it under `answeredDialogs`.
-- A dialog about our own app is never answered. It stays on screen and fails the test.
+- A dialog about our own app is never answered. It stays on screen and fails the test. Before the first
+  test it fails the run with `app_not_responding`.

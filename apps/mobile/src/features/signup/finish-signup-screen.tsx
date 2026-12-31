@@ -1,7 +1,7 @@
 // Story 6.17 D3: "Finish creating your account" on iOS and Android. The Google identity is
 // already verified; the only question is the birthdate, and the server's age gate decides.
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
-import { BackHandler, Pressable, ScrollView, TextInput } from 'react-native'
+import { BackHandler, Pressable, TextInput } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import {
   guardianInvitationInputSchema,
@@ -16,6 +16,7 @@ import {
   getGuestPreviewStrings,
   type FederatedSignInStrings,
 } from '@couture/utils'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { Text, View, createSchemeStyles } from '@/components/themed'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { inviteGuardianFromMobile } from '@/src/lib/guardian'
@@ -361,11 +362,7 @@ export function FinishSignupScreen({
     )
 
   return (
-    <ScrollView
-      style={styles.page}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-    >
+    <KeyboardScroll style={styles.page} contentContainerStyle={styles.container}>
       <VerifiedIdentity email={phase.email} emailCode={phase.emailCode} />
       <View style={styles.field}>
         <Text style={styles.label}>{strings.birthdate}</Text>
@@ -429,7 +426,7 @@ export function FinishSignupScreen({
           {busy === 'cancel' ? strings.cancelling : strings.cancel}
         </Text>
       </Pressable>
-    </ScrollView>
+    </KeyboardScroll>
   )
 }
 
@@ -459,7 +456,7 @@ function GuardianStep({
   const created = phase.kind === 'created'
   const pending = created ? strings.createdGuardianPending : strings.awaitingGuardian
   return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.container}>
+    <KeyboardScroll style={styles.page} contentContainerStyle={styles.container}>
       <Text
         testID="finish-signup-outcome"
         accessibilityRole="alert"
@@ -484,7 +481,7 @@ function GuardianStep({
           {savingGuestLook ? strings.continue : strings.guardianStepLeave}
         </Text>
       </Pressable>
-    </ScrollView>
+    </KeyboardScroll>
   )
 }
 
