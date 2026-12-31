@@ -35,15 +35,19 @@ else {
   if (action === 'delete') delete settings[name]
   const store = serial + ' Play Store'
   if (line === 'shell pm disable-user --user 0 com.android.vending') settings[store] = 'off'
-  if (line === 'shell pm enable --user 0 com.android.vending') settings[store] = 'on'
+  if (line === 'shell pm enable --user 0 com.android.vending') {
+    if (phone.storeStaysOff) throw new Error('play_store_stays_off')
+    settings[store] = 'on'
+  }
   fs.writeFileSync(settingsFile, JSON.stringify(settings))
   // The dialog of an app that got a key press while no window had the focus: Wait closes it for five
   // seconds, and only Close app ends it.
   const screenFile = path.join(__dirname, 'screen.json')
   const screen = read(screenFile)
-  const app = 'com.google.android.apps.nexuslauncher'
+  const app = screen.app ?? 'com.google.android.apps.nexuslauncher'
+  const noWindow = screen.now < screen.focusAt || (screen.now >= screen.focusLostAt && screen.now < screen.focusBackAt)
   const open = !screen.ended && screen.now >= screen.dialogAt
-  const focus = open ? 'Window{1 u0 Application Not Responding: ' + app + '}' : screen.now >= screen.focusAt ? 'Window{2 u0 ' + app + '/.Launcher}' : 'null'
+  const focus = open ? 'Window{1 u0 Application Not Responding: ' + app + '}' : noWindow ? 'null' : 'Window{2 u0 ' + app + '/.Launcher}'
   const button = (id, bounds) => '<node resource-id="android:id/' + id + '" bounds="' + bounds + '" />'
   if (line === 'shell input tap 360 641') screen.ended = true
   if (line === 'shell input tap 360 737') screen.dialogAt = screen.now + 5000
@@ -60,7 +64,7 @@ else {
     'shell getprop sys.boot_completed': '1',
     'shell getprop ro.build.version.sdk': phone.api,
     'shell getprop ro.product.cpu.abi': 'arm64-v8a',
-    'shell pm list packages -e com.android.vending': settings[store] === 'on' ? 'package:com.android.vending' : '',
+    'shell pm list packages -e com.android.vending': [...(phone.storeOverlay ? ['package:com.android.vending.overlay'] : []), ...(settings[store] === 'on' ? ['package:com.android.vending'] : [])].join('\\n'),
     'shell wm size': 'Physical size: ' + phone.size,
     'shell wm density': 'Physical density: ' + phone.density,
     'shell pm path ${bundle}': fs.existsSync(path.join(__dirname, serial)) ? 'package:/data/app/x/base.apk' : '',
@@ -74,8 +78,10 @@ else {
 }
 `
 
+const PIXEL = { api: 36, size: '1080x2400' }
+
 /** The stand-in tools on PATH, the phone they answer for, and what is kept for each serial. */
-function setup(t, phone = { api: 36, size: '1080x2400' }, settings = {}) {
+function setup(t, phone = PIXEL, settings = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-routes-'))
   const searchPath = process.env.PATH
   t.after(() => {
@@ -101,19 +107,20 @@ function setup(t, phone = { api: 36, size: '1080x2400' }, settings = {}) {
   const device = (serial, args) =>
     androidDevice(serial, apk, hash, env, hostPorts(serial), args)
   const kept = () => JSON.parse(fs.readFileSync(path.join(directory, 'settings.json')))
+  const screenFile = path.join(directory, 'screen.json')
+  const screen = () => JSON.parse(fs.readFileSync(screenFile, 'utf8'))
   /** Settles the phone on a clock that only its waits move, and returns what the phone ended with. */
-  const settle = async (start) => {
-    const file = path.join(directory, 'screen.json')
-    const screen = () => JSON.parse(fs.readFileSync(file, 'utf8'))
-    const write = (state) => fs.writeFileSync(file, JSON.stringify(state))
+  const settle = async (start, timeoutMs) => {
+    const write = (state) => fs.writeFileSync(screenFile, JSON.stringify(state))
     write({ now: 0, dialogAt: 1e9, focusAt: 0, readableAt: 0, lastAnr: 'null', ...start })
     const answered = await device('emulator-5554').settle({
+      timeoutMs,
       now: () => screen().now,
       wait: async (ms) => write({ ...screen(), now: screen().now + ms }),
     })
     return { answered, ...screen() }
   }
-  return { device, routes, settings: kept, settle }
+  return { device, routes, settings: kept, settle, screen }
 }
 
 /** Two emulators behind the stand-in. */
@@ -197,6 +204,22 @@ test('the Play Store updates nothing during a run, and is then as it was before'
   assert.deepEqual(settings(), before)
 })
 
+test('the Play Store is found next to another package with its name inside', (t) => {
+  const store = 'emulator-5554 Play Store'
+  const phone = { ...PIXEL, storeOverlay: true }
+  const { device, settings } = setup(t, phone, { [store]: 'on' })
+  device('emulator-5554').install()
+  assert.equal(settings()[store], 'off')
+})
+
+test('a Play Store that stays off after the run is reported', (t) => {
+  const phone = { ...PIXEL, storeStaysOff: true }
+  const { device } = setup(t, phone, { 'emulator-5554 Play Store': 'on' })
+  const run = device('emulator-5554')
+  run.install()
+  assert.throws(() => run.close(), /play_store_stays_off/)
+})
+
 describe('a phone that has just started', () => {
   test('closes an app whose dialog comes back after every Wait', async (t) => {
     const { answered, ended } = await setup(t).settle({ dialogAt: 0 })
@@ -213,6 +236,26 @@ describe('a phone that has just started', () => {
   test('is ready five seconds after a window has the focus', async (t) => {
     const { now, answered } = await setup(t).settle({ focusAt: 8000 })
     assert.deepEqual({ now, answered }, { now: 13_000, answered: 0 })
+  })
+
+  test('starts the five seconds again when the focus is lost', async (t) => {
+    const start = { focusLostAt: 3000, focusBackAt: 5000 }
+    assert.equal((await setup(t).settle(start)).now, 10_000)
+  })
+
+  for (const [name, start] of [
+    ['no window ever has the focus', { focusAt: 1e9 }],
+    ['a dialog cannot be read', { dialogAt: 0, readableAt: 1e9 }],
+  ])
+    test(`fails when ${name}`, async (t) => {
+      await assert.rejects(setup(t).settle(start, 10_000), /device_not_responding/)
+    })
+
+  test('fails at once when our own app stops responding', async (t) => {
+    const { settle, screen } = setup(t)
+    await assert.rejects(settle({ dialogAt: 0, app: bundle }), /app_not_responding/)
+    const { now, ended } = screen()
+    assert.deepEqual({ now, ended }, { now: 0, ended: undefined })
   })
 
   test('is judged by its screen now, and the saved screen of an old dialog is left out', async (t) => {

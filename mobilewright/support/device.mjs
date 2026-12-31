@@ -146,8 +146,10 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
   // A new phone's Play Store updates Google Play services minutes after the boot. Chrome uses a part of
   // it, so Chrome ends itself then, also in front of a test.
   const playStore = 'com.android.vending'
-  const playStoreOn =
-    shell('pm', 'list', 'packages', '-e', playStore) === `package:${playStore}`
+  // `pm` lists every package that has this name in its own.
+  const playStoreOn = shell('pm', 'list', 'packages', '-e', playStore)
+    .split(/\r?\n/)
+    .includes(`package:${playStore}`)
   return {
     id,
     serial,
@@ -181,7 +183,8 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
      * On a slow boot Android can say that an app isn't responding, and that dialog covers every other
      * app. Closes the app it names, until a window has held the focus for five seconds. Wait is no
      * answer here: CI presses a key before the launcher has a window, and for that dialog Android opens
-     * it again five seconds after every Wait, even when the launcher works by then.
+     * it again five seconds after every Wait, even when the launcher works by then. The dialog of our
+     * own app stays open and fails the run.
      */
     async settle({ timeoutMs = 120_000, now = Date.now, wait = delay } = {}) {
       const deadline = now() + timeoutMs
@@ -191,6 +194,7 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
         // Without `displays`, Android also prints the focus it had at the last such dialog.
         const [focus] = shell('dumpsys', 'window', 'displays').match(FOCUS) ?? []
         if (focus?.includes('Application Not Responding')) {
+          if (focus.includes(bundle)) throw new Error('app_not_responding')
           clearSince = null
           const point = closeButton(uiDump())
           if (point) {

@@ -287,4 +287,5 @@ stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_S
   dialog again five seconds after every Wait.
 - During a test, the driver in `support/os/` taps Wait on a dialog about another app, such as System
   UI, and the run report lists it under `answeredDialogs`.
-- A dialog about our own app is never answered. It stays on screen and fails the test.
+- A dialog about our own app is never answered. It stays on screen and fails the test. Before the first
+  test it fails the run with `app_not_responding`.
