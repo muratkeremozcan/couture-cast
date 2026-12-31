@@ -43,9 +43,10 @@ test(
     await openToday(screen)
     await expectTitle(screen, 'Bugün')
     await openOutfitDetails(screen)
-    await openPeriodPicker(screen)
+    await openPeriodPicker({ screen, recurse })
     await expect(id('scenario-toggle-morning').getByText('Okuldan önce')).toBeVisible()
     const header = id('weather-header')
+    // The header is the first thing on the page, flush with its top. `scrollWhole` wants a gap there.
     await header.scrollIntoViewIfNeeded({ direction: 'down', maxSwipes: 8 })
     await expect(screen.getByText('Saatlik hava durumu')).toHaveCount(0)
     await header.tap()

@@ -43,7 +43,7 @@
   },
   "tests/navigation/analytics.spec.ts": {
     "assertions": [
-      "Old: the forecast period reads Before school and the evening choice is selected. New: morning is selected, then evening alone, and the closed list reads Going out",
+      "Old: the forecast period reads Before school and the evening choice is selected. New: morning is selected, then evening alone, and the picker reads Going out",
       "Old: the Account screen is open. New: its title is Account",
       "Old: the diagnostics panel and its button are visible, and the press shows the alert_received line. New: the same, and the line is absent before the press"
     ],

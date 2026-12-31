@@ -10,6 +10,7 @@ import {
 } from '../../screens/today'
 import { expect, log, test } from '../../support/merged-fixtures'
 import { openLink, type PhoneScreens } from '../../support/os/system-screens'
+import type { Recurse } from '../../support/actions/text'
 
 const widgetLink = (size: 'small' | 'medium', slot: 'am' | 'evening') =>
   `couturecast-story68:///?${new URLSearchParams({ source: 'widget', size, slot })}`
@@ -27,18 +28,18 @@ test.describe('Widget links', () => {
         { type: 'evidence', description: 'widget-deep-link-evening' },
       ],
     },
-    async ({ screen, device, phone, signIn, saveScreenshot }) => {
+    async ({ screen, device, phone, recurse, signIn, saveScreenshot }) => {
       await signIn()
       await openToday(screen)
 
       await log.step('Today starts on the morning period')
       await openOutfitDetails(screen)
-      await openPeriodPicker(screen)
+      await openPeriodPicker({ screen, recurse })
       await expectPeriod(screen, 'morning')
 
       await log.step('The evening link moves the selection')
-      await closeOutfitDetails(screen)
-      await follow({ screen, phone }, device, EVENING)
+      await closeOutfitDetails({ screen, recurse })
+      await follow({ screen, phone, recurse }, device, EVENING)
       await expectPeriod(screen, 'evening')
       saveScreenshot(
         'widget-deep-link-evening',
@@ -46,8 +47,8 @@ test.describe('Widget links', () => {
       )
 
       await log.step('The morning link moves it back')
-      await closeOutfitDetails(screen)
-      await follow({ screen, phone }, device, MORNING)
+      await closeOutfitDetails({ screen, recurse })
+      await follow({ screen, phone, recurse }, device, MORNING)
       await expectPeriod(screen, 'morning')
       saveScreenshot(
         'widget-deep-link-morning',
@@ -70,7 +71,7 @@ test.describe('Widget links', () => {
 
       await log.step('An evening link starts the closed app')
       // The app starts on the morning period, so only the link explains the evening.
-      await follow({ screen, phone }, device, EVENING)
+      await follow({ screen, phone, recurse }, device, EVENING)
       await expectPeriod(screen, 'evening')
       expect((await device.getForegroundApp()).bundleId).toBe(bundleId!)
     }
@@ -79,12 +80,12 @@ test.describe('Widget links', () => {
 
 /** Opens a widget link, and then Today's period list to read what the link selected. */
 async function follow(
-  context: PhoneScreens & { screen: Screen },
+  context: PhoneScreens & { screen: Screen; recurse: Recurse },
   device: Device,
   url: string
 ) {
-  const { screen } = context
+  const { screen, recurse } = context
   await openLink(context, device, url, screen.getByTestId('today-outfit-details'))
   await openOutfitDetails(screen)
-  await openPeriodPicker(screen)
+  await openPeriodPicker({ screen, recurse })
 }

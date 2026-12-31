@@ -39,6 +39,9 @@ test(
     await expect(option(1)).not.toBeChecked()
     const chosen = await option(1).getText()
     expect(chosen, 'the name of the second option').not.toBe('')
+    expect(await option(0).getText(), 'the first option is another piece').not.toContain(
+      chosen
+    )
     await option(1).tap()
     await expect(dialog).toHaveCount(0)
     await expect(slot).toBeVisible()

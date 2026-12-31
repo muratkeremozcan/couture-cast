@@ -24,13 +24,21 @@ export async function expectSelectedTab(screen: Screen, selected: Tab) {
 
 /** The tab ids from left to right, read from where each one is on the screen. */
 export async function measuredTabOrder(screen: Screen) {
-  const places: { tab: Tab; x: number }[] = []
+  const places: { tab: Tab; x: number; width: number }[] = []
   for (const tab of TABS) {
     const button = screen.getByTestId(tab)
     await expect(button).toBeVisible()
-    places.push({ tab, x: (await button.boundingBox()).x })
+    const { x, width } = await button.boundingBox()
+    places.push({ tab, x, width })
   }
-  return places.sort((a, b) => a.x - b.x).map(({ tab }) => tab)
+  places.sort((a, b) => a.x - b.x)
+  // Tabs that are stacked or overlap have no order, and the sort would keep the listed one.
+  let end = 0
+  for (const { tab, x, width } of places) {
+    expect(x, `${tab} starts right of the tab before it`).toBeGreaterThanOrEqual(end)
+    end = x + width
+  }
+  return places.map(({ tab }) => tab)
 }
 
 export async function expectTitle(screen: Screen, title: string) {

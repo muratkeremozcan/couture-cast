@@ -4,8 +4,21 @@
 import type { Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
 import { SIGNED_IN_HOME_MS } from '../support/actions/navigation'
+import { scrollWhole } from '../support/actions/scroll'
+import type { Recurse } from '../support/actions/text'
 
-export type Period = 'morning' | 'midday' | 'evening'
+interface TodayContext {
+  screen: Screen
+  recurse: Recurse
+}
+
+/** Brings all of an element above the comfort notes back on Today, so that a tap lands on it. */
+export const scrollBackTo = ({ screen, recurse }: TodayContext, testId: string) =>
+  scrollWhole(
+    { screen, recurse },
+    screen.getByTestId('hero-experience-scrollview'),
+    screen.getByTestId(testId)
+  )
 
 /** Opens the Today tab and waits until the member's outfit is there. */
 export async function openToday(screen: Screen) {
@@ -31,18 +44,18 @@ export async function openOutfitDetails(screen: Screen) {
 }
 
 /** Presses Outfit details again and waits until what it opened is gone. */
-export async function closeOutfitDetails(screen: Screen) {
-  const button = screen.getByTestId('today-outfit-details')
-  await button.scrollIntoViewIfNeeded({ direction: 'down', maxSwipes: 8 })
-  await button.tap()
+export async function closeOutfitDetails(context: TodayContext) {
+  const { screen } = context
+  await scrollBackTo(context, 'today-outfit-details')
+  await screen.getByTestId('today-outfit-details').tap()
   await expect(screen.getByTestId('outfit-comfort-notes')).toHaveCount(0)
 }
 
 /** Opens the forecast period list. It sits above the comfort notes, inside the details. */
-export async function openPeriodPicker(screen: Screen) {
-  const picker = screen.getByTestId('scenario-picker')
-  await picker.scrollIntoViewIfNeeded({ direction: 'down', maxSwipes: 8 })
-  await picker.tap()
+export async function openPeriodPicker(context: TodayContext) {
+  const { screen } = context
+  await scrollBackTo(context, 'scenario-picker')
+  await screen.getByTestId('scenario-picker').tap()
   await expect(screen.getByTestId('scenario-toggle-evening')).toBeVisible()
 }
 
