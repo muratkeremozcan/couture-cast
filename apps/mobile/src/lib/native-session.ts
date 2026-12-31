@@ -349,7 +349,11 @@ export async function requestNativeOtp(email: string) {
 export async function verifyNativeOtp(email: string, token: string, fromPreview = false) {
   const client = await nativeSupabase()
   if (member) await signOutNativeSession()
-  const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' })
+  const { data, error } = await client.auth.verifyOtp({
+    email,
+    token: token.slice(0, 5),
+    type: 'email',
+  })
   if (error || !data.session)
     throw new NativeSignInError(
       codeRejected(error) ? 'code_invalid' : 'unavailable',
