@@ -1,3 +1,5 @@
+// Learning path Step 141: Capsule and closet styling specs.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-141-capsule-and-closet-styling-specs
 import { openCapsules } from '../../screens/capsules'
 import { chooseLocale } from '../../support/actions/locale'
 import { openTab } from '../../support/actions/navigation'

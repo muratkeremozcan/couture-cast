@@ -1,3 +1,5 @@
+// Learning path Step 141: Capsule and closet styling specs.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-141-capsule-and-closet-styling-specs
 import { savedLookCompositionSlotInputSchema } from '@couture/api-client/contracts/http'
 import { expectInCloset } from '../../screens/closet'
 import { openStyleCloset } from '../../screens/style-closet'
@@ -9,6 +11,9 @@ import { drawPicture } from '../../support/os/picture.mjs'
 import { pickPhoto } from '../../support/os/system-screens'
 
 const requestText = 'dinner in 5 days, no heels, include catalog examples'
+
+/** How long the app may take to cut the photo out, as in the garment capture flow. */
+const CUTOUT_MS = 30_000
 
 test(
   'a member saves and opens a styled look containing their new top',
@@ -69,7 +74,9 @@ test(
     const library = id('garment-source-library')
     await expect(library).toBeVisible()
     await pickPhoto({ screen, phone }, photo, () => library.tap())
-    await expect(id('garment-crop-preview')).toBeVisible({ timeout: 30_000 })
+    await expect(id('garment-crop-preview')).toBeVisible({ timeout: CUTOUT_MS })
+    // On a small iPhone the button ends below the scrolling part, and the element tree still
+    // calls it visible. On a taller phone there is nothing to scroll.
     await screen.swipe('up')
     const confirm = id('garment-confirm-image')
     await expect(confirm).toBeEnabled()

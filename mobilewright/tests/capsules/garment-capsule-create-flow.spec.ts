@@ -1,5 +1,7 @@
+// Learning path Step 141: Capsule and closet styling specs.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-141-capsule-and-closet-styling-specs
 import { openCapsules } from '../../screens/capsules'
-import { scrollDownTo } from '../../support/actions/scroll'
+import { scrollAboveKeyboard, scrollDownTo } from '../../support/actions/scroll'
 import { fieldText, fillFocused } from '../../support/actions/text'
 import { expect, log, test } from '../../support/merged-fixtures'
 
@@ -16,6 +18,7 @@ test(
   },
   async ({
     screen,
+    phone,
     device,
     platform,
     member,
@@ -50,7 +53,16 @@ test(
 
     await log.step('Name the capsule and select two garments in order')
     await id('create-capsule-button').tap()
+    const builder = id('mobile-capsule-builder-container')
     const input = id('capsule-name-input')
+    const showInBuilder = (target: ReturnType<typeof id>) =>
+      scrollAboveKeyboard(
+        { screen, recurse, platform: platform!, phone },
+        id('edge-to-edge-modal-keyboard-view'),
+        target,
+        input
+      )
+    await expect(builder).toBeVisible()
     await expect(input).toBeVisible()
     await fillFocused(input, name)
     await recurse(
@@ -60,13 +72,27 @@ test(
         error: 'The capsule name did not match the entered text',
       }
     )
-    await screen.keyboard.hide()
     for (const garment of [top, outerwear]) {
       const choice = id(`garment-checkbox-${garment}`)
-      await choice.scrollIntoViewIfNeeded()
+      await showInBuilder(choice)
       await expect(choice).not.toBeChecked()
       await choice.tap()
       await expect(choice).toBeChecked()
+    }
+
+    if (platform === 'android') {
+      expect(
+        await phone.keyboardTop(),
+        'The keyboard stays open during selection'
+      ).toBeDefined()
+      await screen.goBack()
+      // recurse reads an undefined result as no result, so poll a boolean.
+      await recurse(
+        async () => (await phone.keyboardTop()) === undefined,
+        (gone) => gone,
+        { error: 'Android Back did not dismiss the keyboard' }
+      )
+      await expect(builder).toBeVisible()
     }
 
     await log.step('Move the top after the outerwear and save')
@@ -82,7 +108,7 @@ test(
     await log.step(
       'Read the saved name and order from the database and reopen the capsule'
     )
-    await expect(input).not.toBeVisible()
+    await expect(builder).not.toBeVisible()
     const created = await recurse(readCreated, (rows) => rows.length > 0, {
       error: 'The app did not save a new capsule',
     })
@@ -98,7 +124,13 @@ test(
     await edit.scrollIntoViewIfNeeded()
     await edit.tap()
     await expect(input).toBeVisible()
-    expect(await fieldText(input, platform!)).toBe(name)
+    await recurse(
+      () => fieldText(input, platform!),
+      (value) => value === name,
+      {
+        error: 'The reopened capsule name did not match',
+      }
+    )
     const count = screen.getByText('Garments (2 of 10 selected)', { exact: true })
     await count.scrollIntoViewIfNeeded()
     await expect(count).toBeVisible()
@@ -117,15 +149,14 @@ test(
 
     await log.step('Delete the exact capsule and verify it is gone')
     await id('close-modal-button').tap()
+    await expect(builder).not.toBeVisible()
     const remove = id(`delete-capsule-button-${capsule!.id}`)
     await remove.scrollIntoViewIfNeeded()
     await expect(card).toBeVisible()
-    await remove.tap()
+    const [dialog] = await Promise.all([screen.waitForEvent('dialog'), remove.tap()])
+    expect(dialog.type()).toBe('confirm')
     await expect(screen.getByText('Delete this capsule?', { exact: true })).toBeVisible()
-    // Android displays the system alert action in capitals.
-    const confirm = screen.getByText(/^delete capsule$/i)
-    await expect(confirm).toHaveCount(1)
-    await confirm.tap()
+    await dialog.tap('Delete capsule')
     await expect(card).not.toBeVisible()
     await recurse(readCreated, (rows) => rows.length === 0, {
       error: 'The deleted capsule was still in the database',

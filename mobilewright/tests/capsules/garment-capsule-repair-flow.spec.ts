@@ -1,3 +1,5 @@
+// Learning path Step 141: Capsule and closet styling specs.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-141-capsule-and-closet-styling-specs
 import { openCapsules } from '../../screens/capsules'
 import { expect, log, test } from '../../support/merged-fixtures'
 
@@ -65,8 +67,10 @@ test(
     await expect(choice).not.toBeChecked()
     await choice.tap()
     await expect(choice).toBeChecked()
+    const builder = id('mobile-capsule-builder-container')
+    await expect(builder).toBeVisible()
     await id('save-capsule-button').tap()
-    await expect(id('capsule-name-input')).not.toBeVisible()
+    await expect(builder).not.toBeVisible()
     const ready = card.getByText('2 garments · Ready', { exact: true })
     await ready.scrollIntoViewIfNeeded()
     await expect(ready).toBeVisible()

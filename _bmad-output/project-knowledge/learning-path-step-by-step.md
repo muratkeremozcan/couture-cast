@@ -19148,7 +19148,8 @@ Tests that cover this step:
 Story CC-10.11 checks the pieces a member saves in the standalone app.
 
 - [Create a capsule](../../mobilewright/tests/capsules/garment-capsule-create-flow.spec.ts).
-  Select two pieces by ID, move the first below the second, save, and reopen the capsule.
+  Select two pieces by ID with the Android keyboard open. Move the first below the second,
+  save, and reopen the capsule.
   Compare both numbered rows with the exact persisted name and order. Delete that capsule.
 - [Repair a capsule](../../mobilewright/tests/capsules/garment-capsule-repair-flow.spec.ts).
   Keep the join to an unavailable garment so the library reports one missing piece.

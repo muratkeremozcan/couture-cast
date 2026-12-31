@@ -1,7 +1,7 @@
 {
   "tests/capsules/garment-capsule-create-flow.spec.ts": {
     "assertions": [
-      "Two specific garments start unchecked. The builder checks both and moves the first garment below the second.",
+      "Two specific garments start unchecked. Each tap checks its garment while the Android keyboard is open. The builder moves the first garment below the second.",
       "The saved card has the exact name and reports two ready garments. The reopened builder shows the same name, count and exact numbered garment rows.",
       "The database stores the same name and exactly two ordered garment joins. The confirmed deletion removes the created capsule from the library and database."
     ],
@@ -9,6 +9,10 @@
       {
         "fault": "The create request reverses the selected order before saving",
         "fails": "The reopened builder does not show the outerwear in position one"
+      },
+      {
+        "fault": "The builder scroll view dismisses the open keyboard and swallows the first garment tap",
+        "fails": "The first garment is still unchecked"
       }
     ]
   },
