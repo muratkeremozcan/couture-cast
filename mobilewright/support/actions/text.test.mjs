@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Screen } from '@mobilewright/core'
-import { fillFocused } from './text.ts'
+import { fillFocused, fillPrivately } from './text.ts'
 
 /**
  * Two text fields. A tap moves the focus after `delay` more reads of the screen, as on a slow
  * phone, and text goes to the field that has the focus at that moment.
  */
-function twoFields({ delay }) {
-  const state = { search: '', label: 'Chicago', focused: 'search' }
+function twoFields({ delay, focused = 'search' }) {
+  const state = { search: '', label: 'Chicago', focused }
   let next
   let reads = 0
   const fields = { search: 900, label: 1200 }
@@ -35,6 +35,7 @@ function twoFields({ delay }) {
       return Promise.resolve()
     },
     fill(text) {
+      if (!state.focused) return Promise.reject(new Error('no text field has focus'))
       state[state.focused] = text
       return Promise.resolve()
     },
@@ -56,4 +57,11 @@ describe('filling a field while another one has the focus', () => {
     )
     assert.deepEqual(state, { search: '', label: 'Chicago', focused: 'search' })
   })
+})
+
+test('a private value waits for the focus too', async () => {
+  const { screen, state } = twoFields({ delay: 3, focused: '' })
+  const recurse = async (command, predicate) => assert.ok(predicate(await command()))
+  await fillPrivately({ screen, recurse, platform: 'android' }, 'label', '123456')
+  assert.deepEqual(state, { search: '', label: '123456', focused: 'label' })
 })
