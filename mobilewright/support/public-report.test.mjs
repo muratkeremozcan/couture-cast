@@ -53,6 +53,60 @@ for (const [title, planted] of [
     assert.match(line, /\[redacted-email\]/)
   })
 
+test('publishes which tests ran and where one failed, without an address', (t) => {
+  const { line } = publicLine(
+    report({
+      passed: false,
+      tests: {
+        selected: 2,
+        expected: 1,
+        unexpected: 1,
+        flaky: 0,
+        skipped: 0,
+        duration: 1234,
+        passed: [`b.spec.ts › confirms ${EMAIL}`],
+      },
+      ran: [
+        { id: 'a-1', status: 'unexpected', title: 'not needed' },
+        { id: 'b-1', status: 'expected' },
+      ],
+      failures: [
+        {
+          id: 'a-1',
+          test: 'auth/signin.spec.ts:8 signs in',
+          step: `fill ${EMAIL}`,
+          reason: 'Error: 112233 is wrong',
+          screen: 'not needed',
+        },
+      ],
+    }),
+    run(t)
+  )
+  const { passed, tests, ran, failures } = JSON.parse(line)
+  assert.equal(passed, false)
+  assert.deepEqual(tests, {
+    selected: 2,
+    expected: 1,
+    unexpected: 1,
+    flaky: 0,
+    skipped: 0,
+    seconds: 1.234,
+    passed: ['b.spec.ts › confirms [redacted-email]'],
+  })
+  assert.deepEqual(ran, [
+    { id: 'a-1', status: 'unexpected' },
+    { id: 'b-1', status: 'expected' },
+  ])
+  assert.deepEqual(failures, [
+    {
+      id: 'a-1',
+      test: 'auth/signin.spec.ts:8 signs in',
+      step: 'fill [redacted-email]',
+      reason: 'Error: [redacted-code] is wrong',
+    },
+  ])
+})
+
 test('names the tests that passed, and how the simulator got ready', (t) => {
   const settled = { outcome: 'settled', startLoad1: 187, load1: 74, waitedSeconds: 75 }
   const { line } = publicLine(

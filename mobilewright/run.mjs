@@ -17,7 +17,7 @@ import { publicLine } from './support/public-report.mjs'
 import { redact as redactFor, refusePrivate } from './support/public-text.mjs'
 import { beginRun, endRun, recoverRuns } from './support/recovery.mjs'
 import { diagnosedFailures, readSignIns } from './support/sign-ins.mjs'
-import { failuresIn, listTests, testsIn, verifyReport } from './support/tests.mjs'
+import { failuresIn, selectTests, testsIn, verifyReport } from './support/tests.mjs'
 
 const framework = import.meta.dirname
 const root = resolve(framework, '..')
@@ -191,7 +191,7 @@ async function exercise() {
   const publicEnv = read('public-build-env')
   device =
     platform === 'android'
-      ? androidDevice(target, artifact, hash, publicEnv, ports)
+      ? androidDevice(target, artifact, hash, publicEnv, ports, testArgs)
       : iosDevice(artifact, hash, publicEnv, directory)
   report.abi = device.abi
   report.device = digest(device.id)
@@ -211,8 +211,7 @@ async function exercise() {
   const args = testArgs.some((arg) => arg.startsWith('--project'))
     ? testArgs
     : [`--project=${platform}`, ...testArgs]
-  const selected = listTests(framework, args)
-  if (!selected.length) throw new Error('no_tests_ran')
+  const selected = selectTests(framework, args)
   try {
     await run(
       'tests',
@@ -235,22 +234,25 @@ function checkReport(selected) {
   const file = join(directory, 'report.json')
   if (!fs.existsSync(file)) throw new Error('no_test_report')
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-  const passed = testsIn(parsed).filter((test) => test.status === 'expected')
+  const tests = testsIn(parsed)
+  const passed = tests.filter((test) => test.status === 'expected')
   report.tests = {
     selected: selected.length,
     ...parsed.stats,
     passed: passed.map((test) => `${test.file} › ${test.title}`),
   }
-  report.answeredDialogs = testsIn(parsed)
+  // The lane's last job compares these with its plan, so every test ran in exactly one shard.
+  report.ran = tests.map(({ id, status }) => ({ id, status }))
+  report.answeredDialogs = tests
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')
     .map((annotation) => annotation.description)
   report.failures = failuresIn(parsed)
-  report.signIns = readSignIns(directory, testsIn(parsed))
+  report.signIns = readSignIns(directory, tests)
   verifyReport(
     parsed,
     selected,
-    proof ? diagnosedFailures(report.signIns, testsIn(parsed)) : undefined
+    proof ? diagnosedFailures(report.signIns, tests) : undefined
   )
 }
 

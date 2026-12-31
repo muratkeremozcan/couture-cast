@@ -43,7 +43,12 @@ function publicFields(report, directory) {
     cleanup: report.cleanup,
     error: text(report.error),
     evidenceError: text(report.evidenceError),
-    failures: report.failures.map(text),
+    failures: report.failures.map(({ id, test, step, reason }) => ({
+      id,
+      test: text(test),
+      step: text(step),
+      reason: text(reason),
+    })),
     tests: report.tests && {
       selected,
       expected,
@@ -53,6 +58,7 @@ function publicFields(report, directory) {
       seconds: seconds(duration),
       passed: passed?.map(text),
     },
+    ran: report.ran?.map(({ id, status }) => ({ id, status })),
     simulator: report.simulator && simulatorFields(report.simulator, text),
     signIns: report.signIns.map(({ id, retry, outcome, seconds: took, cause }) => ({
       id,

@@ -4,8 +4,13 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-130-native-tests-with-mobilewright
 # Learning path Step 132: Build the standalone app once.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
+# Learning path Step 138: A sharded Mobilewright lane with burn-in.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
 # Runs the Mobilewright specs on a standalone Android build. The `app` job prepares one signed file,
 # with the native code from the cache when it can, and every device job checks and installs that file.
+# The `plan` job decides which tests run on which emulators (scripts/ci/mobilewright-plan.mjs). A pull
+# request runs each changed spec five times on fresh emulators, and the whole suite once when it
+# changes anything else here. The `finish` job proves that every planned test ran exactly once.
 # The nightly run builds the native code from scratch, compares it with the cached copy, proves that a
 # changed screen text reaches a reused app, and keeps main's cache entry in place for pull requests.
 # The Maestro suite runs by hand only.
@@ -22,14 +27,26 @@ on:
         description: Prepare the app and skip the device job, to time the app job
         type: boolean
         default: false
+      specs:
+        description: Files to run, such as "guest auth/signin.spec.ts"; empty runs every spec
+        type: string
+        default: ''
+      repeat:
+        description: Run each test this often, with retries off
+        type: number
+        default: 1
+      runners:
+        description: Spread the tests over this many fresh emulators; 0 lets the plan decide
+        type: number
+        default: 0
       sign-ins:
-        description: Sign in this often on each of 20 fresh runners, 15 for 300 in all; 0 runs the specs once
+        description: Sign in this often on each of 20 fresh runners, 15 for 300 in all, and judge them together
         type: number
         default: 0
-      guests:
-        description: Run the two guest specs this often on each of 20 fresh runners; 0 leaves it out
-        type: number
-        default: 0
+      as-pull-request:
+        description: Plan the branch as a pull request against main, burn-in included
+        type: boolean
+        default: false
   schedule:
     - cron: '27 5 * * *'
   pull_request:
@@ -37,7 +54,12 @@ on:
     # (scripts/ci/gradle-unwrapped.test.mjs).
     paths:
       - mobilewright/**
+      - '!mobilewright/**/*.md'
       - .github/workflows/mobilewright.yml
+      - scripts/ci/mobilewright-lane.mjs
+      - scripts/ci/mobilewright-lane.test.mjs
+      - scripts/ci/mobilewright-plan.mjs
+      - playwright/scripts/burn-in-changed.ts
       - .github/actions/standalone-app/**
       - scripts/ci/standalone-app.mjs
       - scripts/ci/native-build-cache.mjs
@@ -84,6 +106,49 @@ jobs:
         if: steps.app.outputs.reused-shell != 'true'
         run: echo "::notice title=App job with a full native build::$(( $(date +%s) - APP_JOB_STARTED )) s"
 
+  plan:
+    name: Plan the emulators
+    if: ${{ !inputs.app-only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install dependencies
+        uses: ./.github/actions/install
+      - name: Install Mobilewright subpackage
+        run: npm --prefix mobilewright ci
+      # Playwright loads every spec to list its tests, and the specs import these.
+      - name: Build the packages the specs import
+        run: |
+          npm run db:generate
+          npm run build --workspace @couture/utils
+          npm run build --workspace @couture/api-client
+          npm run build --workspace @couture/testing
+      # The first parent of the merge commit is main as this pull request would find it.
+      - name: Plan the emulators
+        id: plan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (inputs.as-pull-request && 'origin/main' || '') }}
+          SPECS: ${{ inputs.specs }}
+          REPEAT: ${{ inputs.repeat }}
+          RUNNERS: ${{ inputs.runners }}
+          SIGN_INS: ${{ inputs.sign-ins }}
+        run: node scripts/ci/mobilewright-plan.mjs
+      - name: Upload the plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-plan-${{ github.run_attempt }}
+          path: test-results/mobilewright-lane/plan.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Check the kit and the lane without a device
+        run: npm run test:mobilewright:unit
+
   prove-reuse:
     name: Changed screen text reaches the reused app
     needs: app
@@ -102,15 +167,20 @@ jobs:
         run: node scripts/ci/standalone-app.mjs prove --platform android
 
   run-android:
-    name: Android specs${{ (inputs.sign-ins > 0 || inputs.guests > 0) && format(', runner {0}', matrix.runner) || '' }}
-    needs: app
+    name: ${{ matrix.job.name }}
+    needs: [app, plan]
     if: ${{ !inputs.app-only }}
     runs-on: ubuntu-latest
+    # Each emulator gets about ten test runs (scripts/ci/mobilewright-plan.mjs).
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     strategy:
+      # Every shard reports, so one red shard does not hide another.
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON((inputs.sign-ins > 0 || inputs.guests > 0) && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1]') }}
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
       PLAYWRIGHT_SKIP_DB_RESET: 'true'
     steps:
@@ -121,6 +191,17 @@ jobs:
         uses: ./.github/actions/preload-supabase-images
         with:
           exclude: realtime,studio,postgres-meta,logflare,vector,edge-runtime,supavisor,imgproxy
+      # GitHub keeps the result of an earlier attempt. With this marker the finish job sees that this
+      # attempt started, so a job that dies below cannot pass on an old result.
+      - name: Note the start
+        run: echo "attempt $GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/started.txt"
+      - name: Upload the start marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilewright-start-${{ matrix.job.id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/started.txt
+          retention-days: 30
+          if-no-files-found: error
       - name: Install root and mobilewright dependencies
         uses: ./.github/actions/install
       - name: Install Mobilewright subpackage
@@ -142,10 +223,10 @@ jobs:
           sudo udevadm settle --timeout=30
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Install Android API 36 system image and build-tools
+      - name: Install Android API ${{ matrix.job.api }} system image and build-tools
         timeout-minutes: 8
         env:
-          SDK_PACKAGES: system-images;android-36;google_apis_playstore;x86_64 build-tools;36.0.0
+          SDK_PACKAGES: system-images;android-${{ matrix.job.api }};${{ matrix.job.target }};x86_64 build-tools;36.0.0
         run: bash scripts/ci/android-sdk-install.sh
       - name: Start local Supabase
         id: supabase
@@ -159,7 +240,7 @@ jobs:
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-supabase-start-log-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: mobilewright-supabase-start-log-${{ matrix.job.id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/supabase-start/start.log
           retention-days: 7
           if-no-files-found: ignore
@@ -185,6 +266,14 @@ jobs:
           node scripts/ci/standalone-app.mjs verify --platform android
           --sha256 "$APP_SHA256" --commit "$GITHUB_SHA"
           --directory "$RUNNER_TEMP/mw-artifact"
+      # Exports PSP_ARGS, which mobilewright/ci.sh adds to the Playwright command. Nightly runs on
+      # main record how long each test took, and every other run reads that. A burn-in repeat costs
+      # what its test costs, so it shares the history.
+      - name: Balance the shards by duration
+        uses: muratkeremozcan/playwright-smart-parallelization@v1
+        with:
+          working-directory: mobilewright
+          history-key: ${{ matrix.job.history }}
       - name: Run the Mobilewright specs
         id: specs
         timeout-minutes: 15
@@ -193,52 +282,93 @@ jobs:
           MW_ARTIFACT_DIR: ${{ runner.temp }}/mw-artifact
           MW_FAILURE_DIR: ${{ runner.temp }}/mw-failures
           MW_SIGN_INS: ${{ inputs.sign-ins }}
-          MW_GUESTS: ${{ inputs.guests }}
+          MW_TEST_ARGS: ${{ matrix.job.args }}
         with:
-          api-level: 36
+          api-level: ${{ matrix.job.api }}
           avd-name: cc-mw-poc-ci
-          target: google_apis_playstore
+          target: ${{ matrix.job.target }}
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.job.profile }}
           ram-size: 4096M
           disable-animations: true
           script: bash mobilewright/ci.sh
       # Also after a sign-in proof that passed with the one failure it allows.
       - name: Upload redacted failure logs
+        id: evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-failures-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: mobilewright-failures-${{ matrix.job.id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mw-failures/
           retention-days: 7
           if-no-files-found: ignore
-      - name: Upload the sign-in times
-        if: ${{ !cancelled() && inputs.sign-ins > 0 }}
+      - name: Note where the logs are
+        if: ${{ !cancelled() }}
+        env:
+          EVIDENCE_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          mkdir -p test-results/mobilewright
+          echo "$EVIDENCE_URL" > test-results/mobilewright/evidence-url.txt
+      # The finish job fails when a planned job left none in its last attempt.
+      - name: Upload the result
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-sign-ins-${{ matrix.runner }}
-          path: test-results/mobilewright/attempts.jsonl
-          overwrite: true
+          name: mobilewright-result-${{ matrix.job.id }}-${{ github.run_attempt }}
+          path: |
+            test-results/mobilewright/attempts.jsonl
+            test-results/mobilewright/evidence-url.txt
           retention-days: 30
-          if-no-files-found: ignore
+          if-no-files-found: error
 
-  sign-in-result:
-    name: Sign-ins across all runners
-    needs: run-android
-    if: ${{ !cancelled() && inputs.sign-ins > 0 && !inputs.app-only }}
+  finish:
+    name: Every Mobilewright test ran once
+    needs: [plan, run-android]
+    if: ${{ !cancelled() && !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - uses: actions/download-artifact@v4
+      - name: Check the shards by their own records
+        id: balance
+        # Its result reaches the check below, which decides. A sign-in proof may hold one failure.
+        continue-on-error: true
+        uses: muratkeremozcan/playwright-smart-parallelization/finish@v1
+      # A download that fails leaves a gap that the check below names.
+      - name: Download the plan and the results
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
-          pattern: mobilewright-sign-ins-*
-          path: ${{ runner.temp }}/sign-ins
+          pattern: mobilewright-{plan,start,result}-*
+          path: ${{ runner.temp }}/mw-results
+      - name: Compare the plan with what ran
+        env:
+          RESULTS: ${{ runner.temp }}/mw-results
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_ATTEMPT: ${{ needs.plan.outputs.attempt }}
+          DEVICE_RESULT: ${{ needs.run-android.result }}
+          EXACTLY_ONCE: ${{ steps.balance.outputs.exactly-once }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci/mobilewright-lane.mjs finish
       # At most one failure in 300, a 95th percentile of 25 s, and a cause for every failure.
       - name: Judge the sign-ins
+        if: ${{ !cancelled() && inputs.sign-ins > 0 }}
         env:
           SIGN_INS: ${{ inputs.sign-ins }}
-        run: node mobilewright/support/sign-in-result.mjs "$RUNNER_TEMP/sign-ins" "$((SIGN_INS * 20))"
+        run: node mobilewright/support/sign-in-result.mjs test-results/mobilewright-lane/results "$((SIGN_INS * 20))"
+      # A pull request from a fork has a token that cannot write. The job summary has the report too,
+      # so a comment that GitHub refuses fails nothing.
+      - name: Put the report on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/mobilewright-lane.mjs comment

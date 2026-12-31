@@ -36,10 +36,16 @@ export type BurnInPlan = {
   shards: number
 }
 
-/** Shards for a run count: ceil(runs / per shard), at least 1, at most the cap. */
-export function shardCount(runs: number): number {
+/**
+ * Shards for a run count: ceil(runs / per shard), at least 1, at most the cap. The limits are the
+ * web suite's; the Mobilewright lane (scripts/ci/mobilewright-plan.mjs) passes its own.
+ */
+export function shardCount(
+  runs: number,
+  { perShard = BURN_IN_RUNS_PER_SHARD, max = BURN_IN_MAX_SHARDS } = {}
+): number {
   if (runs <= 0) return 1
-  return Math.min(BURN_IN_MAX_SHARDS, Math.ceil(runs / BURN_IN_RUNS_PER_SHARD))
+  return Math.min(max, Math.ceil(runs / perShard))
 }
 
 /** Reads `Total: N tests in M files` from `playwright test --list` output. */
@@ -131,8 +137,11 @@ function playwrightCli(): string {
   )
 }
 
-/** The selection and its Playwright arguments, or null when nothing needs to run. */
-async function select(
+/**
+ * The selection and its Playwright arguments, or null when nothing needs to run. It reads the
+ * project in the working directory.
+ */
+export async function select(
   options: BurnInOptions
 ): Promise<{ tests: string[] | null; command: string[] } | null> {
   const burnIn = analyzer(options)
@@ -213,7 +222,7 @@ async function main(): Promise<number> {
 }
 
 // Imported by its unit test for the pure helpers; runs only as a script.
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+if (path.basename(process.argv[1] ?? '') === 'burn-in-changed.ts') {
   main().then(
     (code) => process.exit(code),
     (err) => {

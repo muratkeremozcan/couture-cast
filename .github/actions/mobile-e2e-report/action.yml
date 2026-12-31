@@ -1,17 +1,15 @@
-name: Mobile e2e report and comment
+name: Mobile e2e report
 
 # IMPORTANT: Check out the repo before using this action, and run it from a job
 # that `needs:` the sharded Maestro job so every shard has finished uploading.
-description: 'Summarise the sharded Maestro run from its JUnit reports, write a step summary, and post a sticky PR comment'
+description: 'Summarise the sharded Maestro run from its JUnit reports and write a step summary'
 
 # ─── Why this exists ───────────────────────────────────────────────────
 #
-# Every other tier in this repo reports itself on the pull request. The mobile
-# suite did not: four sharded Android jobs each uploaded an artifact and the
-# only signal on the PR was a red or green check, so learning WHICH flow broke
-# meant opening four zips. This closes that gap with the same shape the other
-# report actions use -- a sticky comment keyed by an HTML marker, a step
-# summary, and a status derived from evidence rather than from a job result.
+# The Maestro suite starts by hand only and is kept as a case study. Its sharded
+# Android jobs each upload an artifact, and this names the flow that broke in the
+# job summary. Mobilewright reports on pull requests itself
+# (scripts/ci/mobilewright-lane.mjs).
 #
 # The evidence is the JUnit reports the suite already writes. The job result is
 # used only as a second opinion: a shard that died before Maestro ran (emulator
@@ -35,17 +33,13 @@ inputs:
     required: false
     default: '4'
   platform:
-    description: 'Platform label for the summary/comment'
+    description: 'Platform label for the summary'
     required: false
     default: 'Android'
   device-label:
-    description: 'Device description for the summary/comment (API level, profile)'
+    description: 'Device description for the summary (API level, profile)'
     required: false
     default: ''
-  comment-on-pr:
-    description: 'Whether to post a PR comment'
-    required: false
-    default: 'true'
   github-token:
     description: 'Token to use for GitHub API (pass GITHUB_TOKEN)'
     required: false
@@ -226,7 +220,7 @@ runs:
             totals.skipped === 0 &&
             suiteResult === 'success';
           // A suite skipped before any shard ran, by the lane plan or an upstream job,
-          // left no report; the comment says so and replaces an earlier run's verdict.
+          // left no report, and the summary says so.
           const isSkipped = suiteResult === 'skipped' && !hasResults;
           const statusEmoji = isSuccess ? '✅' : isSkipped ? '⏭️' : '❌';
           const statusText = isSuccess ? 'SUCCESS' : isSkipped ? 'SKIPPED' : 'FAILURE';
@@ -329,69 +323,7 @@ runs:
             lines.push(`📦 **[Workflow run](${runUrl})** — no shard artifacts were found for this run`);
           }
 
-          core.setOutput('body', lines.join('\n'));
-          core.setOutput('status_text', statusText);
           await core.summary.addRaw(lines.join('\n')).write();
-
-    - name: Comment mobile e2e result on PR
-      if: ${{ always() && github.event_name == 'pull_request' && inputs.comment-on-pr == 'true' && github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
-      uses: actions/github-script@v7
-      env:
-        INPUT_BODY: ${{ steps.report.outputs.body }}
-      with:
-        github-token: ${{ inputs.github-token || github.token }}
-        script: |
-          const marker = '<!-- mobile-e2e-report -->';
-          const body = [marker, process.env.INPUT_BODY].join('\n');
-
-          const comments = await github.paginate(github.rest.issues.listComments, {
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            issue_number: context.issue.number,
-            per_page: 100,
-          });
-
-          // Who this action posts as, so it only ever edits its own comment.
-          // `getAuthenticated` is the direct answer but is not available to the
-          // default GITHUB_TOKEN, which is an App installation token and gets a
-          // 403 -- hence the fallback rather than a hard dependency on it. A
-          // custom PAT resolves to its own login and the sticky comment keeps
-          // working under that token too.
-          let selfLogin = null;
-          try {
-            const { data: self } = await github.rest.users.getAuthenticated();
-            selfLogin = self.login;
-          } catch (e) {
-            core.debug(`getAuthenticated unavailable for this token: ${e.message}`);
-          }
-
-          // `startsWith`, not `includes`: the marker is the first line of what
-          // this action writes, so anything merely QUOTING the marker -- a
-          // reviewer pasting the comment back, another bot summarising it --
-          // does not get hijacked and overwritten. The author check is the
-          // second half of that: without it, the first such quote on the PR
-          // becomes the comment this action edits for the rest of the PR's life.
-          const isOwnComment = (c) =>
-            selfLogin ? c.user?.login === selfLogin : c.user?.type === 'Bot';
-          const existing = comments.find((c) => c.body?.startsWith(marker) && isOwnComment(c));
-
-          if (existing) {
-            await github.rest.issues.updateComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              comment_id: existing.id,
-              body,
-            });
-            core.info(`Updated existing mobile e2e comment (id: ${existing.id})`);
-          } else {
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body,
-            });
-            core.info('Created new mobile e2e comment');
-          }
 
     # The reports are the authority, so a green matrix that the reports do not
     # support is a failure and this is the step that says so. `run-maestro.mjs`
@@ -401,8 +333,8 @@ runs:
     # got written. Passing over that would restore exactly the hollow green this
     # suite was cleaned of -- a run reported successful having proven nothing.
     #
-    # Deliberately after the comment step: the comment is more useful than the
-    # exit code, so it gets posted either way.
+    # Deliberately after the summary: it is more useful than the exit code, so it
+    # gets written either way.
     - name: Fail if the reports do not support a green suite
       if: ${{ always() && inputs.suite-result == 'success' }}
       shell: bash

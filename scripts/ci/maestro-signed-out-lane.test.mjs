@@ -146,7 +146,7 @@ describe('pr-mobile-e2e.yml signed-out lane', () => {
     assert.equal(member.length, Number(job.env.MAESTRO_MEMBER_SHARDS))
     assert.equal(signedOut.length, 1)
     const report = workflow.jobs.report.steps.find(
-      (row) => row.uses === './.github/actions/mobile-e2e-report-comment'
+      (row) => row.uses === './.github/actions/mobile-e2e-report'
     )
     assert.equal(Number(report.with.shards), rows.length)
     const shards = rows.map((row) => row.shard)
