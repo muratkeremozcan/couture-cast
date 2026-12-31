@@ -8,7 +8,7 @@ import { pickPhoto } from '../../support/os/system-screens'
 /** The app cuts the garment out on the phone itself before it shows the preview. */
 const CUTOUT_MS = 30_000
 /** The wardrobe worker reads the photo and suggests its tags. */
-const TAGGING_MS = 60_000
+const TAGGING_MS = 30_000
 
 test(
   'a member corrects the suggested tags of a new garment, and they survive a restart',
@@ -85,11 +85,13 @@ test(
     await expect(card).toHaveCount(1)
     await card.scrollIntoViewIfNeeded({ maxSwipes: 8 })
     await expect(needsTags).toBeVisible({ timeout: TAGGING_MS })
+    // The badge is at the bottom of its card.
+    await needsTags.scrollIntoViewIfNeeded({ maxSwipes: 8 })
     await expect(open).toHaveCount(0)
     await needsTags.tap()
     await expect(modal).toBeVisible()
 
-    await log.step('Change the suggested Top to Bottom, no type, Mild')
+    await log.step('Change the suggested Top and Mild to Bottom, no type and Warm')
     const choose = async (testId: string) => {
       const chip = id(testId)
       await chip.scrollIntoViewIfNeeded({ maxSwipes: 6 })
@@ -97,9 +99,16 @@ test(
       await expect(chip).toBeChecked()
     }
     await expect(id('garment-tag-category-top')).toBeChecked()
+    const comfort = id('garment-tag-comfort-mild')
+    await comfort.scrollIntoViewIfNeeded({ maxSwipes: 6 })
+    await expect(comfort).toBeChecked()
+    await id('garment-tag-category-top').scrollIntoViewIfNeeded({
+      direction: 'down',
+      maxSwipes: 6,
+    })
     await choose('garment-tag-category-bottom')
     await choose('garment-tagging-subtype-none')
-    await choose('garment-tag-comfort-mild')
+    await choose('garment-tag-comfort-warm')
     await expect(id('garment-tagging-save')).toBeEnabled()
     await id('garment-tagging-save').tap()
     await expect(modal).not.toBeVisible()
@@ -109,7 +118,7 @@ test(
         id: garment,
         category: 'bottom' as const,
         subtype: null,
-        comfort_range: 'mild' as const,
+        comfort_range: 'warm' as const,
         upload_status: 'ready' as const,
       },
     ]

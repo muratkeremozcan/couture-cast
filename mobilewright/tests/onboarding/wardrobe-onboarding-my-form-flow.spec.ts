@@ -12,7 +12,7 @@ const PERSON = new URL(
   import.meta.url
 )
 /** The upload, and the worker that checks the photo. */
-const PHOTO_CHECK_MS = 60_000
+const PHOTO_CHECK_MS = 30_000
 
 test(
   'a member adds a My Form photo from the library and removes it',

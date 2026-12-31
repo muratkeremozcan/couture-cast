@@ -19,8 +19,8 @@
       "Old: a debug-only fixture picture. New: a known photo is chosen in the system picker and no garment exists before it is saved",
       "The tag question opens after the save and closes without saving",
       "The new garment, found by its id, waits for tags and cannot be opened",
-      "The suggestion is Top, and Bottom, no type and Mild are each shown as chosen",
-      "The database holds bottom, no subtype, mild and ready for that id",
+      "The suggestion is Top and Mild; Bottom, no type and Warm are each shown as chosen",
+      "The database holds bottom, no subtype, warm and ready for that id",
       "Old: any garment card after a restart. New: the card with that id opens and reads Bottom, and the row is unchanged"
     ],
     "negativeControls": [
@@ -33,7 +33,7 @@
   "tests/onboarding/wardrobe-onboarding-flow.spec.ts": {
     "assertions": [
       "No onboarding row exists and the menu reads Closet setup before the start",
-      "The phone asks for the camera, and on iOS for the photos; Android 13 and later need no photo question, and the next step shows only when the app holds both",
+      "The phone asks for the camera, and on iOS for the photos; Android 13 and later ask no photo question. New: on Android the phone says the app holds the camera, because the next step shows after a refusal too",
       "The starter wardrobe leads to the silhouette step, and two taps move the height from 50 to 55 to 60",
       "The setup finishes and returns to the closet, and the menu reads Closet setup: done",
       "New: the database holds completed, complete, the starter wardrobe and height 60"
@@ -51,7 +51,7 @@
       "The menu rows read Dolap kurulumu and Silüet",
       "The setup screen title and permission text are Turkish",
       "The height, build and default tab labels and the My Form tab and guidance are Turkish, each inside its own element",
-      "The language is not set back, because every test starts on cleared app data"
+      "The language is not set back, because every test has a new member and a cleared app"
     ],
     "negativeControls": [
       {

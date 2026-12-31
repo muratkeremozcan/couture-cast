@@ -44,11 +44,13 @@ test(
     await answerPermission(context, /pictures|camera/i, 'allow', () =>
       id('onboarding-request-permission').tap()
     )
-    // Android 13 and later give the app no photo question: the system picker needs no permission.
-    // The next step shows only when the app holds both.
+    // Android 13 and later ask no photo question: the system picker needs no permission.
     if (platform === 'ios')
       await answerPermission(context, /photo/i, 'allow', () => Promise.resolve())
     await expect(id('onboarding-capture-step')).toBeVisible()
+    // The step shows after a refusal too, so the phone says whether the camera was allowed.
+    if (platform === 'android')
+      expect(await phone.hasPermission('android.permission.CAMERA')).toBe(true)
 
     await log.step('Start with the starter wardrobe and make the figure taller')
     await id('onboarding-use-starter').tap()

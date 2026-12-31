@@ -19,9 +19,10 @@ test(
   },
   async ({ screen, signIn, saveScreenshot }) => {
     const id = (name: string) => screen.getByTestId(name)
-    const text = (value: string) => screen.getByText(value, { exact: true })
+    const inside = (testId: string, value: string) =>
+      id(testId).getByText(value, { exact: true })
     const title = id('app-top-bar-title')
-    // The app is cleared before the next test, so the language is not set back.
+    // Each test has a new member and a cleared app, so the language is not set back.
     await signIn()
     await openTab(screen, 'wardrobe')
     await expect(title).toHaveText('Closet')
@@ -41,7 +42,8 @@ test(
     await expect(title).toHaveText('Dolap kurulumu')
     await expect(id('onboarding-permission-step')).toBeVisible()
     await expect(
-      text(
+      inside(
+        'onboarding-permission-step',
         'Parça eklemek için uygulamanın kamerana ya da fotoğraflarına erişmesine izin ver.'
       )
     ).toBeVisible()
@@ -52,15 +54,14 @@ test(
     await openClosetMenu(screen)
     await id('closet-more-silhouette').tap()
     await expect(id('wardrobe-silhouette-screen')).toBeVisible()
-    const inside = (testId: string, value: string) =>
-      id(testId).getByText(value, { exact: true })
     await expect(inside('silhouette-height-row', 'Boy')).toBeVisible()
     await expect(inside('silhouette-build-row', 'Yapı')).toBeVisible()
     await expect(inside('silhouette-tab-default', 'Ayarlanabilir silüet')).toBeVisible()
     await id('silhouette-tab-my-form').tap()
     await expect(inside('silhouette-tab-my-form', 'Formum fotoğrafı')).toBeVisible()
     await expect(
-      text(
+      inside(
+        'silhouette-my-form',
         'En temiz kaplama için düz beyaz veya siyah kıyafet giyip düz bir arka plan kullanın.'
       )
     ).toBeVisible()

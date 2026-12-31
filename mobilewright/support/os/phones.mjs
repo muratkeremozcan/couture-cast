@@ -197,6 +197,28 @@ export function androidPhone(
       if (!(await until(otherWindowTakesTouches, touchTimeoutMs)))
         throw new Error('other_screen_takes_no_touches')
     },
+    /**
+     * Goes Home and back, which keeps what is on the screen. Android shows a keyboard it was asked for
+     * and never got when the window has the focus again.
+     */
+    async returnToApp() {
+      const inFront = async () =>
+        new RegExp(`mCurrentFocus=.* ${escaped(app)}/`).test(
+          await shell('dumpsys window')
+        )
+      await shell('input keyevent KEYCODE_HOME')
+      if (!(await until(async () => !(await inFront())))) throw new Error('app_not_left')
+      // As a tap on its icon does, so the running app comes back.
+      await shell(
+        `monkey -p ${app} -c android.intent.category.LAUNCHER --pct-syskeys 0 1`
+      )
+      if (!(await until(inFront))) throw new Error('app_not_back_in_front')
+    },
+    /** @param {string} permission such as `android.permission.CAMERA` */
+    async hasPermission(permission) {
+      const dump = await shell(`dumpsys package ${app}`)
+      return dump.includes(` ${permission}: granted=true`)
+    },
     async keyboardTop() {
       const frame = /type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]* visible=true/.exec(
         await shell('dumpsys window')
@@ -239,6 +261,8 @@ export function iosPhone(simctl, device, undo) {
         `^Photo, ${part({ month: 'long' })} 0?${taken.getDate()},(?: ${taken.getFullYear()},)? ${time}$`
       )
     },
+    // The simulator types through a hardware keyboard, so nothing asks for this.
+    returnToApp: () => Promise.resolve(),
     // The simulator keeps its position.
     reportLocation: () => Promise.resolve(),
     // Safari shows no welcome.

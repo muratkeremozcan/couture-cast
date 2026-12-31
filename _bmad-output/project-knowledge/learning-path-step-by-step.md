@@ -19162,6 +19162,11 @@ Key takeaways:
 - Use a real library photo in place of a debug-only picture button. The release app has none.
 - Plant a fault where only the app reaches it. A broken tag endpoint also broke the seed, and every
   test failed in setup.
+- Ask the phone what it granted. The setup moves on after a refused camera, so the next step proves
+  nothing.
+- Read the device log before blaming a flaky keyboard. The keyboard app took the request and drew
+  nothing, Android dropped every later tap, and only leaving the app and coming back showed it.
+- Try a screen on the smallest phone. My Form's Remove button was below a screen that did not scroll.
 
 Story/Task mapping:
 
@@ -19198,6 +19203,11 @@ Tests that cover this step:
   covers setup and silhouette in Turkish.
 - [wardrobe-onboarding-my-form-flow.spec.ts](../../mobilewright/tests/onboarding/wardrobe-onboarding-my-form-flow.spec.ts)
   covers adding and removing a My Form photo.
+- [wardrobe-silhouette-screen.test.tsx](../../apps/mobile/src/features/wardrobe/wardrobe-silhouette-screen.test.tsx)
+  covers that the Silhouette screen scrolls.
+- [scroll.test.mjs](../../mobilewright/support/actions/scroll.test.mjs) and
+  [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) cover a keyboard that taps cannot
+  open.
 
 ## Step 145: Mobilewright as the pull request gate
 
