@@ -14,6 +14,7 @@ import {
 } from '@couture/api-client'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
 import i18n, { initI18n } from '@/src/lib/i18n'
+import { coverShareCardFaces } from '@/src/lib/share-card-face-privacy'
 // The retention test is about which covers survive a new root. The encoder paints a 1080x1350 card
 // in pure JavaScript here, so it answers with a stand-in; the composer privacy tests run it.
 vi.mock('../src/lib/share-card-face-privacy.js', () => ({
@@ -389,6 +390,12 @@ describe('Android Activity root replacement', () => {
     await tap('review-covers')
     await screen.findByTestId('share-card-edit-covers')
     await ready()
+    // The stand-in ignores what it is asked for, so the request is checked here.
+    expect(coverShareCardFaces).toHaveBeenCalledExactlyOnceWith(
+      card,
+      [{ x: 540, y: 690, width: 47, height: 45 }],
+      expect.objectContaining({ aborted: false })
+    )
 
     first.unmount()
     render(<Host source={sources[1]} />)
