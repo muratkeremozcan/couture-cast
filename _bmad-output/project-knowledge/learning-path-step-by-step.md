@@ -19228,6 +19228,8 @@ Key takeaways:
 - Answer a native dialog through `screen.waitForEvent('dialog')`. Its button shares its text with the
   buttons behind it.
 - Poll a boolean with `recurse`. A value of `undefined` counts as no result.
+- A bottom sheet rises with the keyboard. Let it come to rest before `fill()`, which taps the field
+  again.
 
 Story/Task mapping:
 

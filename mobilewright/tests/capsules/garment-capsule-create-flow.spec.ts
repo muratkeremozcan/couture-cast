@@ -64,6 +64,10 @@ test(
       )
     await expect(builder).toBeVisible()
     await expect(input).toBeVisible()
+    // The sheet rises with the keyboard, and fill() taps the field again. Open the keyboard first,
+    // so that tap lands on a field at rest.
+    await input.tap()
+    await showInBuilder(input)
     await fillFocused(input, name)
     await recurse(
       () => fieldText(input, platform!),
