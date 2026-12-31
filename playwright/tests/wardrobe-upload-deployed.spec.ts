@@ -49,6 +49,7 @@ import {
   garmentListResponseSchema,
   signupResponseSchema,
 } from '@couture/api-client/contracts/http'
+import { redactSecrets } from '../../scripts/e2e-real-session/harness.mjs'
 import { expect, test } from '../support/fixtures/merged-fixtures'
 import { buildUniqueId, resolveApiBaseUrl } from '../support/helpers/api-test'
 import {
@@ -176,7 +177,11 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
         },
       })
       const allocationBody = await jsonOf(allocation)
-      expect(allocation.status, JSON.stringify(allocationBody)).toBe(201)
+      // The message is the step's title in the HTML report, so the signed URL's token and the
+      // upload token are replaced.
+      expect(allocation.status, redactSecrets(JSON.stringify(allocationBody), [])).toBe(
+        201
+      )
       // Remember the garment before anything else is read from the answer, so cleanup still
       // finds it when the rest of the answer is not what the contract says.
       const issued = (allocationBody as { data?: { garmentId?: unknown } } | null)?.data
@@ -240,7 +245,8 @@ test.describe('Garment upload on a deployment @deployed-smoke', () => {
         },
       })
       const commitBody = await jsonOf(commit)
-      expect(commit.status, JSON.stringify(commitBody)).toBe(201)
+      // The garment's signed image URL carries a token too.
+      expect(commit.status, redactSecrets(JSON.stringify(commitBody), [])).toBe(201)
       expect(createGarmentItemResponseSchema.parse(commitBody).data.id).toBe(
         session.garmentId
       )
