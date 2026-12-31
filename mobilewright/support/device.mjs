@@ -302,6 +302,20 @@ export async function installDriverAgent(
     }
 }
 
+/**
+ * Starts the agent on the simulator. Its first start opens its own app, which pushes the app in front
+ * to the background, and a loaded hosted Mac does not bring it back. So it starts before any launch.
+ */
+export function startDriverAgent(id, { execute = execFileSync } = {}) {
+  const mobilecli = path.join(import.meta.dirname, '../node_modules/.bin/mobilecli')
+  execute(mobilecli, ['apps', 'foreground', '--device', id], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: DRIVER_AGENT.timeoutMs,
+    killSignal: 'SIGKILL',
+  })
+}
+
 /** `execute` and `settle` are the steps that need a Mac. The tests replace them. */
 export function iosDevice(
   archive,
@@ -367,6 +381,7 @@ export function iosDevice(
       )
         throw new Error('bundle_mismatch')
       const agentDownloads = await installDriverAgent(id, { execute })
+      startDriverAgent(id, { execute })
       const settled = { afterBoot, afterInstall: await settle(id, directory) }
       return { runtime, bootMs, settled, agentDownloads, readyMs: Date.now() - started }
     },

@@ -219,13 +219,22 @@ describe('a simulator of its own', () => {
         'install',
         'get_app_container',
         'mobilecli',
+        // The agent starts before the app is ever launched: its first start takes the screen.
+        'mobilecli',
         'settle',
       ]
     )
     const limit = (action) => calls.find(([name]) => name === action)[1]
     assert.equal(limit('bootstatus'), BOOT_TIMEOUT_MS)
     assert.equal(limit('install'), INSTALL_CLIENT_TIMEOUT_MS)
-    assert.equal(limit('mobilecli'), DRIVER_AGENT.timeoutMs)
+    const driver = calls.filter(([action]) => action === 'mobilecli')
+    assert.deepEqual(
+      driver.map(([, timeout, args]) => [timeout, ...args]),
+      [
+        [DRIVER_AGENT.timeoutMs, 'agent', 'install', '--device', UDID],
+        [DRIVER_AGENT.timeoutMs, 'apps', 'foreground', '--device', UDID],
+      ]
+    )
     assert.deepEqual(report.settled, {
       afterBoot: { outcome: 'settled' },
       afterInstall: { outcome: 'settled' },
