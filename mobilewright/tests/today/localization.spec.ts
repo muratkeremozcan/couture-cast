@@ -15,7 +15,7 @@ test(
       { type: 'evidence', description: 'localization-tr-TR' },
     ],
   },
-  async ({ screen, member, backend, recurse, signIn, saveScreenshot }) => {
+  async ({ screen, device, member, backend, recurse, signIn, saveScreenshot }) => {
     const id = (name: string) => screen.getByTestId(name)
     /** The app sends the choice to the member's profile. */
     const profileLocale = (expected: string) =>
@@ -42,7 +42,7 @@ test(
     await log.step('Today is in Turkish')
     await openToday(screen)
     await expectTitle(screen, 'Bugün')
-    await openOutfitDetails(screen)
+    await openOutfitDetails({ screen, device, recurse })
     await openPeriodPicker({ screen, recurse })
     await expect(id('scenario-toggle-morning').getByText('Okuldan önce')).toBeVisible()
     const header = id('weather-header')

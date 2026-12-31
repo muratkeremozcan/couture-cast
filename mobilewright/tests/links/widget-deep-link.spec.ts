@@ -33,7 +33,7 @@ test.describe('Widget links', () => {
       await openToday(screen)
 
       await log.step('Today starts on the morning period')
-      await openOutfitDetails(screen)
+      await openOutfitDetails({ screen, device, recurse })
       await openPeriodPicker({ screen, recurse })
       await expectPeriod(screen, 'morning')
 
@@ -86,6 +86,6 @@ async function follow(
 ) {
   const { screen, recurse } = context
   await openLink(context, device, url, screen.getByTestId('today-outfit-details'))
-  await openOutfitDetails(screen)
+  await openOutfitDetails({ screen, device, recurse })
   await openPeriodPicker({ screen, recurse })
 }

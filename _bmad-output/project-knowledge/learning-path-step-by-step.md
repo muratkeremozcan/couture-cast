@@ -19093,6 +19093,8 @@ Key takeaways:
   was opened after the link.
 - Check a setting that syncs where it is stored. The language test reads the member's profile after
   Turkish and again after English.
+- Wait for what a press draws before a fast scroll. `scrollIntoViewIfNeeded()` flung the page past
+  comfort notes that were not there yet, once in five runs on a hosted emulator.
 - A check that asks for a run's numbers has to let that run start. A new spec could never get its
   hosted burn-in, because the plan job first asked for it. Only a run by hand on chosen specs goes
   without, and the required `gate` status never counts one.
@@ -19138,6 +19140,8 @@ Tests that cover this step:
   links into an open and a closed app.
 - [check.test.mjs](../../mobilewright/coverage/check.test.mjs) covers which run goes without the
   burn-in of a record.
+- [today.test.mjs](../../mobilewright/screens/today.test.mjs) covers comfort notes that are drawn a
+  moment after the press.
 
 ## Step 145: Mobilewright as the pull request gate
 

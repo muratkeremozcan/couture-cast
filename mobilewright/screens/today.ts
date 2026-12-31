@@ -1,10 +1,10 @@
 // Today: the outfit details and the forecast period picker inside them.
 // Learning path Step 139: Navigation, Today and localization specs.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-139-navigation-today-and-localization-specs
-import type { Screen } from '@mobilewright/core'
+import type { Device, Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
 import { SIGNED_IN_HOME_MS } from '../support/actions/navigation'
-import { scrollWhole } from '../support/actions/scroll'
+import { scrollDownTo, scrollWhole } from '../support/actions/scroll'
 import type { Recurse } from '../support/actions/text'
 
 interface TodayContext {
@@ -31,15 +31,20 @@ export async function openToday(screen: Screen) {
 
 /**
  * Presses Outfit details and waits for what it opens. Today starts with the details closed, so
- * the notes are absent before the press.
+ * the notes are absent before the press. The notes are drawn a moment after it, and
+ * `scrollIntoViewIfNeeded()` flings the page past them when it looks before they are there.
  */
-export async function openOutfitDetails(screen: Screen) {
+export async function openOutfitDetails({
+  screen,
+  device,
+  recurse,
+}: TodayContext & { device: Device }) {
   const button = screen.getByTestId('today-outfit-details')
   const notes = screen.getByTestId('outfit-comfort-notes')
   await button.scrollIntoViewIfNeeded({ maxSwipes: 5 })
   await expect(notes).toHaveCount(0)
   await button.tap()
-  await notes.scrollIntoViewIfNeeded({ maxSwipes: 8 })
+  await scrollDownTo(device, recurse, notes)
   await expect(notes).toBeVisible()
 }
 

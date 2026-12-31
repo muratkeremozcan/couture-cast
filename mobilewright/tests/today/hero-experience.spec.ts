@@ -12,7 +12,7 @@ test(
       { type: 'evidence', description: 'hero-outfit-details' },
     ],
   },
-  async ({ screen, signIn, saveScreenshot }) => {
+  async ({ screen, device, recurse, signIn, saveScreenshot }) => {
     await signIn()
 
     await log.step('Open Today and press Outfit details')
@@ -20,7 +20,7 @@ test(
     const notes = screen.getByTestId('outfit-comfort-notes')
     await expect(screen.getByTestId('today-outfit-details')).toBeVisible()
     await expect(notes).toHaveCount(0)
-    await openOutfitDetails(screen)
+    await openOutfitDetails({ screen, device, recurse })
     await expect(notes).toBeVisible()
     saveScreenshot('hero-outfit-details', await screen.screenshot({ format: 'png' }))
   }

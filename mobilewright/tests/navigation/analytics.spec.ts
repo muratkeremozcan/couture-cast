@@ -25,7 +25,7 @@ test(
 
     await log.step('Choose the evening forecast period on Today')
     await openToday(screen)
-    await openOutfitDetails(screen)
+    await openOutfitDetails({ screen, device, recurse })
     await openPeriodPicker({ screen, recurse })
     const chosen = screen.getByTestId('scenario-picker')
     await expect(chosen.getByText('Before school')).toBeVisible()
