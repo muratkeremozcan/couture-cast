@@ -72,6 +72,9 @@ vi.mock('expo-localization', () => ({
   getCalendars: () => [{ timeZone: 'America/Chicago' }],
   getLocales: () => [{ languageTag: 'en-US' }],
 }))
+vi.mock('@/components/keyboard-scroll', async (original) =>
+  (await import('@/src/test-utils/keyboard-scroll.js')).marked(await original())
+)
 import {
   beginGuestLookSave,
   createGuestPreviewStore,
@@ -81,6 +84,7 @@ import {
   toSampleSelectionInput,
 } from '@couture/utils'
 import { AccessibilityAnnouncerProvider } from '@/src/hooks/use-accessibility-announcer'
+import { expectReachableWithKeyboard } from '@/src/test-utils/keyboard-scroll'
 import { setMobileGuestPreviewStoreForTests } from '@/src/lib/guest-preview-store'
 import { mobileGuestPreviewBirthdate } from '@/src/lib/guest-preview-birthdate'
 import SignupFinishRoute from '../../app/signup-finish'
@@ -419,5 +423,32 @@ describe('a returning teen waiting on a guardian', () => {
     expect(flow.router.replace).not.toHaveBeenCalled()
     settle()
     await waitFor(() => expect(flow.router.replace).toHaveBeenCalledWith('/'))
+  })
+})
+
+describe('the finish step while the keyboard is open', () => {
+  const open = () =>
+    render(
+      <AccessibilityAnnouncerProvider>
+        <SignupFinishRoute />
+      </AccessibilityAnnouncerProvider>
+    )
+
+  it('keeps the birthdate and its button reachable', async () => {
+    await open()
+    expectReachableWithKeyboard(
+      await screen.findByTestId('finish-signup-birthdate'),
+      screen.getByTestId('finish-signup-create')
+    )
+  })
+
+  it("keeps the guardian's email and the buttons below it reachable", async () => {
+    flow.awaiting.mockResolvedValue('teen-pending-1')
+    await open()
+    expectReachableWithKeyboard(
+      await screen.findByTestId('guardian-invite-email'),
+      screen.getByText(getFederatedSignInStrings('en-US').sendInvite),
+      screen.getByTestId('guardian-step-continue')
+    )
   })
 })

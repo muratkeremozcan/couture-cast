@@ -200,6 +200,36 @@ jobs:
           history-key: e2e-${{ inputs.test_env }}
           publish-history: 'true'
 
+      # Preview API requests carry the service-role key, so a typed-in URL must be https.
+      - name: Refuse unencrypted custom URLs on preview
+        if: inputs.test_env == 'preview'
+        env:
+          CUSTOM_BASE_URL: ${{ inputs.custom_base_url }}
+          CUSTOM_API_BASE_URL: ${{ inputs.custom_api_base_url }}
+        run: |
+          for url in "$CUSTOM_BASE_URL" "$CUSTOM_API_BASE_URL"; do
+            case "$url" in
+              '' | https://*) ;;
+              *)
+                echo "::error::Preview custom URLs must start with https://" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+      # Specs that need a new member create a confirmed Auth user on the Supabase project the
+      # preview API verifies against (playwright/support/helpers/verified-signup.ts). Its keys
+      # are the API project's own preview variables on Vercel, masked and exported to the later
+      # steps. A later step env of the same name would replace them.
+      - name: Read the preview Supabase keys
+        if: inputs.test_env == 'preview'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_SLUG: ${{ inputs.vercel_team_slug }}
+          VERCEL_API_PROJECT_SLUG: ${{ inputs.vercel_api_project_slug }}
+          GIT_REF: ${{ steps.resolve_branch.outputs.branch }}
+        run: node scripts/ci/preview-supabase-env.mjs
+
       - name: Run Playwright
         shell: bash
         env:
@@ -219,8 +249,8 @@ jobs:
           GITHUB_SHA: ${{ steps.expected_sha.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           # Preview only: production is not behind Vercel protection, and the
-          # preview config turns traces off whenever this is set because the
-          # bypass cookie it mints would be recorded in them.
+          # preview config turns traces off whenever this or the Supabase
+          # service-role key is set, since a trace would record them.
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ inputs.test_env == 'preview' && secrets.VERCEL_AUTOMATION_BYPASS_SECRET || '' }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           # O1 probe run only (opt-in for community-engagement-preview.spec.ts). The ids are
@@ -323,8 +353,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           node scripts/check-artifact-secrets.mjs
-          --names VERCEL_AUTOMATION_BYPASS_SECRET,VERCEL_TOKEN,DATABASE_URL_PROD,PROD_SYNTHETIC_MEMBER_PASSWORD,GH_TOKEN
-          ${{ inputs.test_env == 'prod' && '--reject-jwt' || '' }}
+          --names VERCEL_AUTOMATION_BYPASS_SECRET,VERCEL_TOKEN,DATABASE_URL_PROD,PROD_SYNTHETIC_MEMBER_PASSWORD,GH_TOKEN${{ inputs.test_env == 'preview' && ',SUPABASE_SERVICE_ROLE_KEY' || '' }}
+          ${{ (inputs.test_env == 'prod' || inputs.test_env == 'preview') && '--reject-jwt' || '' }}
           --storage-state playwright/.auth/vercel-bypass.json
           playwright/artifacts playwright/playwright-report
 

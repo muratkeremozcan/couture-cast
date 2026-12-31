@@ -35,6 +35,9 @@ GRANT authenticator TO supabase_storage_admin;
 CREATE ROLE postgres LOGIN PASSWORD 'postgres'
   NOSUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS;
 GRANT pg_signal_backend TO postgres;
+-- The image's supautils lets `postgres` set this parameter. The member cleanup sets it to delete the
+-- member's immutable audit rows (scripts/lib/mobile-e2e-identity.mjs).
+GRANT SET ON PARAMETER session_replication_role TO postgres;
 
 CREATE SCHEMA auth;
 GRANT USAGE, CREATE ON SCHEMA auth TO supabase_auth_admin;

@@ -2,8 +2,8 @@
 // names what it replaces in its `replaces` annotations, and only a test Playwright really selects
 // counts. A test with no Maestro flow behind it says why it exists in an `adds` annotation. A story
 // that has not ported its flows yet lists them in `pending/<story>.json`, and a flow or journey that
-// stays is in `retained/`, each as { "flow": "reason" }. Every accepted Android or visual spec under
-// `mobilewright/tests/` (excluding `ios/**`) has a complete acceptance record under
+// stays is in `retained/`, each as { "flow": "reason" }. Every spec that the pull request gate runs,
+// which is all of `mobilewright/tests/` but `ios/**`, has a complete acceptance record under
 // `accepted/<story>.json`. So no two stories edit the same file.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -95,7 +95,7 @@ function acceptanceRecordProblems(spec, record, source) {
     .map(([, problem]) => `${spec}: ${problem} in ${source}`)
 }
 
-/** Validates every PR-gated spec (Android and visual, excluding `ios/**`) against `accepted/`. */
+/** Validates every PR-gated spec (all but `ios/**`) against `accepted/`. */
 function checkAcceptedRecords(root, bySpec) {
   const problems = []
   const coverage = path.join(root, 'mobilewright/coverage')

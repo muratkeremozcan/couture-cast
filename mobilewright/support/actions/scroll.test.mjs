@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Screen } from '@mobilewright/core'
-import { scrollAboveKeyboard } from './scroll.ts'
+import { scrollAboveKeyboard, scrollWhole } from './scroll.ts'
 
 const WIDTH = 1080
 const KEYBOARD_TOP = 1517
 const HEADER = 275
 const SAVE = { top: 1525, height: 126 }
+const FIELD = { top: 1290, height: 126 }
 
 /** Polls like the library, on a short leash. */
 async function recurse(command, predicate, { error }) {
@@ -24,7 +25,7 @@ async function recurse(command, predicate, { error }) {
  * wholly outside is missing. `end` is where the form ends, and `room` how far it scrolls.
  */
 function places({ end, room, closesOnSwipe = false }) {
-  const state = { scrolled: 0, swipes: [], keyboard: KEYBOARD_TOP }
+  const state = { scrolled: 0, swipes: [], taps: 0, keyboard: KEYBOARD_TOP }
   const node = (identifier, y, height, children = []) => ({
     type: 'View',
     identifier,
@@ -38,7 +39,10 @@ function places({ end, room, closesOnSwipe = false }) {
       const top = SAVE.top - state.scrolled
       const height = Math.min(end, top + SAVE.height) - top
       const save = height > 0 ? [node('save', top, height)] : []
-      return Promise.resolve([node('form', HEADER, end - HEADER, save)])
+      const field = node('field', FIELD.top - state.scrolled, FIELD.height)
+      // The form fills the screen while the keyboard is closed.
+      const formEnd = state.keyboard ? end : 2400
+      return Promise.resolve([node('form', HEADER, formEnd - HEADER, [field, ...save])])
     },
     getScreenSize: () => Promise.resolve({ width: WIDTH, height: 2400 }),
     swipe(direction, { startX = WIDTH / 2, startY, distance }) {
@@ -49,16 +53,25 @@ function places({ end, room, closesOnSwipe = false }) {
       )
       state.swipes.push(startY)
       state.scrolled = Math.min(room, state.scrolled + distance)
-      if (closesOnSwipe) state.keyboard = undefined
+      if (closesOnSwipe && state.swipes.length === 1) state.keyboard = undefined
+      return Promise.resolve()
+    },
+    tap(_x, y) {
+      const field = FIELD.top - state.scrolled
+      assert.ok(y >= field && y < field + FIELD.height, `tap outside the field at ${y}`)
+      state.taps += 1
+      state.keyboard = KEYBOARD_TOP
       return Promise.resolve()
     },
   }
   const screen = new Screen(driver, { timeout: 100 })
-  const scroll = (platform = 'android') =>
+  const keyboardTop = () => Promise.resolve(state.keyboard)
+  const scroll = (platform = 'android', ...focused) =>
     scrollAboveKeyboard(
-      { screen, recurse, platform, phone: { keyboardTop: () => state.keyboard } },
+      { screen, recurse, platform, phone: { keyboardTop } },
       screen.getByTestId('form'),
-      screen.getByTestId('save')
+      screen.getByTestId('save'),
+      ...focused.map((name) => screen.getByTestId(name))
     )
   return { scroll, state }
 }
@@ -94,10 +107,91 @@ describe('scrolling a form while the keyboard is open', () => {
     await assert.rejects(scroll(), /above the open keyboard/)
   })
 
+  test('opens the keyboard again when a swipe closes it and the field is known', async () => {
+    const { scroll, state } = places({
+      end: KEYBOARD_TOP,
+      room: 260,
+      closesOnSwipe: true,
+    })
+    await scroll('android', 'field')
+    assert.equal(state.taps, 1)
+    assert.equal(state.keyboard, KEYBOARD_TOP)
+    assert.equal(state.scrolled, 260)
+  })
+
   test('on iOS, with no keyboard on the screen, needs the button inside the form', async () => {
     const { scroll, state } = places({ end: 2400, room: 0 })
     state.keyboard = undefined
     await scroll('ios')
     assert.deepEqual(state.swipes, [])
+  })
+})
+
+/** A page from 275 to 2400 with one button, as Android reports it: what is outside is cut off. */
+function page({ scrolled, room = 1000, top = 60 }) {
+  const [start, end, height] = [HEADER, 2400, 126]
+  const state = { scrolled, swipes: [] }
+  const node = (identifier, y, tall, children = []) => ({
+    type: 'View',
+    identifier,
+    isVisible: true,
+    isEnabled: true,
+    bounds: { x: 0, y, width: WIDTH, height: tall },
+    children,
+  })
+  const driver = {
+    getViewHierarchy() {
+      const y = start + top - state.scrolled
+      const [from, to] = [Math.max(start, y), Math.min(end, y + height)]
+      const button = to > from ? [node('button', from, to - from)] : []
+      return Promise.resolve([node('page', start, end - start, button)])
+    },
+    getScreenSize: () => Promise.resolve({ width: WIDTH, height: end }),
+    swipe(direction, { distance }) {
+      state.swipes.push(direction)
+      const moved = state.scrolled + (direction === 'up' ? distance : -distance)
+      state.scrolled = Math.min(room, Math.max(0, moved))
+      return Promise.resolve()
+    },
+  }
+  const screen = new Screen(driver, { timeout: 100 })
+  const scroll = () =>
+    scrollWhole(
+      { screen, recurse },
+      screen.getByTestId('page'),
+      screen.getByTestId('button')
+    )
+  return { scroll, state }
+}
+
+describe('scrolling a page to a whole element', () => {
+  test('goes on when one line of the element is left at the top', async () => {
+    const { scroll, state } = page({ scrolled: 185 })
+    await scroll()
+    assert.deepEqual(state, { scrolled: 0, swipes: ['down'] })
+  })
+
+  test('looks above for an element that is not in the tree', async () => {
+    const { scroll, state } = page({ scrolled: 1000 })
+    await scroll()
+    assert.deepEqual(new Set(state.swipes), new Set(['down']))
+    assert.equal(state.scrolled, 0)
+  })
+
+  test('scrolls on when the end of the page cuts the element off', async () => {
+    const { scroll, state } = page({ scrolled: 0, top: 2060 })
+    await scroll()
+    assert.deepEqual(state.swipes, ['up'])
+  })
+
+  test('leaves a whole element alone', async () => {
+    const { scroll, state } = page({ scrolled: 0 })
+    await scroll()
+    assert.deepEqual(state.swipes, [])
+  })
+
+  test('fails when the element never comes', async () => {
+    const { scroll } = page({ scrolled: 0, top: 9000 })
+    await assert.rejects(scroll(), /did not reach the whole element/)
   })
 })

@@ -71,7 +71,7 @@ test(
     saveScreenshot,
   }) => {
     const id = (name: string) => screen.getByTestId(name)
-    const photo = phone.addPhoto(await drawPicture())
+    const photo = await phone.addPhoto(await drawPicture())
     await signIn()
 
     await log.step('Pick the known picture in the system photo picker')
@@ -80,7 +80,7 @@ test(
     await expect(id('garment-source-camera')).toBeVisible()
     await expect(id('garment-source-library')).toBeVisible()
     await expect(id('garment-crop-preview')).not.toBeVisible()
-    await pickPhoto(screen, photo, () => id('garment-source-library').tap())
+    await pickPhoto({ screen, phone }, photo, () => id('garment-source-library').tap())
 
     await log.step('Crop it to a portrait with its background removed, and save it')
     const preview = id('garment-crop-preview')

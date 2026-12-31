@@ -13,13 +13,15 @@
 // helper and the API at one project: local Supabase on localhost lanes, the hosted project on
 // deployed lanes (SUPABASE_URL plus SUPABASE_SERVICE_ROLE_KEY from CI secrets).
 //
-// playwright-utils deviation: Auth Admin calls and the finish POST use plain fetch through
-// supabase-js so the minted bearer and service-role key never reach request or response logs.
+// playwright-utils deviation: Auth Admin calls go through supabase-js and the finish POST uses
+// plain fetch so the minted bearer and service-role key never reach request or response logs.
+// A plain fetch gets nothing from `use.storageState`, so it adds the preview's protection cookie.
 import { createClient } from '@supabase/supabase-js'
 import {
   signupResponseSchema,
   type SignupResponse,
 } from '@couture/api-client/contracts/http'
+import { deploymentCookie } from '../../global-setup-vercel-bypass'
 
 export type VerifiedIdentity = {
   email: string
@@ -133,6 +135,7 @@ export async function finishSignup(
     {
       method: 'POST',
       headers: {
+        ...deploymentCookie(apiBaseUrl),
         authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },

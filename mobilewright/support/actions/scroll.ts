@@ -30,21 +30,58 @@ export async function scrollDownTo(device: Device, recurse: Recurse, element: Lo
 }
 
 /**
+ * Scrolls a page until an element is all there, and looks above first. The tree cuts an element off at
+ * the edge of its page, and `scrollIntoViewIfNeeded()` accepts one of which a single line is left. A
+ * tap on that line hits nothing.
+ */
+export async function scrollWhole(
+  { screen, recurse }: Pick<ScreenContext, 'screen' | 'recurse'>,
+  page: Locator,
+  element: Locator
+) {
+  await recurse(
+    async () => {
+      const { y, height } = await page.boundingBox()
+      const box = (await element.isVisible()) ? await element.boundingBox() : undefined
+      const pastEnd = box !== undefined && box.y + box.height >= y + height
+      if (box && box.y > y && !pastEnd) return true
+      await screen.swipe(pastEnd ? 'up' : 'down', {
+        startY: y + height / 2,
+        distance: height * 0.3,
+        duration: 600,
+      })
+      return false
+    },
+    (reached) => reached,
+    {
+      timeout: 20_000,
+      interval: 250,
+      log: 'Scrolling the page to the whole element',
+      error: 'Scrolling the page did not reach the whole element',
+    }
+  )
+}
+
+/**
  * Scrolls a form until an element is clear of its end, with the keyboard still open. The form has to
  * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
  * reads as visible. An element past the end of the form is not in the tree at all. Tap it next.
+ *
+ * React Native sometimes takes a drag for a tap, and a tap on the form closes the keyboard. Pass the
+ * field the member types in as `focused`, and a tap on it opens the keyboard again.
  */
 export async function scrollAboveKeyboard(
   { screen, recurse, platform, phone }: ScreenContext & { phone: Phone },
   form: Locator,
-  element: Locator
+  element: Locator,
+  focused?: Locator
 ) {
   const endOf = async (locator: Locator) => {
     const { y, height } = await locator.boundingBox()
     return y + height
   }
   const aboveKeyboard = async (locator: Locator) => {
-    const top = phone.keyboardTop()
+    const top = await phone.keyboardTop()
     return top !== undefined && (await endOf(locator)) <= top
   }
   // The simulator types through a hardware keyboard, so iOS has nothing to clear.
@@ -62,6 +99,10 @@ export async function scrollAboveKeyboard(
     )
   await recurse(
     async () => {
+      if (keyboard && focused && !(await aboveKeyboard(form))) {
+        if ((await phone.keyboardTop()) === undefined) await focused.tap()
+        return false
+      }
       const { y, height } = await form.boundingBox()
       // The tree cuts an element off at the end of the form, so one that touches it is not all there.
       if ((await element.isVisible()) && (await endOf(element)) < y + height) return true

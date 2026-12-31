@@ -41,9 +41,12 @@ export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
   }
 }
 
-/** Centre of the Wait button in a uiautomator dump, or null when there is no such dialog. */
-export function waitButton(xml) {
-  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0]
+/** The window that has the focus. Android prints `null` there while no window has it. */
+const FOCUS = /mCurrentFocus=Window.*/
+
+/** Centre of the Close app button in a uiautomator dump, or null when there is no such dialog. */
+export function closeButton(xml) {
+  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_close"[^>]*>/)?.[0]
   const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
   if (!bounds) return null
   const [left, top, right, bottom] = bounds.slice(1).map(Number)
@@ -62,7 +65,7 @@ function androidProject(args) {
     }
   }
   if (!projects.length) return 'android'
-  if (projects.length !== 1 || !['android', 'visual'].includes(projects[0]))
+  if (projects.length !== 1 || !['android', 'visual', 'share'].includes(projects[0]))
     throw new Error('one_android_project_required')
   return projects[0]
 }
@@ -118,7 +121,8 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
   if (servers().length || forwards().length) throw new Error('occupied_device')
   const uiDump = () => {
     try {
-      shell('uiautomator', 'dump', '/sdcard/mw-ui.xml')
+      // A failed dump exits with 0 and leaves the file of an earlier one.
+      if (!/dumped to/.test(shell('uiautomator', 'dump', '/sdcard/mw-ui.xml'))) return ''
       return shell('cat', '/sdcard/mw-ui.xml')
     } catch {
       return '' // The dialog can close or redraw during the read; the loop reads again.
@@ -129,12 +133,23 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
   const ports = androidReversePorts(Object.values(DEVICE_PORTS))
   const hostPort = (port) =>
     ({ [DEVICE_PORTS.api]: host.api, [DEVICE_PORTS.auth]: host.auth })[port] ?? port
-  // Mobilewright turns these off for the run (`animations` in mobilewright.config.ts).
-  const animations = [
-    'window_animation_scale',
-    'transition_animation_scale',
-    'animator_duration_scale',
-  ].map((key) => ({ key, value: shell('settings', 'get', 'global', key) }))
+  // Google's keyboard on the emulator can crash while it checks the spelling of a field, and then the
+  // keyboard closes under the test (SIGILL in its GrammarChecker). No spec needs the check.
+  const spellChecker = ['secure', 'spell_checker_enabled']
+  // Mobilewright turns the animations off for the run (`animations` in mobilewright.config.ts).
+  const settings = [
+    ['global', 'window_animation_scale'],
+    ['global', 'transition_animation_scale'],
+    ['global', 'animator_duration_scale'],
+    spellChecker,
+  ].map((setting) => ({ setting, value: shell('settings', 'get', ...setting) }))
+  // A new phone's Play Store updates Google Play services minutes after the boot. Chrome uses a part of
+  // it, so Chrome ends itself then, also in front of a test.
+  const playStore = 'com.android.vending'
+  // `pm` lists every package that has this name in its own.
+  const playStoreOn = shell('pm', 'list', 'packages', '-e', playStore)
+    .split(/\r?\n/)
+    .includes(`package:${playStore}`)
   return {
     id,
     serial,
@@ -153,6 +168,8 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
             options
           ),
       })
+      shell('settings', 'put', ...spellChecker, '0')
+      if (playStoreOn) shell('pm', 'disable-user', '--user', '0', playStore)
       adb('install', '-r', apk)
       const installed = shell('pm', 'path', bundle).replace(/^package:/, '')
       if (
@@ -163,28 +180,32 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
         throw new Error('apk_install_failed')
     },
     /**
-     * A slow emulator boot leaves "System UI isn't responding" over every app until someone answers
-     * it. Taps Wait, as the Maestro flows do, until the screen has stayed clear for five seconds.
+     * On a slow boot Android can say that an app isn't responding, and that dialog covers every other
+     * app. Closes the app it names, until a window has held the focus for five seconds. Wait is no
+     * answer here: CI presses a key before the launcher has a window, and for that dialog Android opens
+     * it again five seconds after every Wait, even when the launcher works by then. The dialog of our
+     * own app stays open and fails the run.
      */
-    async settle(timeoutMs = 120_000) {
-      const deadline = Date.now() + timeoutMs
+    async settle({ timeoutMs = 120_000, now = Date.now, wait = delay } = {}) {
+      const deadline = now() + timeoutMs
       let answered = 0
       let clearSince = null
-      while (Date.now() < deadline) {
-        if (
-          /mCurrentFocus=.*Application Not Responding/.test(shell('dumpsys', 'window'))
-        ) {
+      while (now() < deadline) {
+        // Without `displays`, Android also prints the focus it had at the last such dialog.
+        const [focus] = shell('dumpsys', 'window', 'displays').match(FOCUS) ?? []
+        if (focus?.includes('Application Not Responding')) {
+          if (focus.includes(bundle)) throw new Error('app_not_responding')
           clearSince = null
-          const point = waitButton(uiDump())
+          const point = closeButton(uiDump())
           if (point) {
             shell('input', 'tap', ...point)
             answered++
           }
-        } else {
-          clearSince ??= Date.now()
-          if (Date.now() - clearSince >= 5000) return answered
-        }
-        await delay(1000)
+        } else if (focus) {
+          clearSince ??= now()
+          if (now() - clearSince >= 5000) return answered
+        } else clearSince = null
+        await wait(1000)
       }
       throw new Error('device_not_responding')
     },
@@ -238,12 +259,13 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
       }
       for (const port of ports)
         bestEffort(() => adb('reverse', '--remove', 'tcp:' + port))
-      for (const { key, value } of animations)
+      for (const { setting, value } of settings)
         bestEffort(() =>
           value === 'null'
-            ? shell('settings', 'delete', 'global', key)
-            : shell('settings', 'put', 'global', key, value)
+            ? shell('settings', 'delete', ...setting)
+            : shell('settings', 'put', ...setting, value)
         )
+      if (playStoreOn) bestEffort(() => shell('pm', 'enable', '--user', '0', playStore))
       if (hasPackage()) errors.push('uninstall_failed')
       if (servers().length || forwards().length) errors.push('device_server_leak')
       if (errors.length) throw new Error(errors.join('; '))

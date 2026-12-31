@@ -23,7 +23,7 @@ test.describe('Links into and out of the app', () => {
         { type: 'evidence', description: 'deep-link-invalid-banner' },
       ],
     },
-    async ({ screen, device, member, signIn, saveScreenshot }) => {
+    async ({ screen, device, phone, member, signIn, saveScreenshot }) => {
       const id = (name: string) => screen.getByTestId(name)
       const alert = id('severe-weather-alert-focused')
       const banner = id('deep-link-info-banner')
@@ -39,7 +39,7 @@ test.describe('Links into and out of the app', () => {
       await expect(banner).not.toBeVisible()
 
       await log.step('Open a link to the alert of this member')
-      await openLink(screen, device, alertLink(member.weatherAlertId), alert)
+      await openLink({ screen, phone }, device, alertLink(member.weatherAlertId), alert)
       await expect(alert.getByText(naming(member.weatherAlertId))).toBeVisible()
       await expect(
         alert.getByText('Severe winter storm warning for the Chicago area.')
@@ -52,7 +52,7 @@ test.describe('Links into and out of the app', () => {
 
       await log.step('Open a link the app does not know')
       await openLink(
-        screen,
+        { screen, phone },
         device,
         link({ source: 'invalid_src', slot: 'bad_slot' }),
         banner
@@ -71,7 +71,7 @@ test.describe('Links into and out of the app', () => {
   test(
     'a link starts the closed app on the alert it names',
     { tag: '@P1' },
-    async ({ screen, device, bundleId, member, signIn, recurse }) => {
+    async ({ screen, device, phone, bundleId, member, signIn, recurse }) => {
       const id = (name: string) => screen.getByTestId(name)
       await signIn()
       await device.terminateApp(bundleId!)
@@ -82,7 +82,7 @@ test.describe('Links into and out of the app', () => {
       )
 
       const alert = id('severe-weather-alert-focused')
-      await openLink(screen, device, alertLink(member.weatherAlertId), alert)
+      await openLink({ screen, phone }, device, alertLink(member.weatherAlertId), alert)
       await expect(alert.getByText(naming(member.weatherAlertId))).toBeVisible()
       await expect(id('deep-link-info-banner')).not.toBeVisible()
       expect((await device.getForegroundApp()).bundleId).toBe(bundleId!)
@@ -94,7 +94,7 @@ test.describe('Links into and out of the app', () => {
     { tag: '@P1' },
     async ({ screen, platform, signIn, phone }) => {
       const id = (name: string) => screen.getByTestId(name)
-      phone.readyBrowser()
+      await phone.readyBrowser()
       await signIn()
       await id('tab-home').tap()
       await expect(id('outfit-recommendation-card')).toBeVisible({
@@ -107,7 +107,7 @@ test.describe('Links into and out of the app', () => {
       await expect(browserAddress(screen, platform!)).not.toBeVisible()
 
       await shop.tap()
-      await closeBrowserAt(screen, platform!, PARTNER_HOST)
+      await closeBrowserAt({ screen, phone }, platform!, PARTNER_HOST)
       await expect(shop).toBeVisible()
     }
   )

@@ -10,7 +10,7 @@ import {
   useState,
   type ComponentRef,
 } from 'react'
-import { ScrollView, Text, View, Pressable } from 'react-native'
+import { Text, View, Pressable } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import {
   beginGuestLookSave,
@@ -33,6 +33,7 @@ import {
   type SampleGarmentCategory,
   type SampleOutfitResult,
 } from '@couture/utils'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { useHeroPalette } from '@/components/hero/hero-theme'
 import { guestPreviewAnalytics, mobileGuestPreviewStore } from '@/src/lib/guest-preview'
 import { StyleMoodRow } from './style-profile-controls'
@@ -147,12 +148,10 @@ export function GuestPreviewScreen() {
   }
 
   const frame = (children: React.ReactNode, testID = 'guest-preview-screen') => (
-    <ScrollView
+    <KeyboardScroll
       testID={testID}
       style={[previewStyles.screen, { backgroundColor: palette.page }]}
       contentContainerStyle={previewStyles.content}
-      // The gate's button answers the first tap while the birthdate keyboard is open.
-      keyboardShouldPersistTaps="handled"
     >
       <Text
         testID="guest-preview-label"
@@ -162,7 +161,7 @@ export function GuestPreviewScreen() {
         {strings.firstRun.sampleLabel}
       </Text>
       {children}
-    </ScrollView>
+    </KeyboardScroll>
   )
 
   if (session === 'unavailable') {

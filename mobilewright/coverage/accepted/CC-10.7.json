@@ -1,0 +1,28 @@
+{
+  "tests/visual/shell-visual-snapshots.spec.ts": {
+    "assertions": [
+      "Each of the five tabs shows its title and its loaded content, in light and in dark",
+      "The twelve pictures match the approved ones",
+      "The hourly forecast opens and closes",
+      "Today without the photo of the top, and with an empty closet, shows the outfit it should",
+      "A worn outfit opens as a saved look, and Looks draws its ideas on the figure",
+      "With the largest text in German, the header, the filter and every control of Closet, Profile, Style and Looks can be reached in both themes"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The weather banner sits 12 points lower",
+        "fails": "The pictures light-home, dark-home and light-home-missing-photo differ from their baselines"
+      },
+      {
+        "fault": "The phone never changes to dark",
+        "fails": "The dark pictures differ from their baselines"
+      }
+    ],
+    "burnIn": {
+      "passed": 12,
+      "total": 12,
+      "emulators": 12,
+      "runs": [52932370500, 52938460568]
+    }
+  }
+}

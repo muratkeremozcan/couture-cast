@@ -1,6 +1,7 @@
 import type { Locator, Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
-import type { ScreenContext } from '../support/actions/text'
+import { scrollWhole } from '../support/actions/scroll'
+import { fillFocused, type ScreenContext } from '../support/actions/text'
 
 export const ADULT_BIRTHDATE = '1990-05-05'
 
@@ -15,7 +16,7 @@ export async function openPreviewGate(screen: Screen) {
 /** On the age gate: enters a birthdate and continues. */
 export async function submitBirthdate(screen: Screen, birthdate: string) {
   const id = (name: string) => screen.getByTestId(name)
-  await id('guest-preview-birthdate').fill(birthdate)
+  await fillFocused(id('guest-preview-birthdate'), birthdate)
   await id('guest-preview-gate-submit').tap()
 }
 
@@ -67,9 +68,10 @@ export async function chooseComfort(
 }
 
 /** Opens the sheet that asks a guest for an account before a look is saved. */
-export async function openSaveSheet(screen: Screen) {
+export async function openSaveSheet(context: Pick<ScreenContext, 'screen' | 'recurse'>) {
+  const { screen } = context
   const save = screen.getByTestId('sample-save-look')
-  await save.scrollIntoViewIfNeeded({ direction: 'down' })
+  await scrollWhole(context, screen.getByTestId('guest-preview-screen'), save)
   await expect(screen.getByTestId('guest-preview-save-sheet')).toHaveCount(0)
   await save.tap()
   await expect(screen.getByTestId('guest-preview-save-sheet')).toBeVisible()

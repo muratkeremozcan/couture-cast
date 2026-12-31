@@ -332,7 +332,7 @@ export const LANES = {
       'apps/mobile/native-tests/ShareCardHeaderSemantics.swift',
     ],
   },
-  // Story CC-10.15: Mobilewright Android and visual specs gate pull requests for mobile, API,
+  // Story CC-10.15: The Mobilewright specs on Android gate pull requests for mobile, API,
   // Supabase, Mobilewright and shared changes.
   mobilewright: {
     title: 'Mobilewright Android end-to-end',

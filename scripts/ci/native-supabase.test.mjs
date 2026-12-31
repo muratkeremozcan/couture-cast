@@ -332,6 +332,10 @@ test('the bootstrap SQL provides exactly the parity roles, schemas and storage l
     'GRANT authenticator TO supabase_storage_admin',
     "CREATE ROLE postgres LOGIN PASSWORD 'postgres' NOSUPERUSER CREATEDB CREATEROLE REPLICATION BYPASSRLS",
     'GRANT pg_signal_backend TO postgres',
+    // The member cleanup deletes its audit rows as `postgres` with the triggers off
+    // (scripts/lib/mobile-e2e-identity.mjs). Without this it keeps them and the member, and every
+    // Mobilewright test with a member fails with member_leak.
+    'GRANT SET ON PARAMETER session_replication_role TO postgres',
     'CREATE SCHEMA auth',
     'GRANT USAGE, CREATE ON SCHEMA auth TO supabase_auth_admin',
     'CREATE SCHEMA storage AUTHORIZATION supabase_storage_admin',

@@ -73,6 +73,25 @@ test('[7.9-NVIS-U12] every screen is reported in one run: missing capture, missi
   for (const problem of problems.slice(3)) assert.match(problem, /not captured/)
 })
 
+test('a picture that is not one of the compared screens is a problem in either folder', async () => {
+  const actualDir = path.join(tmp, 'extra/actual')
+  const baselineDir = path.join(tmp, 'extra/baseline')
+  for (const name of NATIVE_SCREENS)
+    for (const dir of [actualDir, baselineDir]) await png(path.join(dir, `${name}.png`))
+  // The compare step leaves this one beside a changed capture.
+  await png(path.join(actualDir, 'light-home-diff.png'))
+  assert.deepEqual(await compareAll({ actualDir, baselineDir }), [])
+
+  await png(path.join(actualDir, 'dark-home-empty-closet.png'))
+  await png(path.join(baselineDir, 'light-hmoe.png'))
+  await png(path.join(baselineDir, 'light-home-diff.png'))
+  assert.deepEqual(await compareAll({ actualDir, baselineDir }), [
+    'dark-home-empty-closet: captured, but not one of the 12 compared screens',
+    'light-hmoe: a baseline, but not one of the 12 compared screens',
+    'light-home-diff: a baseline, but not one of the 12 compared screens',
+  ])
+})
+
 test('[7.9-NVIS-U13] the flow only captures, and the visual row compares after it', () => {
   const tab = fs.readFileSync(
     path.join(root, 'maestro/subflows/shell-visual-tab.yaml'),

@@ -1,0 +1,34 @@
+{
+  "tests/share/share-card-export.spec.ts": {
+    "assertions": [
+      "The watermark switch turns off and on",
+      "After Save the app says Saved to photos, and the library holds exactly one new picture",
+      "That picture has the hash of the card the API draws with the watermark, which differs from the one without it",
+      "The app's card cache is empty after the save",
+      "Closing the share sheet keeps the card and says so",
+      "The receiver app gets the same card byte for byte, and the app says it was sent"
+    ],
+    "negativeControls": [
+      {
+        "fault": "A second new picture is in the library",
+        "fails": "saved_card_not_alone"
+      },
+      {
+        "fault": "One byte of the saved picture changes",
+        "fails": "saved_card_digest_mismatch"
+      },
+      {
+        "fault": "The receiver app gets no file",
+        "fails": "receiver_got_nothing"
+      }
+    ],
+    "burnIn": {
+      "passed": 11,
+      "total": 11,
+      "emulators": 11,
+      "runs": [
+        52910911472, 52916279706, 52927435655, 52928689418, 52932370500, 52938460568
+      ]
+    }
+  }
+}

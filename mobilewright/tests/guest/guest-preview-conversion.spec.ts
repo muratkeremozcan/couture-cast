@@ -54,7 +54,7 @@ test(
     }
 
     await log.step('Save the look and ask for a signup code')
-    await openSaveSheet(screen)
+    await openSaveSheet(context)
     await id('guest-preview-create-account').tap()
     await expect(id('signup-back-to-preview')).toBeVisible()
     await expect(id('finish-signup-birthdate')).toHaveCount(0)

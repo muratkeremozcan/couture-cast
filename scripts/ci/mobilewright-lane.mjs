@@ -349,7 +349,9 @@ function slowestShard(jobs) {
   const groups = new Map()
   let slowest = 0
   for (const job of jobs) {
-    const match = /^((?:Android|Visual) specs)(?:, shard (\d+) of (\d+))?$/.exec(job.name)
+    const match = /^((?:Android|Visual|Share) specs)(?:, shard (\d+) of (\d+))?$/.exec(
+      job.name
+    )
     if (!match) continue
     const [, label, index = '1', count = '1'] = match
     const total = Number(count)

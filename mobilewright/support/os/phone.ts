@@ -2,11 +2,11 @@
 // its browser. Each change is undone when the test ends.
 // Learning path Step 134: Permissions, location, photos and links on a real phone screen.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { test as base } from '@mobilewright/test'
 import { attemptAll } from '../attempts.mjs'
+import { command } from './command.mjs'
 import { androidPhone, iosPhone, uniqueMinute, type Position } from './phones.mjs'
 
 export interface Phone {
@@ -17,57 +17,59 @@ export interface Phone {
    */
   setLocation: (position: Position) => Promise<void>
   /**
+   * Reports the position of `setLocation` once more. On a slow phone Android restarts Google Play
+   * services, and a position reported in that moment is lost.
+   */
+  reportLocation: () => Promise<void>
+  /**
    * Allows the app to read the position, as a member does in Settings. For iOS only, which asks a
    * member once and never again. The app sees it at its next start.
    */
-  allowLocationInSettings: (bundleId: string) => void
+  allowLocationInSettings: (bundleId: string) => Promise<void>
   /** Saves a PNG in the photo library. Returns the name the system picker gives it. */
-  addPhoto: (png: Buffer) => RegExp
+  addPhoto: (png: Buffer) => Promise<RegExp>
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
-  readyBrowser: () => void
+  readyBrowser: () => Promise<void>
+  /**
+   * Waits until a screen that another app has opened over this one takes touches and stands still. The
+   * helpers in `system-screens.ts` wait before they read what they tap. iOS needs no wait.
+   */
+  waitForTouch: () => Promise<void>
   /**
    * Where the open software keyboard starts, in the element tree's own pixels. Undefined while it is
    * closed, and always on iOS, where the simulator types through a hardware keyboard.
    */
-  keyboardTop: () => number | undefined
+  keyboardTop: () => Promise<number | undefined>
 }
 
-/** The limit `support/device.mjs` gives its own device commands. */
-const COMMAND_MS = 120_000
-
-const command =
-  (name: string, ...first: string[]) =>
-  (...args: string[]) =>
-    execFileSync(name, [...first, ...args], {
-      encoding: 'utf8',
-      timeout: COMMAND_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim()
-
 export const test = base.extend<{ phone: Phone }>({
-  phone: async ({ device, platform }, use, testInfo) => {
+  phone: async ({ device, platform, bundleId }, use, testInfo) => {
     const undo: (() => unknown)[] = []
     const system =
       platform === 'ios'
         ? iosPhone(command('xcrun', 'simctl'), device, undo)
-        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo)
+        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo, {
+            app: bundleId,
+          })
 
     await use({
       setLocation: (position) => system.setLocation(position),
+      reportLocation: () => system.reportLocation(),
       allowLocationInSettings: (bundleId) => system.allowLocationInSettings(bundleId),
-      addPhoto(png) {
+      async addPhoto(png) {
         const name = `cc-known-${randomUUID()}.png`
         const file = testInfo.outputPath(name)
         const taken = uniqueMinute()
         writeFileSync(file, png)
         utimesSync(file, taken, taken)
         try {
-          return system.addPhoto(file, name, taken)
+          return await system.addPhoto(file, name, taken)
         } finally {
           rmSync(file)
         }
       },
       readyBrowser: () => system.readyBrowser(),
+      waitForTouch: () => system.waitForTouch(),
       keyboardTop: () => system.keyboardTop(),
     })
 
@@ -76,5 +78,10 @@ export const test = base.extend<{ phone: Phone }>({
       throw new Error(
         `phone_not_restored: ${errors.map((error) => error.message).join('; ')}`
       )
+  },
+  // `phone` comes first here, so it is undone after `screen` has taken the picture and the element
+  // tree of a failure. Undone before, the phone's own reaction would be in the picture.
+  screen: async ({ phone: _phone, screen }, use) => {
+    await use(screen)
   },
 })

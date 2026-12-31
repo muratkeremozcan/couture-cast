@@ -13,8 +13,9 @@
 # native code from the cache when it can, and every device job checks and installs that file.
 # The `plan` job decides which tests run on which emulators (scripts/ci/mobilewright-plan.mjs). A pull
 # request runs each changed spec five times on fresh emulators, and the whole accepted suite once when
-# it changes mobile, API, Supabase, shared files or shared Mobilewright helpers. The `finish` job
-# proves that every planned test ran exactly once and reports measured job minutes and pending flows.
+# it changes mobile, API, Supabase, shared files or shared Mobilewright helpers. The visual and the
+# share specs have their own phones, and the share jobs also build the receiver app. The `finish` job
+# proves that every planned test ran exactly once, and reports the job minutes and the pending flows.
 # The nightly run builds the native code from scratch, compares it with the cached copy, proves that a
 # changed screen text reaches a reused app, and keeps main's cache entry in place for pull requests.
 # The Maestro suite runs by hand only.
@@ -271,6 +272,32 @@ jobs:
           npm run db:generate
           npm run build:packages
           npm run build --workspace api
+      # The share specs send a card to a second app, built here before the emulator starts.
+      - name: Install the SDK packages the receiver app builds with
+        if: ${{ matrix.job.receiver }}
+        timeout-minutes: 5
+        env:
+          SDK_INSTALL_BUDGET_SECONDS: '240'
+        run: bash scripts/ci/android-sdk-install.sh 'platforms;android-36' 'build-tools;35.0.0'
+      # The receiver is a module of the share unit-test project, so this restores the Gradle cache
+      # that actions-cache-refresh.yml's robolectric-gradle job writes for that project on main
+      # (scripts/ci/cache-families.mjs GRADLE_WRITERS).
+      - name: Setup Gradle
+        if: ${{ matrix.job.receiver }}
+        uses: gradle/actions/setup-gradle@v4
+        env:
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB: robolectric-unit-tests
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: gradle-8.14.3
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Build the receiver app
+        if: ${{ matrix.job.receiver }}
+        timeout-minutes: 8
+        run: |
+          node scripts/ci/gradle-resolution-retry.mjs -- \
+            gradle -p apps/mobile/modules/share-card-native-share/android/unit-tests \
+            :test-receiver:assembleDebug --no-daemon --console=plain
       - name: Download standalone Android release APK
         uses: actions/download-artifact@v4
         with:

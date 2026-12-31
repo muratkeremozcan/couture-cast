@@ -78,6 +78,9 @@ vi.mock('expo-router', async () => ({
   useLocalSearchParams: () => ({}),
   useFocusEffect: (await import('../../test-utils/focus-effect.js')).useFocusEffect,
 }))
+vi.mock('@/components/keyboard-scroll', async (original) =>
+  (await import('@/src/test-utils/keyboard-scroll.js')).marked(await original())
+)
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
 }))
@@ -100,6 +103,7 @@ vi.mock('@/src/analytics/mobile-analytics', () => ({
 
 import { Platform } from 'react-native'
 import GuestPreviewRoute from '@/app/preview'
+import { expectReachableWithKeyboard } from '@/src/test-utils/keyboard-scroll'
 import { mobileGuestPreviewBirthdate } from '@/src/lib/guest-preview-birthdate'
 import { setMobileGuestPreviewStoreForTests } from '@/src/lib/guest-preview'
 import { initI18n } from '@/src/lib/i18n'
@@ -183,6 +187,14 @@ it('clears the signup birthdate when the stack removes the preview route', async
   routeEvents.dispatchEvent(new Event('removed'))
 
   expect(mobileGuestPreviewBirthdate.read()).toBeUndefined()
+})
+
+it('keeps the birthdate and Continue reachable while the keyboard is open', async () => {
+  await render(<GuestPreviewScreen />)
+  expectReachableWithKeyboard(
+    await screen.findByTestId('guest-preview-birthdate'),
+    screen.getByTestId('guest-preview-gate-submit')
+  )
 })
 
 describe('mobile guest preview session check (D1)', () => {

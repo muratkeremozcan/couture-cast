@@ -8,6 +8,6 @@ import { openApp } from './navigation'
  */
 export async function firstLaunch(device: Device, bundleId: string, platform?: string) {
   await device.clearAppData(bundleId)
-  if (platform === 'ios') resetIosKeychain(device.id)
+  if (platform === 'ios') await resetIosKeychain(device.id)
   await openApp(device.screen, device, bundleId)
 }
