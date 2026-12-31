@@ -33,9 +33,13 @@ const LOCAL_WEB_SERVER_ENV_KEYS = [
   'WEB_E2E_BASE_URL',
 ]
 
-async function loadConfig(file: string): Promise<PlaywrightTestConfig> {
+async function loadConfig(
+  file: string,
+  overrides: Record<string, string> = {}
+): Promise<PlaywrightTestConfig> {
   vi.resetModules()
-  for (const [name, value] of Object.entries(DUMMY_SECRETS)) vi.stubEnv(name, value)
+  for (const [name, value] of Object.entries({ ...DUMMY_SECRETS, ...overrides }))
+    vi.stubEnv(name, value)
   const module = (await import(file)) as { default: PlaywrightTestConfig }
   return module.default
 }
@@ -98,6 +102,24 @@ describe('Playwright configs keep the environment out of reports', () => {
         metadata: config.metadata,
         extraHTTPHeaders: config.use?.extraHTTPHeaders,
       })
+    }
+  )
+
+  // TEST_ENV=preview keeps a developer's .env.local from filling the blanked names.
+  it.each([
+    ['only the service-role key', DUMMY_SECRETS.SUPABASE_SERVICE_ROLE_KEY, 'off'],
+    ['neither credential', '', 'retain-on-failure'],
+  ])(
+    'preview with %s records the trace it should',
+    async (_held, serviceRoleKey, trace) => {
+      const config = await loadConfig('../../config/preview.config', {
+        TEST_ENV: 'preview',
+        VERCEL_AUTOMATION_BYPASS_SECRET: '',
+        SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
+      })
+
+      // The request fixture sends the key, and a trace records those headers.
+      expect(config.use?.trace).toBe(trace)
     }
   )
 })

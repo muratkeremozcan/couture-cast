@@ -85,7 +85,7 @@ export function androidPhone(
   /** Whether the window with the focus belongs to another app and has an area that takes touches. */
   const otherWindowTakesTouches = () => {
     const input = shell(
-      'dumpsys input | grep -E "^ +(displayId=0|[0-9]+:.* touchableRegion=)"'
+      'dumpsys input | grep -E "^ +(displayId=0|[0-9]+:.* touchableRegion=)" || true'
     )
     const name = input.match(/displayId=0, name='([0-9a-f]+ [^']+)'/)?.[1]
     if (!name || name.includes(` ${app}/`)) return false

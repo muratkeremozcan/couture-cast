@@ -26,6 +26,12 @@ for (const [kind, text, hidden] of [
     assert.deepEqual(privateFindings(clean), [])
   })
 
+test('sees through the colors a terminal puts inside a code or an address', () => {
+  const text = '\u001b[1m123\u001b[22m456 me\u001b[31m@example\u001b[39m.test'
+  assert.deepEqual(privateFindings(text), ['email', 'code'])
+  assert.equal(redact(text), '[redacted-code] [redacted-email]')
+})
+
 test('leaves times, positions, ids and short numbers alone', () => {
   const text =
     '2026-12-30 02:41:07.123456 y=512.333333 pid 81234 garment-open-3f2a-4b1c step 12'

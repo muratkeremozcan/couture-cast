@@ -166,7 +166,7 @@ describe('the driver agent of a new simulator', () => {
 describe('a simulator of its own', () => {
   const UDID = '00000000-0000-4000-8000-000000000000'
   /** An iOS device whose Mac commands are answered here, with every call it makes in order. */
-  function simulator(t, { installedJs = validJs, answers = {} } = {}) {
+  function simulator(t, { installedJs = validJs, answers = {}, hash = validHash } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-ios-'))
     t.after(() => fs.rmSync(directory, { recursive: true }))
     const archive = path.join(directory, 'app.zip')
@@ -179,7 +179,9 @@ describe('a simulator of its own', () => {
       'Print :DTPlatformName': 'iphonesimulator',
       'Print :CFBundleIdentifier': bundle,
     }
-    const execute = (command, args, { timeout }) => {
+    const execute = (command, args, { timeout, killSignal }) => {
+      // A command that hangs on a busy Mac ignores a polite request to end.
+      assert.equal(killSignal, 'SIGKILL', path.basename(command))
       const tool = path.basename(command)
       if (tool === 'ditto') {
         const app = path.join(args.at(-1), 'CoutureCastStory68.app')
@@ -198,12 +200,13 @@ describe('a simulator of its own', () => {
       calls.push(['settle'])
       return { outcome: 'settled' }
     }
-    const device = iosDevice(archive, validHash, validEnv, directory, { execute, settle })
-    return { device, calls }
+    const open = () => iosDevice(archive, hash, validEnv, directory, { execute, settle })
+    return { open, calls, directory }
   }
 
   test('boots, settles, installs and settles again before any test', async (t) => {
-    const { device, calls } = simulator(t)
+    const { open, calls } = simulator(t)
+    const device = open()
     const report = await device.install()
     assert.deepEqual(
       calls.map(([action]) => action),
@@ -230,15 +233,22 @@ describe('a simulator of its own', () => {
     assert.ok(report.readyMs >= report.bootMs)
   })
 
+  test('refuses an app file with another hash before it unpacks anything', (t) => {
+    const { open, calls, directory } = simulator(t, { hash: '0'.repeat(64) })
+    assert.throws(open, new Error('archive_hash_mismatch'))
+    assert.deepEqual(calls, [])
+    assert.deepEqual(fs.readdirSync(directory).sort(), ['app.zip', 'installed'])
+  })
+
   test('refuses an app whose JavaScript changed on the way', async (t) => {
-    const { device } = simulator(t, { installedJs: 'another bundle' })
-    await assert.rejects(device.install(), new Error('bundle_mismatch'))
+    const { open } = simulator(t, { installedJs: 'another bundle' })
+    await assert.rejects(open().install(), new Error('bundle_mismatch'))
   })
 
   test("reads the app's own log, and says why it could not", (t) => {
     const lines = Array.from({ length: 500 }, (_, line) => `line ${line}`).join('\n')
     const read = simulator(t, { answers: { spawn: () => lines } })
-    const log = read.device.diagnose().split('\n')
+    const log = read.open().diagnose().split('\n')
     assert.deepEqual([log.length, log.at(-1)], [400, 'line 499'])
     const [, , args] = read.calls.at(-1)
     assert.deepEqual(args.slice(0, 5), ['simctl', 'spawn', UDID, 'log', 'show'])
@@ -247,11 +257,12 @@ describe('a simulator of its own', () => {
       throw new Error('Command failed\nInvalid device')
     }
     const broken = simulator(t, { answers: { spawn: fail } })
-    assert.match(broken.device.diagnose(), /^unavailable: Command failed/)
+    assert.match(broken.open().diagnose(), /^unavailable: Command failed/)
   })
 
   test('is deleted when the run ends', (t) => {
-    const { device, calls } = simulator(t)
+    const { open, calls } = simulator(t)
+    const device = open()
     device.close()
     assert.deepEqual(calls.at(-1)[2], ['simctl', 'delete', UDID])
   })

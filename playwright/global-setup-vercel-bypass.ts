@@ -15,6 +15,29 @@ export const VERCEL_BYPASS_STATE_PATH = path.resolve(
 const EMPTY_STATE = { cookies: [], origins: [] }
 
 /**
+ * The deployment-protection cookies global setup minted for this host, as a Cookie header.
+ * Playwright's own contexts get them from `use.storageState`; a Node `fetch` adds this.
+ * Tests never hold the bypass secret itself (a trace would copy it); a protected preview takes
+ * the cookie, and every other environment has none.
+ */
+export function deploymentCookie(baseUrl: string): Record<string, string> {
+  const { hostname } = new URL(baseUrl)
+  let state: { cookies?: { name: string; value: string; domain: string }[] }
+  try {
+    state = JSON.parse(fs.readFileSync(VERCEL_BYPASS_STATE_PATH, 'utf8')) as typeof state
+  } catch {
+    return {}
+  }
+  const cookies = (state.cookies ?? []).filter((cookie) => {
+    const domain = cookie.domain.replace(/^\./, '')
+    return hostname === domain || hostname.endsWith(`.${domain}`)
+  })
+  return cookies.length === 0
+    ? {}
+    : { cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ') }
+}
+
+/**
  * The minted cookie is a credential GitHub knows nothing about, and a failed request
  * prints its headers, cookies included, in the call log. Registering each value
  * makes the runner mask it in every later line of the job's log. The workflow

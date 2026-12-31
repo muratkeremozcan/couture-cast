@@ -62,6 +62,16 @@ describe('filling a field while another one has the focus', () => {
 test('a private value waits for the focus too', async () => {
   const { screen, state } = twoFields({ delay: 3, focused: '' })
   const recurse = async (command, predicate) => assert.ok(predicate(await command()))
+  const masks = []
+  const find = screen.getByTestId.bind(screen)
+  screen.getByTestId = (id) => {
+    const field = find(id)
+    const fill = field.fill.bind(field)
+    field.fill = (value, options) => (masks.push(options?.mask), fill(value, options))
+    return field
+  }
   await fillPrivately({ screen, recurse, platform: 'android' }, 'label', '123456')
   assert.deepEqual(state, { search: '', label: '123456', focused: 'label' })
+  // The step title in the report shows the value of a fill that is not masked.
+  assert.deepEqual(masks, [true])
 })

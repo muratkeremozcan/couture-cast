@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { settleHostedSimulator } from './native-ios-host-load.mjs'
+import { QUIET_PASS_MS, settleHostedSimulator } from './native-ios-host-load.mjs'
 
 /**
  * A folder with stand-ins for the Mac's own `xcrun`, `ps` and `kill`, first on the PATH. The
@@ -70,6 +70,16 @@ test('a host too busy to list its processes still waits, and the record says it'
   const record = await settleHostedSimulator('sim', directory, { env: HOSTED, clock })
   assert.equal(record.quietError, 'owned_simulator_command_failed:simulator-processes:1')
   assert.deepEqual([record.outcome, waits.length], ['settled', 3])
+})
+
+test('a pass whose commands take too long stops quieting, and the run goes on', async (t) => {
+  const { directory, calls } = mac(t, { ps: PROCESSES })
+  let at = 0
+  // Every look at the clock finds that a command took the whole pass.
+  const clock = { ...falling().clock, now: () => (at += QUIET_PASS_MS) }
+  const record = await settleHostedSimulator('sim', directory, { env: HOSTED, clock })
+  assert.equal(record.quietError, 'quiet_pass_budget_spent')
+  assert.equal(calls(), '')
 })
 
 test("a developer's Mac is left alone", async (t) => {

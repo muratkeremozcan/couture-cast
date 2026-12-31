@@ -1,6 +1,7 @@
 // Learning path Step 134: Permissions, location, photos and links on a real phone screen.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { describe, test } from 'node:test'
 import { attemptAll } from '../attempts.mjs'
 import { androidPhone, iosPhone, uniqueMinute } from './phones.mjs'
@@ -415,6 +416,18 @@ describe('a screen that opens over the app', () => {
 
   test('fails when only the app is there', async () => {
     await assert.rejects(wait(input(`${APP}/.MainActivity`, app)), /takes_no_touches/)
+  })
+
+  test('keeps waiting while the input dump has nothing to show', async () => {
+    let clock = 0
+    // The command runs in a real shell, as on the phone, over a dump with no matching line.
+    const phone = androidPhone(
+      (_shell, command) =>
+        execFileSync('sh', ['-c', `dumpsys() { :; }\n${command}`], { encoding: 'utf8' }),
+      [],
+      { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
+    )
+    await assert.rejects(phone.waitForTouch(), /takes_no_touches/)
   })
 })
 
