@@ -1,0 +1,15 @@
+{
+  "_comment": "Small parts of a picture that scripts/visual-baselines/compare-native.mjs also compares on their own, with the same limits, in both themes. Pixels on the 720 x 1280 capture: [x, y, width, height].",
+  "home": [
+    {
+      "rect": [322, 414, 145, 160],
+      "reason": "The top in the outfit: its photo covers 0.15% of the screen, below the 1% budget of the whole picture"
+    }
+  ],
+  "home-missing-photo": [
+    {
+      "rect": [322, 414, 145, 160],
+      "reason": "The top without its photo differs from the photo by 0.15% of the screen"
+    }
+  ]
+}

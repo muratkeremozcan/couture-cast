@@ -9,6 +9,7 @@ const WIDTH = 1080
 const KEYBOARD_TOP = 1517
 const HEADER = 275
 const SAVE = { top: 1525, height: 126 }
+const FIELD = { top: 1290, height: 126 }
 
 /** Polls like the library, on a short leash. */
 async function recurse(command, predicate, { error }) {
@@ -24,7 +25,7 @@ async function recurse(command, predicate, { error }) {
  * wholly outside is missing. `end` is where the form ends, and `room` how far it scrolls.
  */
 function places({ end, room, closesOnSwipe = false }) {
-  const state = { scrolled: 0, swipes: [], keyboard: KEYBOARD_TOP }
+  const state = { scrolled: 0, swipes: [], taps: 0, keyboard: KEYBOARD_TOP }
   const node = (identifier, y, height, children = []) => ({
     type: 'View',
     identifier,
@@ -38,7 +39,10 @@ function places({ end, room, closesOnSwipe = false }) {
       const top = SAVE.top - state.scrolled
       const height = Math.min(end, top + SAVE.height) - top
       const save = height > 0 ? [node('save', top, height)] : []
-      return Promise.resolve([node('form', HEADER, end - HEADER, save)])
+      const field = node('field', FIELD.top - state.scrolled, FIELD.height)
+      // The form fills the screen while the keyboard is closed.
+      const formEnd = state.keyboard ? end : 2400
+      return Promise.resolve([node('form', HEADER, formEnd - HEADER, [field, ...save])])
     },
     getScreenSize: () => Promise.resolve({ width: WIDTH, height: 2400 }),
     swipe(direction, { startX = WIDTH / 2, startY, distance }) {
@@ -49,17 +53,25 @@ function places({ end, room, closesOnSwipe = false }) {
       )
       state.swipes.push(startY)
       state.scrolled = Math.min(room, state.scrolled + distance)
-      if (closesOnSwipe) state.keyboard = undefined
+      if (closesOnSwipe && state.swipes.length === 1) state.keyboard = undefined
+      return Promise.resolve()
+    },
+    tap(_x, y) {
+      const field = FIELD.top - state.scrolled
+      assert.ok(y >= field && y < field + FIELD.height, `tap outside the field at ${y}`)
+      state.taps += 1
+      state.keyboard = KEYBOARD_TOP
       return Promise.resolve()
     },
   }
   const screen = new Screen(driver, { timeout: 100 })
   const keyboardTop = () => Promise.resolve(state.keyboard)
-  const scroll = (platform = 'android') =>
+  const scroll = (platform = 'android', ...focused) =>
     scrollAboveKeyboard(
       { screen, recurse, platform, phone: { keyboardTop } },
       screen.getByTestId('form'),
-      screen.getByTestId('save')
+      screen.getByTestId('save'),
+      ...focused.map((name) => screen.getByTestId(name))
     )
   return { scroll, state }
 }
@@ -93,6 +105,18 @@ describe('scrolling a form while the keyboard is open', () => {
   test('fails when the swipe closes the keyboard', async () => {
     const { scroll } = places({ end: KEYBOARD_TOP, room: 260, closesOnSwipe: true })
     await assert.rejects(scroll(), /above the open keyboard/)
+  })
+
+  test('opens the keyboard again when a swipe closes it and the field is known', async () => {
+    const { scroll, state } = places({
+      end: KEYBOARD_TOP,
+      room: 260,
+      closesOnSwipe: true,
+    })
+    await scroll('android', 'field')
+    assert.equal(state.taps, 1)
+    assert.equal(state.keyboard, KEYBOARD_TOP)
+    assert.equal(state.scrolled, 260)
   })
 
   test('on iOS, with no keyboard on the screen, needs the button inside the form', async () => {

@@ -20,6 +20,28 @@ module.exports = {
       },
     },
     {
+      // These run while a phone is connected.
+      files: [
+        'fixtures/**',
+        'screens/**',
+        'tests/**',
+        'support/ios-reset.mjs',
+        'support/{actions,os,visual}/**',
+      ],
+      excludedFiles: ['**/*.test.mjs'],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            name: 'node:child_process',
+            importNames: ['execFileSync', 'execSync', 'spawnSync'],
+            message:
+              'mobilecli hangs up on a test that is blocked for a few seconds. Use run() or command() from support/os/command.mjs.',
+          },
+        ],
+      },
+    },
+    {
       files: ['**/*.test.mjs'],
       rules: {
         // Node's runner waits for a test that is registered at the top of a file.

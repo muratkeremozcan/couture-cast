@@ -66,11 +66,15 @@ export async function scrollWhole(
  * Scrolls a form until an element is clear of its end, with the keyboard still open. The form has to
  * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
  * reads as visible. An element past the end of the form is not in the tree at all. Tap it next.
+ *
+ * React Native sometimes takes a drag for a tap, and a tap on the form closes the keyboard. Pass the
+ * field the member types in as `focused`, and a tap on it opens the keyboard again.
  */
 export async function scrollAboveKeyboard(
   { screen, recurse, platform, phone }: ScreenContext & { phone: Phone },
   form: Locator,
-  element: Locator
+  element: Locator,
+  focused?: Locator
 ) {
   const endOf = async (locator: Locator) => {
     const { y, height } = await locator.boundingBox()
@@ -95,6 +99,10 @@ export async function scrollAboveKeyboard(
     )
   await recurse(
     async () => {
+      if (keyboard && focused && !(await aboveKeyboard(form))) {
+        if ((await phone.keyboardTop()) === undefined) await focused.tap()
+        return false
+      }
       const { y, height } = await form.boundingBox()
       // The tree cuts an element off at the end of the form, so one that touches it is not all there.
       if ((await element.isVisible()) && (await endOf(element)) < y + height) return true

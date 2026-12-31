@@ -5,6 +5,8 @@ import type { Backend } from '../../fixtures/backend'
 import type { Member } from '../../fixtures/member'
 import { chooseLocale } from './locale'
 import { expectSignedOutHome, openTab } from './navigation'
+import type { Phone } from '../os/phone'
+import { scrollAboveKeyboard } from './scroll'
 import { fillPrivately, type Recurse } from './text'
 
 /** The first read of a new member's notification settings can outlast the usual 15 s. */
@@ -18,6 +20,7 @@ export interface SignInContext {
   backend: Backend
   member: Member
   platform: string
+  phone: Phone
   beforeRemoval: (check: () => Promise<void>) => void
 }
 
@@ -32,6 +35,7 @@ export async function signIn({
   backend,
   member,
   platform,
+  phone,
   beforeRemoval,
 }: SignInContext) {
   const id = (name: string) => screen.getByTestId(name)
@@ -55,13 +59,16 @@ export async function signIn({
       : screen.getByType('android.widget.TextView').filter({ hasText: /^Sign in$/ })
   await expect(openSignIn).toHaveCount(1)
   await openSignIn.tap()
-  await expect(id('signin-screen')).toBeVisible()
+  const form = id('signin-screen')
+  await expect(form).toBeVisible()
 
   const submit = id('signin-submit')
+  const typing = { screen, recurse, platform, phone }
   await expect(submit).toHaveText('Send sign-in code')
   await expect(submit).toBeDisabled()
   await expect(id('signin-email-input')).toHaveCount(1)
-  await fillPrivately({ screen, recurse, platform }, 'signin-email-input', member.email)
+  await fillPrivately(typing, 'signin-email-input', member.email)
+  await scrollAboveKeyboard(typing, form, submit, id('signin-email-input'))
   await expect(submit).toBeEnabled()
   const requested = Date.now()
   await submit.tap()
@@ -82,7 +89,8 @@ export async function signIn({
   const code = backend.signInCode(member.email, requested)
   if (!code) throw new Error('sign_in_code_missing')
   await expect(id('signin-code-input')).toHaveCount(1)
-  await fillPrivately({ screen, recurse, platform }, 'signin-code-input', code)
+  await fillPrivately(typing, 'signin-code-input', code)
+  await scrollAboveKeyboard(typing, form, submit, id('signin-code-input'))
   await expect(submit).toBeEnabled()
   await submit.tap()
 
