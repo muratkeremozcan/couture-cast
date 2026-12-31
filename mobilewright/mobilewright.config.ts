@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { defineConfig } from 'mobilewright'
+import { APP_LAUNCH_TIMEOUT_MS } from '../scripts/ci/native-ios-host-load.mjs'
 import { Driver } from './support/os/driver.mjs'
 import { hostPorts } from './support/ports.mjs'
 
@@ -60,7 +61,11 @@ export default defineConfig({
     {
       name: 'ios',
       testIgnore: ['visual/**', 'share/**'],
-      use: { platform: 'ios', deviceType: 'simulator' },
+      use: {
+        platform: 'ios',
+        deviceType: 'simulator',
+        appLaunchTimeout: APP_LAUNCH_TIMEOUT_MS,
+      },
     },
   ],
 })

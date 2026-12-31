@@ -21,6 +21,14 @@ export const BOOT_TIMEOUT_MS = 600000
 export const INSTALL_CLIENT_TIMEOUT_MS = 300000
 
 /**
+ * How long a launched app may take to reach the front in a Mobilewright run. Mobilewright's own
+ * 20 s ended launches of runs 52921466136 and 52921517414 on the 3-CPU hosted Mac. The first opens
+ * of the native jobs took 47 to 118 s there, 28 to 59 s of that starting the driver, which
+ * Mobilewright starts before this wait. One bounded attempt, inside the 210 s of a test.
+ */
+export const APP_LAUNCH_TIMEOUT_MS = 120_000
+
+/**
  * The first native flow opens the app on a fixed deadline (IOS_FIRST_FLOW_TIMEOUT_MS in
  * native-ios-flow-budget.mjs, 120 s until story 6.15), so it must not start while the host is
  * saturated. The CPU gate of native-ios-quiesce.mjs settles three named simulator daemons, yet the
