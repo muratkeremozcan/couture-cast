@@ -15301,6 +15301,10 @@ Wait for the crop preview and check that the garment keeps its edges and fabric 
    pixels with the preview.
 4. Change the aspect ratio or switch accounts while a preview is preparing. Check that only the
    current photo can be confirmed. The local mask is available with Photo AI off.
+5. Try it on a slow phone. The cutout runs in JavaScript, on the thread that answers touches, so it is
+   done in three steps with room for a touch between them. A closed sheet stops it after the step that
+   runs. Measure before you add work here: one row filter in place of five made the cutout a quarter
+   faster and the file no larger.
 
 ### Story and evidence
 
@@ -18752,6 +18756,9 @@ Key takeaways:
 - Three causes can look like one flaky test: a crashed keyboard, text typed before the focus had moved,
   and a tap on the last visible line of a button. Each one got its own fix and its own test.
 - Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
+- Do not trust a read between two windows. While a sheet closes, Android lists nothing or only its
+  status bar for a moment. A check that the sheet is gone passed on that read, and the scroll after it
+  went past the shoes. The driver now reads again until a window is there.
 - Never block a test that holds a connection. A slow photo scan ran in `execFileSync`, so the test could
   not answer mobilecli's sign-of-life question, and mobilecli hung up. The app was fine.
 
