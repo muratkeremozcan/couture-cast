@@ -226,6 +226,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 136](#step-136-debug-client-share-sheet-and-image-export) records CC-10.6, one script connection for the debug app, and the share card export.
 - [Step 137](#step-137-pictures-of-the-smallest-phone) records CC-10.7, twelve approved pictures and the largest text on the smallest phone.
 - [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
+- [Step 139](#step-139-navigation-today-and-localization-specs) records CC-10.9, the tabs, Today, Turkish and widget links on the standalone app.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -19071,6 +19072,67 @@ Tests that cover this step:
 - [playwright-route.test.mjs](../../mobilewright/support/playwright-route.test.mjs) compares
   Playwright's command with Mobilewright's.
 - [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers which tests one shard has to run.
+
+## Step 139: Navigation, Today and localization specs
+
+User/business impact:
+
+The first screens a member sees are checked on the built app: the five tabs and their order, Today,
+a change of language and back, and the links a home screen widget opens.
+
+Key takeaways:
+
+- Read an old assertion before you port it. One checked that a dialog with a test id nothing renders
+  was not visible, and it could never fail.
+- Pair every absence with a presence. The comfort notes are absent, Outfit details is pressed, and the
+  notes are there.
+- Compare measured positions for order. Five visible tabs say nothing about which one is first.
+- Choose a link whose result differs from the default. Today starts on the morning period, so the
+  closed app is started with the evening link.
+- A link into a running app keeps what is open on the screen. Close it first, so that what comes next
+  was opened after the link.
+- Check a setting that syncs where it is stored. The language test reads the member's profile after
+  Turkish and again after English.
+
+Story/Task mapping:
+
+Story CC-10.9.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.9.
+
+Sequence to follow:
+
+1. Read "Write a spec" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `tabs.ts`, `today.ts` and `profile.ts` in `mobilewright/screens/`.
+3. Read `five-tab-navigation.spec.ts`, then the other specs beside it.
+4. Compare each list in `mobilewright/coverage/accepted/CC-10.9.json` with its Maestro flow.
+5. Run `node mobilewright/run.mjs <emulator> <apk> <sha256> navigation today links`.
+
+Task owner map:
+
+- The shared steps: [tabs.ts](../../mobilewright/screens/tabs.ts),
+  [today.ts](../../mobilewright/screens/today.ts) and
+  [profile.ts](../../mobilewright/screens/profile.ts).
+- The acceptance records: [CC-10.9.json](../../mobilewright/coverage/accepted/CC-10.9.json).
+
+Tests that cover this step:
+
+- [five-tab-navigation.spec.ts](../../mobilewright/tests/navigation/five-tab-navigation.spec.ts)
+  compares tab positions, selected states, the Closet menu and Back.
+- [chip-navigation-bottom-nav.spec.ts](../../mobilewright/tests/navigation/chip-navigation-bottom-nav.spec.ts)
+  covers the tab bar and Community.
+- [accessibility-hardening.spec.ts](../../mobilewright/tests/navigation/accessibility-hardening.spec.ts)
+  covers selected and checked states.
+- [analytics.spec.ts](../../mobilewright/tests/navigation/analytics.spec.ts) covers the forecast period
+  and a recorded analytics event.
+- [hero-experience.spec.ts](../../mobilewright/tests/today/hero-experience.spec.ts) covers the closed
+  and open outfit details.
+- [localization.spec.ts](../../mobilewright/tests/today/localization.spec.ts) covers Turkish and the
+  return to English.
+- [widget-deep-link.spec.ts](../../mobilewright/tests/links/widget-deep-link.spec.ts) covers widget
+  links into an open and a closed app.
 
 ## Step 145: Mobilewright as the pull request gate
 

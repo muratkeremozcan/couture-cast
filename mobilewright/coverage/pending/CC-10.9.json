@@ -1,9 +1,0 @@
-{
-  "maestro/accessibility-hardening.yaml": "Moves in CC-10.9",
-  "maestro/analytics.yaml": "Moves in CC-10.9",
-  "maestro/chip-navigation-bottom-nav.yaml": "Moves in CC-10.9",
-  "maestro/five-tab-navigation.yaml": "Moves in CC-10.9",
-  "maestro/hero-experience.yaml": "Moves in CC-10.9",
-  "maestro/localization.yaml": "Moves in CC-10.9",
-  "maestro/widget-deep-link.yaml": "Moves in CC-10.9"
-}
