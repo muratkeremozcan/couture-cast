@@ -44,7 +44,7 @@ Three differences from Playwright on the web:
 | `fixtures/`             | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
 | `screens/`              | Steps and checks that belong to one app area                                  |
 | `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`           | What the kit adds to Mobilewright's driver                                    |
+| `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
 | `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
 | `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
 | `ci.sh`                 | What CI runs on the emulator                                                  |
@@ -105,10 +105,47 @@ test(
 - The run prints and uploads only the fields that `support/public-report.mjs` names.
 - `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
   iOS, use `scrollDownTo`.
-- Animations are off on every device. Wait for a state.
+- `scrollIntoViewIfNeeded()` also accepts one line of an element at the edge of its page, and a tap on
+  that line hits nothing. Before a tap at the top or end of a page, use `scrollWhole`.
+- `fill()` types into whatever has the focus, which can still be another field or none. Use
+  `fillFocused`.
+- Animations are off on every device, and Android's spell checker is off, because it crashes Google's
+  keyboard on the emulator. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
+
+## Use the phone around the app
+
+The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
+phone's own screens. They are in `support/os/system-screens.ts`.
+
+Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
+the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
+yourself before you tap another screen of the phone.
+
+On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
+waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
+there, as a real GPS does.
+
+| You need                      | Use                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                     |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                      |
+| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed    |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                          |
+
+- Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
+  Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
+  app again.
+- Use `phone.setLocation()` in place of `device.setGeolocation()`. On Android the driver moves the GPS
+  alone, and the app's low accuracy request never reads the GPS.
+- The element tree does not know about the keyboard: it calls a covered button visible, and a tap on it
+  lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
+  A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
 
 ## Run it
 

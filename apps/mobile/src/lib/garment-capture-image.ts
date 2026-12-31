@@ -102,7 +102,8 @@ async function applyCutout(prepared: PreparedGarmentImage, signal: AbortSignal) 
   }
   const cutout = PNG.sync.write({ width, height, data }, { deflateLevel: 3 })
   if (cutout.byteLength > MAX_IMAGE_BYTES) return false
-  await prepared.file.write(cutout)
+  // A plain copy: Expo's iOS code stops the app on a Buffer, and a copy starts at its first byte.
+  await prepared.file.write(new Uint8Array(cutout))
   if (signal.aborted) return false
   prepared.backgroundRemoved = true
   return true
