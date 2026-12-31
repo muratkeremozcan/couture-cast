@@ -9,7 +9,15 @@
         "fault": "Today renders an element with the chip navigation's test id",
         "fails": "the count of mobile-chip-navigation is 1 where 0 is expected"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/navigation/five-tab-navigation.spec.ts": {
     "assertions": [
@@ -25,7 +33,15 @@
         "fault": "Closet and Looks are swapped in the shared tab list",
         "fails": "the tabs from left to right"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/navigation/accessibility-hardening.spec.ts": {
     "assertions": [
@@ -39,7 +55,15 @@
         "fault": "Choosing a swap option changes nothing",
         "fails": "the first option reads the old piece where the chosen one is expected"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/navigation/analytics.spec.ts": {
     "assertions": [
@@ -52,7 +76,15 @@
         "fault": "The diagnostics button records nothing",
         "fails": "the alert event is recorded"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/today/hero-experience.spec.ts": {
     "assertions": [
@@ -64,7 +96,15 @@
         "fault": "The outfit details start open",
         "fails": "the count of outfit-comfort-notes is 1 where 0 is expected"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/today/localization.spec.ts": {
     "assertions": [
@@ -77,7 +117,15 @@
         "fault": "The Turkish label of the morning period is removed",
         "fails": "Okuldan önce is not visible in the morning toggle"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   },
   "tests/links/widget-deep-link.spec.ts": {
     "assertions": [
@@ -90,6 +138,14 @@
         "fault": "The app parses a widget link and leaves the period as it is",
         "fails": "scenario-toggle-evening is not selected"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        52998705944
+      ]
+    }
   }
 }
