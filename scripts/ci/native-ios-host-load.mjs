@@ -76,6 +76,25 @@ export const DRIVER_AGENT = Object.freeze({
 })
 
 /**
+ * How long one pass may spend on stopping services. Each boot-out has 60 s of its own and may fail,
+ * so without this a starved host could spend twelve of them on each pass.
+ */
+export const QUIET_PASS_MS = 180_000
+
+/** The recorder, with every command held inside what is left of the pass. */
+function withinPass(record, now) {
+  const end = now() + QUIET_PASS_MS
+  const run = (operation, binary, args, options = {}) => {
+    const left = end - now()
+    if (left <= 0) throw new Error('quiet_pass_budget_spent')
+    const timeout = Math.min(options.timeout ?? 60_000, left)
+    return record(operation, binary, args, { ...options, timeout })
+  }
+  run.completed = record.completed
+  return run
+}
+
+/**
  * Right after a boot or an install a hosted Mac carries a load of several hundred. The unused
  * simulator services stop, then the run waits for the load. A developer's Mac needs neither.
  */
@@ -87,7 +106,11 @@ export async function settleHostedSimulator(
   if (env.RUNNER_ENVIRONMENT !== 'github-hosted') return null
   let quietError = null
   try {
-    quietNotificationSimulator(device, simulatorCommandRecorder(directory))
+    const now = clock?.now ?? (() => Date.now())
+    quietNotificationSimulator(
+      device,
+      withinPass(simulatorCommandRecorder(directory), now)
+    )
   } catch (error) {
     // On a starved host even `ps` can time out. The wait below still runs, and the summary says it.
     quietError = String(error.message).slice(0, 200)

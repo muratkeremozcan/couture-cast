@@ -664,6 +664,7 @@ const READ_IN_ITS_OWN_WORKFLOW = [
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/run.mjs'],
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/owned.mjs'],
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/public-text.mjs'],
+  ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/tests/ios/fill.spec.ts'],
 ]
 
 test('every repository file a test or a module it imports names wakes the lanes that run that test', () => {
