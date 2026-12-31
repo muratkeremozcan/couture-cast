@@ -119,6 +119,21 @@ describe('scrolling a form while the keyboard is open', () => {
     assert.equal(state.scrolled, 260)
   })
 
+  test('opens a keyboard that is closed before the scroll, when the field is known', async () => {
+    const { scroll, state } = places({ end: KEYBOARD_TOP, room: 260 })
+    state.keyboard = undefined
+    await scroll('android', 'field')
+    assert.equal(state.taps, 1)
+    assert.equal(state.scrolled, 260)
+  })
+
+  test('fails on a closed keyboard when no field is known', async () => {
+    const { scroll, state } = places({ end: KEYBOARD_TOP, room: 260 })
+    state.keyboard = undefined
+    await assert.rejects(scroll(), /does not end above an open keyboard/)
+    assert.equal(state.taps, 0)
+  })
+
   test('on iOS, with no keyboard on the screen, needs the button inside the form', async () => {
     const { scroll, state } = places({ end: 2400, room: 0 })
     state.keyboard = undefined

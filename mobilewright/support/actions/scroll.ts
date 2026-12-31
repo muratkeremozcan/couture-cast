@@ -67,8 +67,9 @@ export async function scrollWhole(
  * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
  * reads as visible. An element past the end of the form is not in the tree at all. Tap it next.
  *
- * React Native sometimes takes a drag for a tap, and a tap on the form closes the keyboard. Pass the
- * field the member types in as `focused`, and a tap on it opens the keyboard again.
+ * React Native sometimes takes a drag for a tap, and a tap on the form closes the keyboard. A phone
+ * that has just booted can also leave it closed. Pass the field the member types in as `focused`, and
+ * a tap on it opens the keyboard again.
  */
 export async function scrollAboveKeyboard(
   { screen, recurse, platform, phone }: ScreenContext & { phone: Phone },
@@ -86,9 +87,15 @@ export async function scrollAboveKeyboard(
   }
   // The simulator types through a hardware keyboard, so iOS has nothing to clear.
   const keyboard = platform !== 'ios'
+  /** Taps the field again when the keyboard has closed, and says whether it did. */
+  const reopened = async () => {
+    if (!focused || (await phone.keyboardTop()) !== undefined) return false
+    await focused.tap()
+    return true
+  }
   if (keyboard)
     await recurse(
-      () => aboveKeyboard(form),
+      async () => !(await reopened()) && aboveKeyboard(form),
       (clear) => clear,
       {
         timeout: 15_000,
@@ -100,7 +107,7 @@ export async function scrollAboveKeyboard(
   await recurse(
     async () => {
       if (keyboard && focused && !(await aboveKeyboard(form))) {
-        if ((await phone.keyboardTop()) === undefined) await focused.tap()
+        await reopened()
         return false
       }
       const { y, height } = await form.boundingBox()
