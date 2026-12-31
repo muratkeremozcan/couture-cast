@@ -1,0 +1,55 @@
+{
+  "tests/navigation/sanity.spec.ts": {
+    "assertions": [
+      "The member signs in through the real screens and the backend holds one new session",
+      "After a relaunch the tab bar and the outfit are visible and the signed-out welcome is absent",
+      "Profile opens with its account row and the title Profile",
+      "The relaunch adds no second session"
+    ],
+    "negativeControls": [
+      {
+        "fault": "A second session is created for the member after sign-in",
+        "fails": "The session list read after the test has three entries where two are expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52707205210, 52707208090, 52707211492, 52707214416, 52707217722, 52707220610,
+        52707223398, 52707226455, 52707229420, 52707232722, 52771205308, 52775175888,
+        52778674663
+      ]
+    }
+  },
+  "tests/wardrobe/garment-detail-tag-edit-flow.spec.ts": {
+    "assertions": [
+      "The database holds the seeded shoes, ready and Cotton, before the edit",
+      "The detail screen shows the photo, Shoes, Cotton and the style action",
+      "After Done the screen shows Wool and the database holds Wool",
+      "After a relaunch the detail screen still shows Wool",
+      "After the second edit the screen shows Cotton, and so does the database once the app has closed"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The material option is never tapped",
+        "fails": "garment-detail-material reads Cotton where Wool is expected"
+      },
+      {
+        "fault": "The row changes back to Wool after the last screen check",
+        "fails": "The shoes read after the app has closed are not Cotton"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [
+        52707205210, 52707208090, 52707211492, 52707214416, 52707217722, 52707220610,
+        52707223398, 52707226455, 52707229420, 52707232722, 52771205308, 52775175888,
+        52778674663
+      ]
+    }
+  }
+}

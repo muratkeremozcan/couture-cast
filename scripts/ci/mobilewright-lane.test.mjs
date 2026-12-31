@@ -1,5 +1,7 @@
 // Learning path Step 138: A sharded Mobilewright lane with burn-in.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
+// Learning path Step 145: Mobilewright as the pull request gate.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 // The rules of the lane without a device or a browser. mobilewright/support/burn-in.test.mjs runs
 // real Playwright shards through them.
 import assert from 'node:assert/strict'
@@ -17,8 +19,10 @@ import {
 } from '../lib/story69-share-sheet.mjs'
 import { GRADLE_WRITERS } from './cache-families.mjs'
 import {
+  appTiming,
   planProblems,
   postComment,
+  readPendingCoverage,
   readResults,
   reportOf,
   shardTiming,
@@ -29,7 +33,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const workflow = parse(
   fs.readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
 )
-const { paths } = workflow.on.pull_request
 
 /** Lists this many tests of each project for every selection, repeats included. */
 const listing =
@@ -63,8 +66,16 @@ describe('the plan', () => {
     })
   })
 
+  // A port story adds its tests and leaves the lane alone.
+  test('takes more emulators when the suite outgrows ten tests on each', () => {
+    const shards = (android, visual) =>
+      planGroups({}, listing(android, { visual })).map(({ jobs }) => jobs.length)
+    assert.deepEqual(shards(60, 10), [6, 1])
+    assert.deepEqual(shards(61, 11), [7, 2])
+  })
+
   test('runs visual specs on the API 34 small phone with their own history', () => {
-    const [, visual] = planGroups({}, listing(13, { visual: 12 }))
+    const [, visual] = planGroups({}, listing(13, { visual: 9 }))
     assert.deepEqual(visual.jobs, [
       {
         id: 'visual-specs-1',
@@ -166,6 +177,15 @@ describe('the plan', () => {
       [['Android burn-in with 4 of 5 repeats', 200, 20]],
     ],
     [
+      'a suite that outgrew six emulators, and the repeats that fit beside it',
+      { burnIn, suite: true },
+      listing(70),
+      [
+        ['Android burn-in with 1 of 5 repeats', 70, 7],
+        ['Android specs', 70, 7],
+      ],
+    ],
+    [
       'fifty changed tests beside the suite with fewer repeats',
       { burnIn, suite: true },
       listing(50, { visual: 5 }),
@@ -190,7 +210,7 @@ describe('the plan', () => {
       'a change too large for one repeat of each test',
       { burnIn, suite: true },
       listing(400, { visual: 120 }),
-      /59 emulators, and one run takes 20/,
+      /104 emulators, and one run takes 20/,
     ],
     [
       'more runners by hand than one run takes',
@@ -208,9 +228,15 @@ describe('a pull request runs the whole suite', () => {
   for (const [file, expected] of [
     ['mobilewright/tests/guest/guest-preview.spec.ts', false],
     ['mobilewright/coverage/pending/CC-10.9.json', false],
+    ['mobilewright/coverage/accepted/CC-10.1.json', false],
     ['mobilewright/support/tests.test.mjs', false],
     ['mobilewright/README.md', false],
-    ['apps/web/app/page.tsx', false],
+    ['apps/web/src/app/page.tsx', false],
+    ['maestro/sanity.yaml', true],
+    ['apps/mobile/app/index.tsx', true],
+    ['apps/api/src/main.ts', true],
+    ['packages/db/prisma/schema.prisma', true],
+    ['supabase/migrations/20260101000000_x.sql', true],
     ['mobilewright/fixtures/evidence.ts', true],
     ['mobilewright/tests/guest/helper.ts', true],
     ['mobilewright/snapshots/home.png', true],
@@ -219,15 +245,20 @@ describe('a pull request runs the whole suite', () => {
     ['scripts/ci/standalone-app.mjs', true],
   ])
     test(`${expected ? 'for' : 'not for'} ${file}`, () => {
-      assert.equal(needsSuite([file], paths), expected)
-      assert.equal(needsSuite(['mobilewright/README.md', file], paths), expected)
+      assert.equal(needsSuite([file]), expected)
+      assert.equal(needsSuite(['mobilewright/README.md', file]), expected)
     })
 })
 
 const tests = ['a', 'b', 'c'].map((id) => ({ id, file: `${id}.spec.ts`, title: id }))
 const groups = () =>
   planGroups({}, (args) => (args[0] === '--project=android' ? tests : []))
-const good = { planResult: 'success', deviceResult: 'success', exactlyOnce: 'ok' }
+const good = {
+  appResult: 'success',
+  planResult: 'success',
+  deviceResult: 'success',
+  exactlyOnce: 'ok',
+}
 const ranOne = (id) => ({
   passed: true,
   cleanup: true,
@@ -235,6 +266,23 @@ const ranOne = (id) => ({
 })
 const results = () =>
   new Map(tests.map(({ id }, at) => [`android-specs-${at + 1}`, ranOne(id)]))
+
+/** The jobs of a run, as GitHub lists them. */
+const minutes = (name, count, conclusion = 'success') => ({
+  name,
+  conclusion,
+  started_at: '2026-12-30T10:00:00Z',
+  completed_at: new Date(Date.UTC(2026, 11, 30, 10, count)).toISOString(),
+})
+const ranJobs = [
+  { ...minutes('Lanes', 0), completed_at: '2026-12-30T10:00:30Z' },
+  minutes('Android specs, shard 1 of 2', 12),
+  minutes('Android specs, shard 2 of 2', 4, 'failure'),
+  minutes('Changed screen text reaches the reused app', 9, 'skipped'),
+  // GitHub gives a job that was cancelled in the queue an end and no start.
+  { ...minutes('Android specs', 9, 'cancelled'), started_at: null },
+  { ...minutes('Every Mobilewright test ran once', 9), completed_at: null },
+]
 
 describe('the finish job', () => {
   test('passes when every planned test ran once', () => {
@@ -290,6 +338,16 @@ describe('the finish job', () => {
       'a job that was cancelled',
       ({ jobs }) => (jobs.deviceResult = 'cancelled'),
       'the emulator jobs ended with cancelled',
+    ],
+    [
+      'an app job that failed',
+      ({ jobs }) => (jobs.appResult = 'failure'),
+      'the app job ended with failure',
+    ],
+    [
+      'an empty app job result',
+      ({ jobs }) => (jobs.appResult = ''),
+      'the app job ended with nothing',
     ],
     [
       'a plan that failed',
@@ -386,9 +444,12 @@ describe('the finish job', () => {
     })
 
   /** Runs the command of the finish job over a download, as the workflow does. */
-  function finish(t, artifacts, env = {}) {
+  function finish(t, artifacts, env = {}, gh = 'exit 1') {
     const output = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-finish-'))
     t.after(() => fs.rmSync(output, { recursive: true }))
+    const bin = path.join(output, 'bin')
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\n${gh}\n`, { mode: 0o755 })
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
       ['scripts/ci/mobilewright-lane.mjs', 'finish'],
@@ -396,13 +457,15 @@ describe('the finish job', () => {
         cwd: root,
         encoding: 'utf8',
         env: {
-          PATH: process.env.PATH,
+          PATH: bin,
           MW_LANE_OUTPUT: output,
           RESULTS: download(t, artifacts),
+          APP_RESULT: 'success',
           PLAN_RESULT: 'success',
           PLAN_ATTEMPT: '1',
           DEVICE_RESULT: 'success',
           EXACTLY_ONCE: 'ok',
+          GITHUB_RUN_ID: '77',
           GITHUB_RUN_ATTEMPT: '1',
           RUN_URL: 'https://example.test/run',
           ...env,
@@ -439,6 +502,32 @@ describe('the finish job', () => {
     assert.equal(status, 0, report)
     assert.deepEqual(current, ['android-specs-1', 'android-specs-2', 'android-specs-3'])
   })
+
+  test('exits red when the app job failed, whatever the shards say', (t) => {
+    const { status, report } = finish(
+      t,
+      { ...planned(1), ...ran(1) },
+      { APP_RESULT: 'failure' }
+    )
+    assert.equal(status, 1)
+    assert.match(report, /^- the app job ended with failure$/m)
+  })
+
+  // The report must hold the minutes, and a GitHub outage must not turn a green run red.
+  for (const [title, gh, line] of [
+    [
+      'the minutes of this run',
+      `case "$*" in *"/runs/77/jobs?filter=latest"*) echo '${JSON.stringify([{ jobs: ranJobs }])}' ;; *) exit 1 ;; esac`,
+      '- Job minutes: 16.5, slowest job 12.0',
+    ],
+    ['no answer', 'exit 1', '- Job minutes: GitHub did not give the job times'],
+  ])
+    test(`exits green when GitHub gives ${title}`, (t) => {
+      const { status, report } = finish(t, { ...planned(1), ...ran(1) }, {}, gh)
+      assert.equal(status, 0, report)
+      assert.ok(report.includes(`\n${line}\n`), report)
+      assert.match(report, /^- Pending coverage: \d+ root flows/m)
+    })
 
   test('exits red for a shard without a result', (t) => {
     const artifacts = { ...planned(1), ...ran(1) }
@@ -530,7 +619,16 @@ describe('the report', () => {
         },
       ])
     )
-    const report = reportOf(plan, all, PROBLEMS, RUN)
+    const report = reportOf(plan, all, PROBLEMS, RUN, {
+      jobs: ranJobs,
+      pending: {
+        total: 8,
+        byStory: [
+          { story: 'CC-10.6', count: 1 },
+          { story: 'CC-10.9', count: 7 },
+        ],
+      },
+    })
     assert.equal(
       report,
       [
@@ -543,6 +641,8 @@ describe('the report', () => {
         '- Android burn-in, shard 4 of 5 left no result',
         '',
         '- Android burn-in: 5 test runs on 5 emulators, slowest 5.0 min',
+        '- Job minutes: 16.5, slowest job 12.0',
+        '- Pending coverage: 8 root flows (CC-10.6: 1, CC-10.9: 7)',
         '',
         `[Workflow run](${RUN})`,
         '',
@@ -550,18 +650,35 @@ describe('the report', () => {
     )
   })
 
-  test('is three lines for a green run', () => {
-    assert.equal(
-      reportOf(groups(), results(), [], RUN),
-      [
-        '## 📱 Mobilewright: ✅ 3 test runs passed',
-        '',
-        '- Android specs: 3 test runs on 3 emulators, slowest 0.0 min',
-        '',
-        `[Workflow run](${RUN})`,
-        '',
-      ].join('\n')
+  test('says so when no root flow is pending', () => {
+    const pending = { total: 0, byStory: [] }
+    assert.match(
+      reportOf(groups(), results(), [], RUN, { pending }),
+      /^- Pending coverage: 0 root flows$/m
     )
+  })
+
+  test('reads pending coverage files sorted naturally by story number', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-pending-'))
+    t.after(() => fs.rmSync(dir, { recursive: true }))
+    const pendingDir = path.join(dir, 'mobilewright', 'coverage', 'pending')
+    fs.mkdirSync(pendingDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(pendingDir, 'CC-10.10.json'),
+      JSON.stringify({ 'maestro/a.yaml': 'CC-10.10', 'maestro/b.yaml': 'CC-10.10' })
+    )
+    fs.writeFileSync(
+      path.join(pendingDir, 'CC-10.6.json'),
+      JSON.stringify({ 'maestro/c.yaml': 'CC-10.6' })
+    )
+    fs.writeFileSync(path.join(pendingDir, 'CC-10.9.json'), JSON.stringify({}))
+    assert.deepEqual(readPendingCoverage(dir), {
+      total: 3,
+      byStory: [
+        { story: 'CC-10.6', count: 1 },
+        { story: 'CC-10.10', count: 2 },
+      ],
+    })
   })
 
   const own = {
@@ -619,7 +736,7 @@ describe('the shard count', () => {
     {
       name: 'Prepare the standalone Android app',
       started_at: 0,
-      completed_at: 3_600_000,
+      completed_at: 6 * 60_000,
     },
     ...minutes.map((value, at) => ({
       name: `Android specs, shard ${at + 1} of 2`,
@@ -720,13 +837,59 @@ esac
       )
       assert.equal(result.status, 1, result.stderr)
       assert.equal(result.stderr, '')
-      return JSON.parse(result.stdout).shardTiming
+      return JSON.parse(result.stdout)
     }
     const failed = jobs(20, 10)
     failed[1].conclusion = 'timed_out'
-    assert.deepEqual(timing(failed), { runs: 10, p95: 20, ok: false })
-    assert.deepEqual(timing(jobs(9, 10)), { runs: 10, p95: 19, ok: false })
+    const firstRun = timing(failed)
+    assert.deepEqual(firstRun.shards, { runs: 10, p95: 20, ok: false })
+    assert.deepEqual(firstRun.app, { p95: 6, ok: true })
+    // App 6 and shards 20 and 10. The second night ran its shards twice, and lists its app twice.
+    assert.deepEqual(firstRun.jobMinutes, [36, 53, ...Array(8).fill(25)])
+    assert.deepEqual(timing(jobs(9, 10)).shards, { runs: 10, p95: 19, ok: false })
   })
+
+  test('holds the app job to the same limit', () => {
+    const runs = nights(9)
+    assert.deepEqual(appTiming(runs), { p95: 6, ok: true })
+    runs[0][0] = { ...runs[0][0], completed_at: 18 * 60_000 }
+    assert.deepEqual(appTiming(runs), { p95: 18, ok: false })
+    runs[0][0] = { ...runs[0][0], conclusion: 'skipped' }
+    assert.throws(() => appTiming(runs), /app_runs_required/)
+    assert.throws(() => appTiming(nights(9).slice(1)), /app_runs_required:9/)
+  })
+
+  for (const [name, app, status] of [
+    ['passes ten nights within the limit', 17, 0],
+    ['fails on a slow app job alone', 18, 1],
+  ])
+    test(`the timing command ${name}`, (t) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-timing-'))
+      t.after(() => fs.rmSync(directory, { recursive: true }))
+      const [prepare, ...shards] = jobs(9, 10)
+      const night = [{ ...prepare, completed_at: app * 60_000 }, ...shards]
+      const ids = nights(9).map((_, databaseId) => ({ databaseId }))
+      fs.writeFileSync(
+        path.join(directory, 'gh'),
+        `#!/bin/sh
+case "$*" in
+  "run list "*) echo '${JSON.stringify(ids)}' ;;
+  *) echo '${JSON.stringify([{ jobs: night }])}' ;;
+esac
+`,
+        { mode: 0o755 }
+      )
+      const result = spawnSync(
+        process.execPath,
+        [path.join(root, 'scripts/ci/mobilewright-lane.mjs'), 'timing'],
+        { encoding: 'utf8', env: { ...process.env, PATH: directory } }
+      )
+      assert.equal(result.stderr, '')
+      const { shards: shard, app: measured } = JSON.parse(result.stdout)
+      assert.deepEqual(shard, { runs: 10, p95: 10, ok: true })
+      assert.deepEqual(measured, { p95: app, ok: status === 0 })
+      assert.equal(result.status, status)
+    })
 
   test('is not judged from nine nights or from a night without shards', () => {
     assert.throws(() => shardTiming(nights(9).slice(1)), /runs_required:9/)
@@ -843,7 +1006,7 @@ describe('the workflow', () => {
     assert.ok(reached.has('scripts/lib/story69-share-sheet.mjs'))
     assert.ok(reached.has('scripts/lib/story68-ios-focus-observation.mjs'))
     assert.deepEqual(
-      [...reached].filter((file) => !needsSuite([file], paths)),
+      [...reached].filter((file) => !needsSuite([file])),
       []
     )
   })
@@ -860,7 +1023,7 @@ describe('the workflow', () => {
       'scripts/lib/story68-prepared-card.mjs',
     ]) {
       assert.ok(fs.existsSync(path.join(root, file)), file)
-      assert.ok(needsSuite([file], paths), `${file} must run the suite`)
+      assert.ok(needsSuite([file]), `${file} must run the suite`)
     }
   })
 
@@ -878,20 +1041,37 @@ describe('the workflow', () => {
     assert.equal(device.strategy['fail-fast'], false)
   })
 
+  test('gates pull requests on the lanes job with no pull_request path filter', () => {
+    assert.ok('pull_request' in workflow.on)
+    assert.equal(workflow.on.pull_request?.paths, undefined)
+    assert.ok(jobs.lanes, 'lanes job exists')
+    const gate = "fromJSON(needs.lanes.outputs.plan)['mobilewright']"
+    for (const id of ['app', 'plan', 'run-android', 'finish']) {
+      assert.ok([jobs[id].needs].flat().includes('lanes'), `${id} needs lanes`)
+      assert.ok(String(jobs[id].if ?? '').includes(gate), `${id} checks ${gate}`)
+    }
+  })
+
   test('decides in a job that runs after failed shards, on evidence it cannot skip', () => {
     const { finish } = jobs
-    assert.deepEqual(finish.needs, ['plan', 'run-android'])
-    assert.equal(finish.if, '${{ !cancelled() && !inputs.app-only }}')
+    assert.deepEqual(finish.needs, ['lanes', 'app', 'plan', 'run-android'])
+    assert.equal(
+      finish.if,
+      "${{ !cancelled() && needs.lanes.result == 'success' && fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}"
+    )
     const check = finish.steps.find((step) =>
       step.run?.endsWith('mobilewright-lane.mjs finish')
     )
     assert.equal(check.if, undefined)
     assert.equal(check['continue-on-error'], undefined)
+    assert.equal(check.env.APP_RESULT, '${{ needs.app.result }}')
     assert.equal(check.env.PLAN_RESULT, '${{ needs.plan.result }}')
     assert.equal(check.env.PLAN_ATTEMPT, '${{ needs.plan.outputs.attempt }}')
     assert.equal(jobs.plan.outputs.attempt, '${{ github.run_attempt }}')
     assert.equal(check.env.DEVICE_RESULT, '${{ needs.run-android.result }}')
     assert.equal(check.env.EXACTLY_ONCE, '${{ steps.balance.outputs.exactly-once }}')
+    assert.equal(check.env.GH_TOKEN, '${{ github.token }}')
+    assert.equal(finish.permissions.actions, 'read')
   })
 
   test('uploads each attempt under the names the finish job reads', () => {

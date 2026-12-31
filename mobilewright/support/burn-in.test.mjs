@@ -137,6 +137,7 @@ function runAll(repo, groups) {
   return {
     results,
     problems: planProblems(groups, results, {
+      appResult: 'success',
       planResult: 'success',
       deviceResult: red ? 'failure' : 'success',
       exactlyOnce: 'ok',
@@ -255,6 +256,35 @@ test('a changed visual spec burns in with the visual project', async (t) => {
   assert.deepEqual(
     groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
     [['Visual burn-in', Array(5).fill('home')]]
+  )
+})
+
+test('a changed app file runs the whole suite once, and with a changed spec runs both', async (t) => {
+  const appOnly = repository(t, {
+    'apps/mobile/src/screens/home.tsx': 'export const home = true\n',
+  })
+  const first = await planOf(appOnly)
+  assert.deepEqual(first.wanted, { suite: true })
+  assert.deepEqual(
+    first.groups.map(({ label, tests }) => [label, tests.map(({ title }) => title)]),
+    [['Android specs', ['other', 'steady']]]
+  )
+
+  const both = repository(t, {
+    'apps/mobile/src/screens/home.tsx': 'export const home = true\n',
+    'mobilewright/tests/steady.spec.ts': spec("test('steady', () => { /* changed */ })"),
+  })
+  const second = await planOf(both)
+  assert.deepEqual(second.wanted, {
+    suite: true,
+    burnIn: ['/tests/steady\\.spec\\.ts$'],
+  })
+  assert.deepEqual(
+    second.groups.map(({ label, tests }) => [label, tests.length]),
+    [
+      ['Android burn-in', 5],
+      ['Android specs', 2],
+    ]
   )
 })
 

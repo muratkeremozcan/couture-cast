@@ -6,12 +6,16 @@
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-132-build-the-standalone-app-once
 # Learning path Step 138: A sharded Mobilewright lane with burn-in.
 # See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
-# Runs the Mobilewright specs on a standalone Android build. The `app` job prepares one signed file,
-# with the native code from the cache when it can, and every device job checks and installs that file.
+# Learning path Step 145: Mobilewright as the pull request gate.
+# See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
+# Runs the Mobilewright specs on a standalone Android build. The `lanes` job decides whether a pull
+# request wakes this lane (scripts/ci/lanes.mjs). The `app` job prepares one signed file, with the
+# native code from the cache when it can, and every device job checks and installs that file.
 # The `plan` job decides which tests run on which emulators (scripts/ci/mobilewright-plan.mjs). A pull
-# request runs each changed spec five times on fresh emulators, and the whole suite once when it
-# changes anything else here. The visual and the share specs have their own phones, and the share
-# jobs also build the receiver app. The `finish` job proves that every planned test ran exactly once.
+# request runs each changed spec five times on fresh emulators, and the whole accepted suite once when
+# it changes mobile, API, Supabase, shared files or shared Mobilewright helpers. The visual and the
+# share specs have their own phones, and the share jobs also build the receiver app. The `finish` job
+# proves that every planned test ran exactly once, and reports the job minutes and the pending flows.
 # The nightly run builds the native code from scratch, compares it with the cached copy, proves that a
 # changed screen text reaches a reused app, and keeps main's cache entry in place for pull requests.
 # The Maestro suite runs by hand only.
@@ -51,41 +55,6 @@ on:
   schedule:
     - cron: '27 5 * * *'
   pull_request:
-    # The three retry paths are required of every path-filtered workflow that runs Gradle
-    # (scripts/ci/gradle-unwrapped.test.mjs).
-    paths:
-      - mobilewright/**
-      - '!mobilewright/**/*.md'
-      - .github/workflows/mobilewright.yml
-      - scripts/ci/mobilewright-lane.mjs
-      - scripts/ci/mobilewright-lane.test.mjs
-      - scripts/ci/mobilewright-plan.mjs
-      - playwright/scripts/burn-in-changed.ts
-      - .github/actions/standalone-app/**
-      - scripts/ci/standalone-app.mjs
-      - scripts/ci/native-build-cache.mjs
-      - scripts/ci/native-ios-app-secret-scan.mjs
-      - scripts/lib/mobile-e2e-identity.mjs
-      - scripts/lib/mobile-e2e-flow-state.mjs
-      - scripts/e2e-share-card/**
-      # The share specs: what they check the card with, and the receiver app they send it to.
-      - scripts/lib/story68-prepared-card.mjs
-      - scripts/lib/story69-share-sheet.mjs
-      - scripts/lib/share-card-cache.mjs
-      # What those import in turn.
-      - scripts/ci/native-api-requests.mjs
-      - scripts/ci/native-ios-public-diagnostics.mjs
-      - scripts/lib/share-card-audit-report.mjs
-      - scripts/lib/share-card-native-diagnostics.mjs
-      - scripts/lib/share-card-native-failure.mjs
-      - scripts/lib/story101-native-face-cover.mjs
-      - scripts/lib/story68-auth-otp-observations.mjs
-      - scripts/lib/story68-ios-focus-observation.mjs
-      - apps/mobile/modules/share-card-native-share/android/unit-tests/**
-      - apps/mobile/modules/share-card-native-share/android/test-receiver/**
-      - scripts/ci/gradle-resolution-retry.mjs
-      - scripts/lib/transient-resolution-retry.cjs
-      - scripts/ci/gradle/**
 
 permissions:
   contents: read
@@ -96,8 +65,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The lanes this push wakes (scripts/ci/lanes.mjs). Each job a lane gates needs this one and
+  # is skipped when its lane is false; this job's summary says why. It installs nothing, so it
+  # holds the jobs it gates for seconds.
+  lanes:
+    name: Lanes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      plan: ${{ steps.lanes.outputs.plan }}
+      coverage_shards: ${{ steps.lanes.outputs.coverage_shards }}
+    steps:
+      - name: Checkout the lane map and workspace manifests
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout: |
+            scripts/ci/lanes.mjs
+            apps/*/package.json
+            packages/*/package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Plan the lanes
+        id: lanes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LANES_WORKFLOW: mobilewright.yml
+        run: node scripts/ci/lanes.mjs
+
   app:
     name: Prepare the standalone Android app
+    needs: [lanes]
+    if: ${{ fromJSON(needs.lanes.outputs.plan)['mobilewright'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -124,7 +126,8 @@ jobs:
 
   plan:
     name: Plan the emulators
-    if: ${{ !inputs.app-only }}
+    needs: [lanes]
+    if: ${{ fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -184,8 +187,8 @@ jobs:
 
   run-android:
     name: ${{ matrix.job.name }}
-    needs: [app, plan]
-    if: ${{ !inputs.app-only }}
+    needs: [lanes, app, plan]
+    if: ${{ fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}
     runs-on: ubuntu-latest
     # Each emulator gets about ten test runs (scripts/ci/mobilewright-plan.mjs).
     timeout-minutes: 20
@@ -365,8 +368,8 @@ jobs:
 
   finish:
     name: Every Mobilewright test ran once
-    needs: [plan, run-android]
-    if: ${{ !cancelled() && !inputs.app-only }}
+    needs: [lanes, app, plan, run-android]
+    if: ${{ !cancelled() && needs.lanes.result == 'success' && fromJSON(needs.lanes.outputs.plan)['mobilewright'] && !inputs.app-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -393,10 +396,12 @@ jobs:
       - name: Compare the plan with what ran
         env:
           RESULTS: ${{ runner.temp }}/mw-results
+          APP_RESULT: ${{ needs.app.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           PLAN_ATTEMPT: ${{ needs.plan.outputs.attempt }}
           DEVICE_RESULT: ${{ needs.run-android.result }}
           EXACTLY_ONCE: ${{ steps.balance.outputs.exactly-once }}
+          GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/ci/mobilewright-lane.mjs finish
       # At most one failure in 300, a 95th percentile of 25 s, and a cause for every failure.

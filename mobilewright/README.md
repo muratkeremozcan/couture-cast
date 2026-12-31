@@ -38,19 +38,19 @@ Three differences from Playwright on the web:
 
 ## What is in here
 
-| Path               | Purpose                                                                       |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `tests/<area>/`    | One spec per Maestro root flow, with the same base name                       |
-| `fixtures/`        | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
-| `screens/`         | Steps and checks that belong to one app area                                  |
-| `support/actions/` | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`      | The phone around the app: driver, permissions, position, photos, browser      |
-| `support/visual/`  | The small phone, its fixed Today, and the approved pictures                   |
-| `coverage/`        | Which Maestro flows are pending or retained, and the check that reads it      |
-| `run.mjs`          | Starts the backend and app once, runs the specs, cleans up                    |
-| `ci.sh`            | What each CI emulator runs: the tests the plan gave it                        |
-| `native/`          | Mobilewright in a Node script: one connection, steps, share card checks       |
-| `snapshots/`       | The twelve approved pictures                                                  |
+| Path               | Purpose                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `tests/<area>/`    | One spec per Maestro root flow, with the same base name                              |
+| `fixtures/`        | What a test asks for: `backend`, `member`, `guest`, a cleared app                    |
+| `screens/`         | Steps and checks that belong to one app area                                         |
+| `support/actions/` | Shared actions: sign in, open a tab, relaunch, choose a language, append text        |
+| `support/os/`      | The phone around the app: driver, permissions, position, photos, browser             |
+| `support/visual/`  | The small phone, its fixed Today, and the approved pictures                          |
+| `coverage/`        | Which specs are accepted, which Maestro flows are pending or retained, and the check |
+| `run.mjs`          | Starts the backend and app once, runs the specs, cleans up                           |
+| `ci.sh`            | What each CI emulator runs: the tests the plan gave it                               |
+| `native/`          | Mobilewright in a Node script: one connection, steps, share card checks              |
+| `snapshots/`       | The twelve approved pictures                                                         |
 
 ## Write a spec
 
@@ -122,6 +122,7 @@ test(
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
+- Write its acceptance record. See [Join the gate](#join-the-gate).
 
 ## Use the phone around the app
 
@@ -274,14 +275,15 @@ node mobilewright/native/prove-debug-client.mjs emulator-5576 <debug apk> <recei
 
 ## Run it in CI
 
-The `Mobilewright` workflow runs on pull requests that change this folder, every night on main, or by
-hand. No job may run longer than 20 minutes, and retries are off.
+The `Mobilewright` workflow gates pull requests. It also runs every night on main, or by hand.
+The `mobilewright` lane in [`scripts/ci/lanes.mjs`](../scripts/ci/lanes.mjs) decides which pull requests
+need it. No job may run longer than 20 minutes, and retries are off.
 
-| Change in the pull request    | What runs                                                             |
-| ----------------------------- | --------------------------------------------------------------------- |
-| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators       |
-| Anything else specs depend on | The whole suite once: six emulators, one for visual and one for share |
-| Only Markdown                 | Nothing                                                               |
+| Change in the pull request                                  | What runs                                                                     |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| A new or changed spec                                       | Burn-in: that spec five times, on at least five fresh emulators               |
+| The app, the API, Supabase, `maestro/`, or files they share | The whole suite once: six emulators or more, one for visual and one for share |
+| Only text or the web app                                    | Nothing                                                                       |
 
 One run takes at most 20 emulators. A pull request that changes more than about 25 tests at once burns
 each of them in less often, and the names of the jobs say how often. When even one repeat of each does
@@ -293,10 +295,43 @@ burn-ins, so prove it with ten local repeats too.
 [`scripts/ci/mobilewright-plan.mjs`](../scripts/ci/mobilewright-plan.mjs) picks the tests and the
 emulators. `playwright-smart-parallelization` balances the shards by the times of earlier runs on main.
 The last job fails unless every planned test ran exactly once and passed. Its report, in the job
-summary and on the pull request, names each failed test with its step, reason and logs. After a rerun it
-counts only what the last attempt of each job left.
+summary and on the pull request, names each failed test with its step, reason and logs. It also gives
+the job minutes and the Maestro flows that are still pending, by story. After a rerun it counts only
+the last attempt of each job.
 
-Run chosen specs by hand, each as often as you like and on as many fresh emulators as you like:
+### Join the gate
+
+A new spec joins without a change to the workflow or the lane. The plan finds it, and adds emulators
+when the suite outgrows ten tests on each. The 20 emulators of one run hold 200 tests that way. Your
+story adds one file, `coverage/accepted/<story>.json`:
+
+```json
+{
+  "tests/navigation/analytics.spec.ts": {
+    "assertions": [
+      "One line for each thing the spec checks, compared with the Maestro flow"
+    ],
+    "negativeControls": [
+      { "fault": "What you broke", "fails": "The check that went red" }
+    ],
+    "burnIn": { "passed": 10, "total": 10, "emulators": 10, "runs": [52707205210] }
+  }
+}
+```
+
+`burnIn` counts how often each test of the spec ran in those GitHub Actions runs, and on how many fresh
+emulators. Every job of the workflow boots its own emulator, and Maestro never runs beside it. Get the
+runs before you open the pull request:
+
+```sh
+gh workflow run mobilewright.yml --ref <branch> -f specs=navigation/analytics -f repeat=10 -f runners=10
+```
+
+After a failure you fixed, count again from the fix. `node mobilewright/coverage/check.mjs` fails on a
+spec without a complete record, so the gate stays red until it has one. The check reads the numbers.
+Whether they are true is for the reviewer, who opens the runs.
+
+Run chosen specs by hand, each as often as you like and on up to 20 fresh emulators:
 
 ```sh
 gh workflow run mobilewright.yml --ref <branch> -f specs=guest -f repeat=20 -f runners=20
@@ -314,8 +349,9 @@ so the last job decides.
 gh workflow run mobilewright.yml --ref <branch> -f sign-ins=15
 ```
 
-After ten nightly runs, `node scripts/ci/mobilewright-lane.mjs timing` checks that the slowest shard
-stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_SHARDS` in the plan.
+After ten nightly runs, `node scripts/ci/mobilewright-lane.mjs timing` checks that the slowest shard and
+the app job each stay within 17 minutes at the 95th percentile, and prints the job minutes of each run.
+When a shard does not, raise `SUITE_SHARDS` or lower `RUNS_PER_SHARD` in the plan.
 
 ## When Android says an app isn't responding
 

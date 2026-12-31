@@ -112,10 +112,10 @@ const MOBILE_READ_BY_WEB_AND_PACKAGE_TESTS = [
 ]
 
 /**
- * Paths a path-filtered workflow owns (k6-smoke-prs.yml runs k6/** and mobilewright.yml runs
- * mobilewright/**), so they wake only typecheck here.
+ * Paths a path-filtered workflow owns (k6-smoke-prs.yml runs k6/**), so they wake only typecheck
+ * here.
  */
-export const OWNED_BY_PATH_FILTERS = ['k6/**', 'mobilewright/**']
+export const OWNED_BY_PATH_FILTERS = ['k6/**']
 
 /**
  * The lanes. `workflow` and `jobs` name what each one gates; `inputs` are globs, a leading `!`
@@ -330,6 +330,21 @@ export const LANES = {
       'apps/mobile/modules/accessibility-focus/ios/**',
       // The header semantics controls (scripts/ci/share-card-header-semantics.sh).
       'apps/mobile/native-tests/ShareCardHeaderSemantics.swift',
+    ],
+  },
+  // Story CC-10.15: The Mobilewright specs on Android gate pull requests for mobile, API,
+  // Supabase, Mobilewright and shared changes.
+  mobilewright: {
+    title: 'Mobilewright Android end-to-end',
+    workflow: 'mobilewright.yml',
+    jobs: ['app', 'plan', 'run-android', 'finish'],
+    workspaces: ['mobile', 'api'],
+    // The plan job's coverage check reads every Maestro flow, so a new one cannot stay unmapped.
+    inputs: [
+      SUPABASE,
+      'mobilewright/**',
+      'maestro/**',
+      'playwright/scripts/burn-in-changed.ts',
     ],
   },
 }

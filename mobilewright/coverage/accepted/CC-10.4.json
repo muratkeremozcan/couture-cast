@@ -1,0 +1,103 @@
+{
+  "tests/location/location-capture.spec.ts": {
+    "assertions": [
+      "A member without a place sees the sample outfit and no temperature",
+      "The search offers the city, picking it fills in the name, and Save works while the keyboard is open",
+      "Today shows an outfit and the temperature of that place",
+      "Community names the climate Temperate and dry",
+      "Profile lists the place as the primary one, name above address",
+      "The weather provider got this search and a forecast request for these coordinates"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The test expects the forecast of another place",
+        "fails": "The provider check reports no forecast at the expected coordinates"
+      },
+      {
+        "fault": "The app without the scrolling form in Places",
+        "fails": "The form does not scroll while the keyboard is open"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [52771205308, 52775175888, 52778674663]
+    }
+  },
+  "tests/location/location-use-my-location.spec.ts": {
+    "assertions": [
+      "A refused permission shows the message, keeps the search and sends no lookup",
+      "After an allowed permission the city near the phone is offered",
+      "The saved place is primary in the app and is the only one in the database, Home in Chicago, Illinois",
+      "The provider got only a rounded position"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The second permission question is refused too",
+        "fails": "No place is offered after the permission question"
+      },
+      {
+        "fault": "The phone is in Springfield",
+        "fails": "location-search-option-0 reads Springfield where Chicago is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52942561513]
+    }
+  },
+  "tests/links/deep-link-handling.spec.ts": {
+    "assertions": [
+      "Today shows no alert and no banner before the links",
+      "A link opens the alert with this member's alert id and text",
+      "An invalid link shows its banner and no alert",
+      "A link starts the closed app on the alert it names",
+      "The partner page opens in the in-app browser at the partner's host, and closing it returns to the look"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The link names an alert the member does not have",
+        "fails": "The focused alert is not visible"
+      },
+      {
+        "fault": "The link is never opened",
+        "fails": "The focused alert is not visible in the closed-app test"
+      },
+      {
+        "fault": "The test expects another partner host",
+        "fails": "The browser's address reads partner.couturecast.test"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52943102970]
+    }
+  },
+  "tests/wardrobe/garment-capture-flow.spec.ts": {
+    "assertions": [
+      "The system picker offers the known picture, and nothing is saved before Confirm",
+      "The portrait crop makes the preview taller and background removal is on",
+      "The one new garment is a 768x1024 PNG, marked as cropped and without its background",
+      "The downloaded image matches the known picture pixel by pixel",
+      "The import saves the three pieces that were kept and leaves the removed one out",
+      "A second import marks the first piece as a match, and Cancel adds nothing"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The photo library holds a different picture",
+        "fails": "The comparison reports 44.5% of the pixels differ"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52943102970]
+    }
+  }
+}

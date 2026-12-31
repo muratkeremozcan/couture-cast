@@ -124,6 +124,7 @@ test('an API-only pull request runs the lanes that call the API and skips native
       'web-e2e',
       'preview',
       'share-card',
+      'mobilewright',
     ])
       assert.ok(lanes.includes(id), `#${number} runs ${id}`)
     for (const id of ['coverage-mobile', 'lighthouse'])
@@ -225,6 +226,17 @@ const STARTS = {
     'apps/mobile/modules/share-card-photo-save/ios/Package.swift',
     'apps/mobile/modules/accessibility-focus/ios/AccessibilityFocusTarget.swift',
   ],
+  mobilewright: [
+    'apps/mobile/app/index.tsx',
+    'apps/api/src/main.ts',
+    'packages/db/prisma/schema.prisma',
+    'packages/utils/src/index.ts',
+    'supabase/migrations/20260101000000_x.sql',
+    'mobilewright/run.mjs',
+    'mobilewright/tests/navigation/sanity.spec.ts',
+    'maestro/sanity.yaml',
+    'playwright/scripts/burn-in-changed.ts',
+  ],
 }
 
 // Per lane, the replayed pull requests it skips. The other 51 touched a shared or unclaimed
@@ -253,6 +265,9 @@ const EXPECTED_SKIPS = {
   // Only the Swift packages and the header semantics controls wake it; no replayed pull request
   // touched them.
   'ios-unit': [209, 208, 204, 202, 199, 192, 180, 173, 148],
+  // Runs on mobile, API, Supabase, mobilewright and shared changes; skips docs-only and
+  // web-Playwright-only pull requests.
+  mobilewright: [199, 148],
 }
 
 test('each lane skips exactly the replayed pull requests reviewed for it', () => {
@@ -281,6 +296,7 @@ test('a mobile-only pull request skips the web, API and preview lanes (#204, #19
       'playwright-unit',
       'share-card',
       'revenuecat-bundle',
+      'mobilewright',
     ])
   }
 })
@@ -297,19 +313,43 @@ test('a JavaScript-only mobile change or a package change wakes no Swift rules j
     assert.ok(!running([file]).includes('ios-unit'), file)
 })
 
-// Story 6.15 D15: the scan exports the whole app, so any mobile source can carry a Test Store key.
-// Lint runs on every pull request, and mobilewright.yml runs on every path of the folder. Its
-// Markdown is text like any other README, so it wakes no lane here, typecheck included.
+// Story CC-10.15: Mobilewright is a pull request lane. Changes under mobilewright/ wake only
+// typecheck and mobilewright, while its README stays text like any other README.
 for (const [file, lanes] of [
-  ['mobilewright/run.mjs', ['typecheck']],
-  ['mobilewright/tests/navigation/sanity.spec.ts', ['typecheck']],
-  ['mobilewright/coverage/pending/CC-10.9.json', ['typecheck']],
-  ['mobilewright/package-lock.json', ['typecheck']],
+  ['mobilewright/run.mjs', ['typecheck', 'mobilewright']],
+  ['mobilewright/tests/navigation/sanity.spec.ts', ['typecheck', 'mobilewright']],
+  ['mobilewright/coverage/pending/CC-10.9.json', ['typecheck', 'mobilewright']],
+  ['mobilewright/coverage/accepted/CC-10.1.json', ['typecheck', 'mobilewright']],
+  ['mobilewright/package-lock.json', ['typecheck', 'mobilewright']],
   ['mobilewright/README.md', []],
 ])
-  test(`a pull request that changes only ${file} runs ${lanes[0] ?? 'nothing'} here`, () => {
+  test(`a pull request that changes only ${file} runs ${lanes.join(', ') || 'nothing'} here`, () => {
     assert.deepEqual(running([file]), lanes)
   })
+
+test('mobilewright runs on every mobile, API, Supabase and shared change and skips web-only and text changes', () => {
+  assert.ok(!OWNED_BY_PATH_FILTERS.includes('mobilewright/**'))
+  for (const file of [
+    'apps/mobile/src/screens/home.tsx',
+    'apps/api/src/main.ts',
+    'supabase/migrations/20260101000000_x.sql',
+    'package-lock.json',
+    '.github/workflows/mobilewright.yml',
+  ]) {
+    const plan = selectLanes({ event: 'pull_request', files: [file], dependencies })
+    assert.equal(plan.mobilewright.run, true, `${file} must wake mobilewright`)
+    assert.ok(plan.mobilewright.reason.includes(file), plan.mobilewright.reason)
+  }
+  for (const file of [
+    'apps/web/src/app/page.tsx',
+    'docs/guide.md',
+    'mobilewright/README.md',
+    '_bmad-output/planning-artifacts/epics.md',
+  ]) {
+    const plan = selectLanes({ event: 'pull_request', files: [file], dependencies })
+    assert.equal(plan.mobilewright.run, false, `${file} skips mobilewright`)
+  }
+})
 
 // ESLint reads the types of `mobilewright/`, whose packages only its own install brings.
 for (const name of ['lint', 'lint:fix'])
@@ -321,13 +361,15 @@ for (const name of ['lint', 'lint:fix'])
     assert.ok(eslint > 0 && prepare >= 0 && prepare < eslint, scripts[name])
   })
 
-test('the Mobilewright workflow runs for its whole folder, through ci.sh', () => {
+test('the Mobilewright workflow gates pull requests through lanes and runs specs through ci.sh', () => {
   const { on, jobs } = parse(
     readFileSync(path.join(root, '.github/workflows/mobilewright.yml'), 'utf8')
   )
-  assert.ok(on.pull_request.paths.includes('mobilewright/**'))
+  assert.ok('pull_request' in on)
+  assert.equal(on.pull_request?.paths, undefined)
+  assert.ok(jobs.lanes, 'mobilewright.yml defines the lanes job')
   assert.ok(
-    matchesAny(mobilewrightLaneTest, on.pull_request.paths),
+    running([mobilewrightLaneTest]).includes('mobilewright'),
     `${mobilewrightLaneTest} alone must wake Mobilewright`
   )
   const scripts = Object.values(jobs)
@@ -344,7 +386,10 @@ test('the Mobilewright workflow runs for its whole folder, through ci.sh', () =>
   assert.match(ci, /^node mobilewright\/run\.mjs "\$serial"/m)
   const checks = npm['test:mobilewright:unit'].split(' && ')
   for (const [test, input, command] of READ_IN_ITS_OWN_WORKFLOW) {
-    assert.ok(matchesAny(input, on.pull_request.paths), `${input} must wake Mobilewright`)
+    assert.ok(
+      running([input]).includes('mobilewright'),
+      `${input} must wake Mobilewright`
+    )
     assert.ok(
       command
         ? checks.includes(command)
@@ -640,13 +685,19 @@ const NOT_READ = [
     'scripts/ci/share-card-paths.test.mjs',
     '_bmad-output/test-artifacts/ci-cd-pipeline.md',
   ],
-  // needsSuite matches these example changes against the workflow's path filters.
+  // needsSuite matches these example changes against the lane inputs.
   [mobilewrightLaneTest, 'mobilewright/tests/guest/guest-preview.spec.ts'],
   [mobilewrightLaneTest, 'mobilewright/coverage/pending/CC-10.9.json'],
+  [mobilewrightLaneTest, 'mobilewright/coverage/accepted/CC-10.1.json'],
   [mobilewrightLaneTest, 'mobilewright/support/tests.test.mjs'],
   [mobilewrightLaneTest, 'mobilewright/README.md'],
   [mobilewrightLaneTest, 'mobilewright/fixtures/evidence.ts'],
   [mobilewrightLaneTest, 'mobilewright/package-lock.json'],
+  [mobilewrightLaneTest, 'apps/mobile/app/index.tsx'],
+  [mobilewrightLaneTest, 'apps/api/src/main.ts'],
+  [mobilewrightLaneTest, 'packages/db/prisma/schema.prisma'],
+  [mobilewrightLaneTest, 'supabase/migrations/20260101000000_x.sql'],
+  [mobilewrightLaneTest, 'apps/web/src/app/page.tsx'],
 ]
 
 // The Mobilewright workflow test above checks that each input triggers the plan job
@@ -906,6 +957,7 @@ test('a rename wakes the lanes of both paths and a removed file wakes its own', 
     'playwright-unit',
     'share-card',
     'revenuecat-bundle',
+    'mobilewright',
   ]
   const lanes = (...sets) => allLanes.filter((id) => sets.some((set) => set.includes(id)))
   // Web source moved under docs: the destination wakes nothing, the source wakes web.

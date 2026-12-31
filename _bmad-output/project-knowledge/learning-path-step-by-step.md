@@ -19071,3 +19071,70 @@ Tests that cover this step:
 - [playwright-route.test.mjs](../../mobilewright/support/playwright-route.test.mjs) compares
   Playwright's command with Mobilewright's.
 - [tests.test.mjs](../../mobilewright/support/tests.test.mjs) covers which tests one shard has to run.
+
+## Step 145: Mobilewright as the pull request gate
+
+User/business impact:
+
+Pull requests that change the mobile app, API, Supabase schema or shared files run every accepted
+Mobilewright spec before merging. Failures turn the required `gate` check red while keeping each job
+within the 20-minute limit.
+
+Key takeaways:
+
+- Register the lane in `scripts/ci/lanes.mjs` and drop workflow path filters. A single `lanes` job
+  decides whether `app`, `plan`, `run-android` and `finish` run, while scheduled and manual runs
+  execute unconditionally.
+- Separate spec-only changes from app or helper changes in `mobilewright-plan.mjs`. Editing only a
+  spec burns that spec in five times on fresh emulators, while changing app, API, Supabase, shared
+  files or shared helpers runs the whole accepted suite once.
+- Require an acceptance record under `mobilewright/coverage/accepted/<story>.json` for every gated
+  spec, with its checked assertions, its negative controls and the CI runs behind
+  at least 10 of 10 on fresh emulators. A run id can be opened, and a sentence cannot.
+- After a failure and its fix, count the 10 of 10 again from the fix.
+- Keep one JSON file per story for accepted and pending flows so later port stories join the gate
+  without editing the workflow or the lane. The plan adds emulators as the suite grows.
+- Show the job minutes and the pending root flows in every lane report, so a green gate also says what
+  it does not cover yet.
+
+Story/Task mapping:
+
+Story CC-10.15.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.15.
+
+Sequence to follow:
+
+1. Read the `mobilewright` lane in `scripts/ci/lanes.mjs` and its wiring in
+   `.github/workflows/mobilewright.yml`.
+2. Read `needsSuite` in `scripts/ci/mobilewright-plan.mjs` to see how spec-only burn-in separates
+   from full-suite runs.
+3. Read `checkAcceptedRecords` in `mobilewright/coverage/check.mjs` and the per-story JSON files
+   under `mobilewright/coverage/accepted/`.
+4. Read `readPendingCoverage`, `reportOf` and `appTiming` in `scripts/ci/mobilewright-lane.mjs`.
+5. Run `npm run test:mobilewright:unit` and `node --test scripts/ci/lanes.test.mjs scripts/ci/lanes-wiring.test.mjs`.
+
+Task owner map:
+
+- Lane definition and routing: [lanes.mjs](../../scripts/ci/lanes.mjs).
+- Pull request workflow gate: [mobilewright.yml](../../.github/workflows/mobilewright.yml).
+- Suite vs burn-in planning: [mobilewright-plan.mjs](../../scripts/ci/mobilewright-plan.mjs).
+- Gate report, job minutes and pending coverage:
+  [mobilewright-lane.mjs](../../scripts/ci/mobilewright-lane.mjs).
+- Acceptance and coverage check: [check.mjs](../../mobilewright/coverage/check.mjs) and
+  [accepted/](../../mobilewright/coverage/accepted/).
+- Root documentation: [README.md](../../README.md).
+
+Tests that cover this step:
+
+- [lanes.test.mjs](../../scripts/ci/lanes.test.mjs) and
+  [lanes-wiring.test.mjs](../../scripts/ci/lanes-wiring.test.mjs) verify lane triggers, negative
+  controls and workflow job gating.
+- [mobilewright-lane.test.mjs](../../scripts/ci/mobilewright-lane.test.mjs) covers `needsSuite`,
+  pending coverage reporting, measured job minutes, missing shards and workflow conditions.
+- [burn-in.test.mjs](../../mobilewright/support/burn-in.test.mjs) verifies real Playwright shards
+  for app-only, spec-only and combined changes.
+- [check.test.mjs](../../mobilewright/coverage/check.test.mjs) enforces per-story acceptance
+  records and fails on missing, duplicate or incomplete entries.

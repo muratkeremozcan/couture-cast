@@ -2,28 +2,30 @@
 // The start of the Mobilewright lane: which tests run on which emulators.
 // Learning path Step 138: A sharded Mobilewright lane with burn-in.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-138-a-sharded-mobilewright-lane-with-burn-in
+// Learning path Step 145: Mobilewright as the pull request gate.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 //
 // It writes plan.json and the job matrix. A pull request burns in its changed specs, and runs the
-// whole suite once when it changes anything else the lane reads. A manual run picks its own specs.
-// Playwright loads every spec to list it, so this needs the installed packages and the built shared
-// ones. scripts/ci/mobilewright-lane.mjs compares the plan with what ran.
+// whole accepted suite once when it changes anything else the mobilewright lane reads. A manual run
+// picks its own specs. Playwright loads every spec to list it, so this needs the installed packages
+// and the built shared ones. scripts/ci/mobilewright-lane.mjs compares the plan with what ran.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parse } from 'yaml'
 import { listTests } from '../../mobilewright/support/tests.mjs'
 import {
   select,
   shardCommand,
   shardCount,
 } from '../../playwright/scripts/burn-in-changed.ts'
-import { matchesAny } from './lanes.mjs'
+import { classify, laneInputs, matchesAny, readWorkspaceDependencies } from './lanes.mjs'
 import { outputFile } from './mobilewright-lane.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const defaultInputs = laneInputs(readWorkspaceDependencies(root))
 
-/** Emulators for the whole suite. The nightly times decide whether this changes (`timing`). */
+/** The fewest emulators for the whole suite. It takes more by itself as the ports add tests. */
 export const SUITE_SHARDS = 6
 /**
  * Test runs one emulator takes. On 2026-12-30 a hosted runner took 500 s for 13 tests, so ten runs
@@ -39,7 +41,7 @@ const BURN_IN_REPEATS = 5
 const MAX_JOBS = 20
 const SIGN_IN_RUNNERS = 20
 
-/** Each Playwright project with its phone, its timing history and its share of the whole suite. */
+/** Each Playwright project with its phone, its timing history and its fewest emulators for the whole suite. */
 const PROJECTS = [
   {
     project: 'android',
@@ -50,7 +52,7 @@ const PROJECTS = [
     history: 'mobilewright-android',
     shards: SUITE_SHARDS,
   },
-  // No visual spec, no job. CC-10.7 brings the first ones, drawn for the small phone.
+  // Drawn for the small phone.
   {
     project: 'visual',
     label: 'Visual',
@@ -89,12 +91,14 @@ const SPECS = ['mobilewright/tests/**/*.spec.ts']
 const NOT_ON_DEVICE = ['**/*.md', '**/*.test.mjs', 'mobilewright/coverage/**']
 
 /**
- * Whether a change needs the whole suite: it touches something the workflow's own path filter
- * names, other than a spec or a file no emulator reads.
+ * Whether a change needs the whole accepted suite: it wakes the `mobilewright` lane in
+ * `scripts/ci/lanes.mjs` through a file other than a spec or a file no emulator reads.
  */
-export const needsSuite = (changed, paths) =>
+export const needsSuite = (changed, inputs = defaultInputs) =>
   changed.some(
-    (file) => matchesAny(file, paths) && !matchesAny(file, [...SPECS, ...NOT_ON_DEVICE])
+    (file) =>
+      classify(file, inputs).lanes.includes('mobilewright') &&
+      !matchesAny(file, [...SPECS, ...NOT_ON_DEVICE])
   )
 
 /**
@@ -200,9 +204,9 @@ export function planGroups(
       )
     )
   else {
-    const whole = suite
-      ? groupsOf('specs', 'specs', [], (_, { shards }) => shards, list)
-      : []
+    // A port story adds its tests, and the suite takes the emulators they need.
+    const enough = (runs, { shards }) => Math.max(shards, bySize(runs))
+    const whole = suite ? groupsOf('specs', 'specs', [], enough, list) : []
     if (burnIn) groups.push(...burnInGroups(burnIn, MAX_JOBS - jobsIn(whole), list))
     groups.push(...whole)
   }
@@ -223,8 +227,6 @@ const filterFor = (file) => `/tests/${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
 
 /** What the change against `base` burns in, and whether it needs the whole suite. */
 export async function planChange(base, repository = root) {
-  const workflow = path.join(repository, '.github/workflows/mobilewright.yml')
-  const { paths } = parse(fs.readFileSync(workflow, 'utf8')).on.pull_request
   const changed = git(
     repository,
     ...['diff', '--no-renames', '--name-only', '-z', `${base}...HEAD`]
@@ -249,7 +251,7 @@ export async function planChange(base, repository = root) {
   // A change that selects nothing, such as a deleted spec, still runs the suite.
   if (!files.size) return { suite: true }
   return {
-    suite: needsSuite(changed, paths),
+    suite: needsSuite(changed),
     burnIn: [...files].map(filterFor),
   }
 }

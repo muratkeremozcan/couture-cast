@@ -318,7 +318,7 @@ server checks that must survive.
 | `premium-theme-gallery`                 | `premium/premium-theme-gallery`                    | 10.14      | member | Adds plan; cleanup                                 | Low                                  |
 | `premium-theme-locked`                  | `premium/premium-theme-locked`                     | 10.14      | member | No writes                                          | Low                                  |
 | `sanity`                                | `navigation/sanity`                                | 10.1, 10.9 | member | No writes                                          | Ported in the pilot                  |
-| `share-card-export`                     | `share/share-card-export`                          | 10.6       | member | One new PNG, hash, empty cache                     | Own nightly lane on API 32 and 36    |
+| `share-card-export`                     | `share/share-card-export`                          | 10.6       | member | One new PNG, hash, empty cache                     | Own emulator, API 36                 |
 | `shell-visual-snapshots`                | `visual/shell-visual-snapshots`                    | 10.7       | member | Today fixtures, theme, text size, status bar       | Small phone, new pictures            |
 | `style-my-closet`                       | `looks/style-my-closet`                            | 10.11      | member | Creates a garment and a look                       | System photo picker                  |
 | `wardrobe-onboarding-flow`              | `onboarding/wardrobe-onboarding-flow`              | 10.10      | member | Onboarding reset                                   | Camera and photo access              |
@@ -326,7 +326,9 @@ server checks that must survive.
 | `wardrobe-onboarding-my-form-flow`      | `onboarding/wardrobe-onboarding-my-form-flow`      | 10.10      | member | Adds and removes a photo                           | System photo picker                  |
 | `widget-deep-link`                      | `links/widget-deep-link`                           | 10.9       | member | No writes                                          | App scheme, closed app               |
 
-`share-card-export` keeps its own lane on main and nightly, so the pull request suite has 40 specs.
+`share-card-export` runs on an emulator of its own beside the others, on pull requests too, so the pull
+request suite has all 41 specs. It takes one emulator for about ten minutes, and the card it checks is
+part of the app that the gate protects.
 
 Count: 39 flows on both platforms and two on Android only (`community-share-card-face-cover`,
 `shell-visual-snapshots`). None stays on another tool by plan. A failed proof in section 3 can

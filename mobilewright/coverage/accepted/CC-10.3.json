@@ -1,0 +1,76 @@
+{
+  "tests/auth/signin.spec.ts": {
+    "assertions": [
+      "The app starts on the signed-out Home in en-US",
+      "Send stays disabled until an address is typed, and the status asks to check the email",
+      "The code that local Auth issued opens the member's notification settings without a retry",
+      "The backend holds exactly one new session for this member",
+      "Home shows the outfit and the welcome is absent",
+      "A guest cannot start while the app holds a session, and a cleared app starts signed out while the backend still has the session"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The test never signs in",
+        "fails": "The outfit on Home is not visible"
+      },
+      {
+        "fault": "The app is not cleared between two launches",
+        "fails": "home-signed-out-welcome is not visible in the cleared-app test"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [52771205308, 52775175888, 52778674663]
+    }
+  },
+  "tests/guest/guest-preview.spec.ts": {
+    "assertions": [
+      "The signed-out Home shows no retry, no unavailable state and no member sample",
+      "The age gate refuses a child with its message and empties the field",
+      "An adult sees the default look, and feeling cold replaces the shirt with the fleece",
+      "Swapped shoes survive a cancelled save, and Undo brings the first pair back",
+      "One vote moves the progress from 0 of 9 to 1 of 9",
+      "A relaunch resumes the preview without the gate, and Exit brings the gate back"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The app keeps the session of the member before it",
+        "fails": "The guest fixture stops with stale_session"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [52771205308, 52775175888, 52778674663]
+    }
+  },
+  "tests/guest/guest-preview-conversion.spec.ts": {
+    "assertions": [
+      "The preview shows the four garments for cold, wind and rain",
+      "Local Auth takes one code request, and its mailed code is accepted with one tap while the keyboard is open",
+      "No account exists before the finish step, and exactly one exists after it",
+      "The review names the three proposed settings, and nothing is saved before the guest accepts",
+      "The saved look opens from Looks",
+      "The database holds the three comfort choices and one look with the same four garments"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The app before CC-10.3, where the keyboard covers the buttons of a form",
+        "fails": "The screen that a covered button should open is not visible"
+      },
+      {
+        "fault": "The guest is not removed after the test",
+        "fails": "The leak check stops with member_leak"
+      }
+    ],
+    "burnIn": {
+      "passed": 13,
+      "total": 13,
+      "emulators": 13,
+      "runs": [52771205308, 52775175888, 52778674663]
+    }
+  }
+}
