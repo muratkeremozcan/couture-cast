@@ -508,3 +508,69 @@ test('a location allowed in the iOS settings is reset after the test', async () 
     'privacy sim reset location app',
   ])
 })
+
+describe('whether the app holds a permission', () => {
+  const held = (dump) => {
+    const commands = []
+    const phone = androidPhone(
+      async (...args) => {
+        commands.push(args.join(' '))
+        return dump
+      },
+      [],
+      { app: 'com.example.app' }
+    )
+    return { commands, has: () => phone.hasPermission('android.permission.CAMERA') }
+  }
+
+  test('reads the grant of this app', async () => {
+    const { commands, has } = held(
+      '    android.permission.CAMERA: granted=true, flags=[ USER_SET ]'
+    )
+    assert.equal(await has(), true)
+    assert.deepEqual(commands, ['shell dumpsys package com.example.app'])
+  })
+
+  test('is false after a refusal, a request alone, or for another permission', async () => {
+    for (const dump of [
+      '    android.permission.CAMERA: granted=false, flags=[ USER_SET ]',
+      '  requested permissions:\n    android.permission.CAMERA',
+      '    android.permission.CAMERA_EXTRA: granted=true',
+    ])
+      assert.equal(await held(dump).has(), false)
+  })
+})
+
+describe('leaving the app and coming back', () => {
+  const home = '  mCurrentFocus=Window{1 u0 com.example.launcher/.Home}'
+  const front = '  mCurrentFocus=Window{2 u0 com.example.app/com.example.app.Main}'
+  const leaving = (answers) => {
+    const commands = []
+    const phone = androidPhone(
+      async (_shell, line) => {
+        commands.push(line)
+        if (line !== 'dumpsys window') return ''
+        return answers.length > 1 ? answers.shift() : answers[0]
+      },
+      [],
+      { app: 'com.example.app', clearTimeoutMs: 20, clearIntervalMs: 1 }
+    )
+    return { commands, back: () => phone.returnToApp() }
+  }
+
+  test('goes Home, waits, and opens the app until it is in front', async () => {
+    const { commands, back } = leaving([front, home, home, front])
+    await back()
+    assert.equal(commands[0], 'input keyevent KEYCODE_HOME')
+    assert.deepEqual(
+      commands.filter((line) => line.startsWith('monkey')),
+      ['monkey -p com.example.app -c android.intent.category.LAUNCHER --pct-syskeys 0 1']
+    )
+    assert.equal(commands.at(-1), 'dumpsys window')
+  })
+
+  test('names a phone that stays in the app, or never brings it back', async () => {
+    await assert.rejects(leaving([front]).back(), /app_not_left/)
+    await assert.rejects(leaving([home]).back(), /app_not_back_in_front/)
+  })
+})

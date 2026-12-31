@@ -144,6 +144,7 @@ there, as a real GPS does.
 | The phone at a place          | `await phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
 | A photo from the library      | `await phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
 | A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                            |
+| An Android permission held    | `await phone.hasPermission('android.permission.CAMERA')`                                                  |
 | A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed          |
 | A partner page                | `await phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
 | What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                                |
@@ -161,6 +162,8 @@ there, as a real GPS does.
 - The element tree does not know about the keyboard: it calls a covered button visible, and a tap on it
   lands on a key. Scroll with `screen.swipe('up')` first, and leave the keyboard open as a person does.
   A button that stays covered is a fault in the app. `KeyboardScroll` fixes it.
+- Android's keyboard app can take a request and draw nothing. Every further tap on the field is then
+  dropped. `scrollAboveKeyboard()` leaves the app and comes back with `phone.returnToApp()`.
 
 ## Compare the screen with an approved picture
 

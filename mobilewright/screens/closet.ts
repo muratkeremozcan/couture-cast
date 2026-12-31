@@ -9,3 +9,10 @@ export async function expectInCloset(screen: Screen, garmentId: string | undefin
   await card.scrollIntoViewIfNeeded({ maxSwipes: 8 })
   await expect(card).toBeVisible()
 }
+
+/** Opens the More menu of the closet. Its rows are Closet setup and Silhouette. */
+export async function openClosetMenu(screen: Screen) {
+  await screen.getByTestId('closet-more-menu').tap()
+  await expect(screen.getByTestId('closet-more-setup')).toBeVisible()
+  await expect(screen.getByTestId('closet-more-silhouette')).toBeVisible()
+}

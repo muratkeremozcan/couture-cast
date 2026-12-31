@@ -1,0 +1,118 @@
+{
+  "tests/wardrobe/garment-delete-flow.spec.ts": {
+    "assertions": [
+      "A dress of the test's own is active in the database and in the API list before the delete",
+      "The closet card and the detail screen name the dress",
+      "Old: Undone shows and the dress card can be opened again. New: the database row is still active and the API still lists the dress",
+      "After the second delete Undo shows, the card is gone, and Undo leaves when its window ends",
+      "Old: the dress card is absent. New: the API is polled until it no longer lists the dress, the row is not active, and the seeded shoes remain in the API and in the closet"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The API answers the delete with success and keeps the garment",
+        "fails": "garment_delete_not_committed: the API still lists the dress, after the 30 second poll"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
+  },
+  "tests/wardrobe/garment-smart-tagging-flow.spec.ts": {
+    "assertions": [
+      "Old: a debug-only fixture picture. New: a known photo is chosen in the system picker and no garment exists before it is saved",
+      "The tag question opens after the save and closes without saving",
+      "The new garment, found by its id, waits for tags and cannot be opened",
+      "The suggestion is Top and Mild; Bottom, no type and Warm are each shown as chosen",
+      "The database holds bottom, no subtype, warm and ready for that id",
+      "Old: any garment card after a restart. New: the card with that id opens and reads Bottom, and the row is unchanged"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The API drops the category and the material from a tag save of the app",
+        "fails": "The tag question stays open after Save"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
+  },
+  "tests/onboarding/wardrobe-onboarding-flow.spec.ts": {
+    "assertions": [
+      "No onboarding row exists and the menu reads Closet setup before the start",
+      "The phone asks for the camera, and on iOS for the photos; Android 13 and later ask no photo question. New: on Android the phone says the app holds the camera, because the next step shows after a refusal too",
+      "The starter wardrobe leads to the silhouette step, and two taps move the height from 50 to 55 to 60",
+      "The setup finishes and returns to the closet, and the menu reads Closet setup: done",
+      "New: the database holds completed, complete, the starter wardrobe and height 60"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The API keeps the finished setup in progress",
+        "fails": "onboarding-complete-step is not visible"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
+  },
+  "tests/onboarding/wardrobe-onboarding-localization-flow.spec.ts": {
+    "assertions": [
+      "The closet title reads Closet before the change and Dolap after it",
+      "The menu rows read Dolap kurulumu and Silüet",
+      "The setup screen title and permission text are Turkish",
+      "The height, build and default tab labels and the My Form tab and guidance are Turkish, each inside its own element",
+      "The language is not set back, because every test has a new member and a cleared app"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The Turkish label of the default silhouette tab is changed in the app",
+        "fails": "Ayarlanabilir silüet is not visible in silhouette-tab-default"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
+  },
+  "tests/onboarding/wardrobe-onboarding-my-form-flow.spec.ts": {
+    "assertions": [
+      "The height and build sliders move from 50 to 55 and from 50 to 45",
+      "The library button is off until the guidance is confirmed",
+      "Old: a debug-only fixture picture. New: the picture is chosen in the system picker, and the ready state and the image show",
+      "The database holds my_form with a stored photo and both slider values",
+      "After Remove the ready state is gone, the sliders are back with their values, and the database holds the default mannequin without a photo"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The API answers the removal with the unchanged profile",
+        "fails": "silhouette-sliders is not visible after Remove"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
+  }
+}

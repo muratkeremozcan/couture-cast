@@ -65,6 +65,28 @@ const defaultProfile = {
   updatedAt: '2026-08-09T00:00:00.000Z',
 }
 
+/** A signed-in adult with the default silhouette. */
+function serveSilhouetteSettings() {
+  server.use(
+    http.get('*/api/v1/user/profile', () =>
+      HttpResponse.json({
+        user: {
+          id: 'user-1',
+          email: 'owner@synthetic.test',
+          displayName: null,
+          birthdate: '1990-01-01T00:00:00.000Z',
+          role: 'guardian',
+        },
+        linkedGuardians: [],
+        linkedTeens: [],
+      })
+    ),
+    http.get('*/api/v1/wardrobe/silhouette', () =>
+      HttpResponse.json({ data: defaultProfile })
+    )
+  )
+}
+
 describe('WardrobeSilhouetteScreen', () => {
   // Declared once and restored in `afterEach` (not inline at the end of each
   // test body) so a failing assertion mid-test still releases the resolver
@@ -97,24 +119,7 @@ describe('WardrobeSilhouetteScreen', () => {
     restoreAccessTokenResolver = setMobileAccessTokenResolver(() =>
       fakeAccessToken('user-1')
     )
-    server.use(
-      http.get('*/api/v1/user/profile', () =>
-        HttpResponse.json({
-          user: {
-            id: 'user-1',
-            email: 'owner@synthetic.test',
-            displayName: null,
-            birthdate: '1990-01-01T00:00:00.000Z',
-            role: 'guardian',
-          },
-          linkedGuardians: [],
-          linkedTeens: [],
-        })
-      ),
-      http.get('*/api/v1/wardrobe/silhouette', () =>
-        HttpResponse.json({ data: defaultProfile })
-      )
-    )
+    serveSilhouetteSettings()
 
     render(<WardrobeSilhouetteScreen />)
 
@@ -137,5 +142,22 @@ describe('WardrobeSilhouetteScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('Sign in to edit your silhouette.')).toBeInTheDocument()
     })
+  })
+
+  // On a 360 x 640 phone the My Form photo pushes Remove below the screen.
+  it('4.4-MOB-SIL-SCREEN-03 scrolls the editor, so the controls below a photo can be reached', async () => {
+    restoreAccessTokenResolver = setMobileAccessTokenResolver(() =>
+      fakeAccessToken('user-1')
+    )
+    serveSilhouetteSettings()
+
+    render(<WardrobeSilhouetteScreen />)
+
+    let node = (await screen.findByTestId('silhouette-editor')).parentElement
+    while (node && !/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) {
+      node = node.parentElement
+    }
+    expect(node).not.toBeNull()
+    expect(screen.getByTestId('wardrobe-silhouette-screen')).toContainElement(node)
   })
 })

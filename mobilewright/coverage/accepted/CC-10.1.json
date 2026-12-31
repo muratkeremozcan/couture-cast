@@ -39,6 +39,10 @@
       {
         "fault": "The row changes back to Wool after the last screen check",
         "fails": "The shoes read after the app has closed are not Cotton"
+      },
+      {
+        "fault": "The API drops the material from a tag save of the app",
+        "fails": "garment-detail-material reads Cotton where Wool is expected"
       }
     ],
     "burnIn": {

@@ -62,6 +62,9 @@ export async function scrollWhole(
   )
 }
 
+/** Taps on a field that open no keyboard before the app is left and opened again. */
+const KEYBOARD_TAPS = 5
+
 /**
  * Scrolls a form until an element is clear of its end, with the keyboard still open. The form has to
  * end above the keyboard first: the element tree knows nothing of the keyboard, so a covered element
@@ -69,7 +72,8 @@ export async function scrollWhole(
  *
  * React Native sometimes takes a drag for a tap, and a tap on the form closes the keyboard. A phone
  * that has just booted can also leave it closed. Pass the field the member types in as `focused`, and
- * a tap on it opens the keyboard again.
+ * a tap on it opens the keyboard again. The keyboard app can also take the request and draw nothing.
+ * Android then drops every further tap, so after a few the app is left and opened again.
  */
 export async function scrollAboveKeyboard(
   { screen, recurse, platform, phone }: ScreenContext & { phone: Phone },
@@ -87,10 +91,21 @@ export async function scrollAboveKeyboard(
   }
   // The simulator types through a hardware keyboard, so iOS has nothing to clear.
   const keyboard = platform !== 'ios'
-  /** Taps the field again when the keyboard has closed, and says whether it did. */
+  let taps = 0
+  /** Opens the keyboard again when it has closed, and says whether it had. */
   const reopened = async () => {
-    if (!focused || (await phone.keyboardTop()) !== undefined) return false
-    await focused.tap()
+    if (!focused) return false
+    if ((await phone.keyboardTop()) !== undefined) {
+      taps = 0
+      return false
+    }
+    if (taps < KEYBOARD_TAPS) {
+      await focused.tap()
+      taps += 1
+    } else {
+      await phone.returnToApp()
+      taps = 0
+    }
     return true
   }
   if (keyboard)

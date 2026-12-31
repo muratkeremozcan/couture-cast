@@ -227,6 +227,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 137](#step-137-pictures-of-the-smallest-phone) records CC-10.7, twelve approved pictures and the largest text on the smallest phone.
 - [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 139](#step-139-navigation-today-and-localization-specs) records CC-10.9, the tabs, Today, Turkish and widget links on the standalone app.
+- [Step 140](#step-140-closet-and-onboarding-specs) records CC-10.10, deleting, tagging and setting up the closet on the standalone app.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
   Members check imported pieces before any of them enters the closet.
 - [Step 127](#step-127-style-my-closet-from-a-plain-request) records CC-9.1, done in PR #366.
@@ -19143,32 +19144,129 @@ Tests that cover this step:
 - [today.test.mjs](../../mobilewright/screens/today.test.mjs) covers comfort notes that are drawn a
   moment after the press.
 
+## Step 140: Closet and onboarding specs
+
+User/business impact:
+
+A member's closet stays correct on the built app. A deleted piece comes back with Undo and leaves for
+good the second time, corrected tags survive a restart, and the setup and My Form work with the
+phone's own questions and photo picker.
+
+Key takeaways:
+
+- Ask the server whether a delete happened. The closet hides a piece before the request is sent, so
+  the screen looks the same when the server ignores it.
+- Find the record the test created by its id. The old tagging flow accepted any garment.
+- Android 13 and later give no photo question, because the system picker needs no permission. iOS
+  asks for both.
+- Use a real library photo in place of a debug-only picture button. The release app has none.
+- Plant a fault where only the app reaches it. A broken tag endpoint also broke the seed, and every
+  test failed in setup.
+- Ask the phone what it granted. The setup moves on after a refused camera, so the next step proves
+  nothing.
+- Read the device log before blaming a flaky keyboard. The keyboard app took the request and drew
+  nothing, Android dropped every later tap, and only leaving the app and coming back showed it.
+- Try a screen on the smallest phone. My Form's Remove button was below a screen that did not scroll.
+
+Story/Task mapping:
+
+Story CC-10.10.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.10.
+
+Sequence to follow:
+
+1. Read "Use the phone around the app" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `garment-delete-flow.spec.ts` in `mobilewright/tests/wardrobe/`.
+3. Read the three specs in `mobilewright/tests/onboarding/`.
+4. Compare each list in `mobilewright/coverage/accepted/CC-10.10.json` with its Maestro flow.
+5. Run `node mobilewright/run.mjs <emulator> <apk> <sha256> onboarding wardrobe`.
+
+Task owner map:
+
+- The More menu of the closet: [closet.ts](../../mobilewright/screens/closet.ts).
+- The acceptance records: [CC-10.10.json](../../mobilewright/coverage/accepted/CC-10.10.json).
+
+Tests that cover this step:
+
+- [garment-delete-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-delete-flow.spec.ts) covers
+  Undo and a delete the server confirms.
+- [garment-smart-tagging-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-smart-tagging-flow.spec.ts)
+  covers corrected tags before and after a restart.
+- [garment-detail-tag-edit-flow.spec.ts](../../mobilewright/tests/wardrobe/garment-detail-tag-edit-flow.spec.ts)
+  covers a tag edit and its database row.
+- [wardrobe-onboarding-flow.spec.ts](../../mobilewright/tests/onboarding/wardrobe-onboarding-flow.spec.ts)
+  covers the whole setup with camera and photo access.
+- [wardrobe-onboarding-localization-flow.spec.ts](../../mobilewright/tests/onboarding/wardrobe-onboarding-localization-flow.spec.ts)
+  covers setup and silhouette in Turkish.
+- [wardrobe-onboarding-my-form-flow.spec.ts](../../mobilewright/tests/onboarding/wardrobe-onboarding-my-form-flow.spec.ts)
+  covers adding and removing a My Form photo.
+- [wardrobe-silhouette-screen.test.tsx](../../apps/mobile/src/features/wardrobe/wardrobe-silhouette-screen.test.tsx)
+  covers that the Silhouette screen scrolls.
+- [scroll.test.mjs](../../mobilewright/support/actions/scroll.test.mjs) and
+  [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) cover a keyboard that taps cannot
+  open.
+
 ## Step 141: Capsule and closet styling specs
 
-Story CC-10.11 checks the pieces a member saves in the standalone app.
+User/business impact:
 
-- [Create a capsule](../../mobilewright/tests/capsules/garment-capsule-create-flow.spec.ts).
-  Select two pieces by ID with the Android keyboard open. Move the first below the second,
-  save, and reopen the capsule.
-  Compare both numbered rows with the exact persisted name and order. Delete that capsule.
-- [Repair a capsule](../../mobilewright/tests/capsules/garment-capsule-repair-flow.spec.ts).
-  Keep the join to an unavailable garment so the library reports one missing piece.
-  Require the repair message, save a replacement, and verify the ready pair and favorite.
-- [Localize the builder](../../mobilewright/tests/capsules/garment-capsule-localization-flow.spec.ts).
-  Check the Turkish title, the complete count and the empty-name validation. Restore English
-  in the member profile.
-- [Style the closet](../../mobilewright/tests/looks/style-my-closet.spec.ts).
-  Capture a top, submit a plain request, save the recommendation and open it from View.
-  Check the source on the detail screen and match the stored top to the captured garment ID.
-  Leave shoes to the catalog and check that the example chip fits within the detail margins.
+A member's capsule keeps the pieces and the order they chose, and a look styled from the closet names
+the garment they captured. The builder takes the first tap on a garment while the keyboard is open, and
+long chips on a saved look stay on the screen.
 
-The saved-look detail limits each chip to its column width and wraps the label. See the
-[Pixel 6](../test-artifacts/cc-10-11-saved-look/pixel-6-after.png) and
-[small phone](../test-artifacts/cc-10-11-saved-look/small-phone-after.png) at 200% text in German.
+Key takeaways:
 
-Use the named actions and merged fixtures in the [Mobilewright kit](../../mobilewright/README.md).
-The [acceptance ledger](../../mobilewright/coverage/accepted/CC-10.11.json) records the assertions,
-planted faults and hosted burn-in counts.
+- Compare the saved order and the garment ID with the database. A list that only looks right passes
+  with the wrong piece in it.
+- Leave the keyboard open while selecting. Hiding it first had masked a scroll view that swallowed the
+  first tap.
+- Wait for a modal to leave by its container. A field inside its scroll view can be off screen while
+  the modal is still open.
+- Answer a native dialog through `screen.waitForEvent('dialog')`. Its button shares its text with the
+  buttons behind it.
+- Poll a boolean with `recurse`. A value of `undefined` counts as no result.
+
+Story/Task mapping:
+
+Story CC-10.11.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.11.
+
+Sequence to follow:
+
+1. Read `garment-capsule-create-flow.spec.ts`, then the repair and localization specs in
+   `mobilewright/tests/capsules/`.
+2. Read `mobilewright/tests/looks/style-my-closet.spec.ts`.
+3. Compare each list in `mobilewright/coverage/accepted/CC-10.11.json` with its Maestro flow.
+4. Look at the [Pixel 6](../test-artifacts/cc-10-11-saved-look/pixel-6-after.png) and
+   [small phone](../test-artifacts/cc-10-11-saved-look/small-phone-after.png) pictures of the saved
+   look at 200% text in German.
+
+Task owner map:
+
+- Capsule and Style screens: [capsules.ts](../../mobilewright/screens/capsules.ts) and
+  [style-closet.ts](../../mobilewright/screens/style-closet.ts).
+- The builder's scroll view:
+  [capsule-builder-modal.tsx](../../apps/mobile/components/wardrobe/capsule-builder-modal.tsx).
+- The saved look chips:
+  [saved-look-detail.tsx](../../apps/mobile/src/features/looks/saved-look-detail.tsx).
+- The acceptance records: [CC-10.11.json](../../mobilewright/coverage/accepted/CC-10.11.json).
+
+Tests that cover this step:
+
+- [garment-capsule-create-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-create-flow.spec.ts)
+  covers selection with the keyboard open, reorder, save, reopen and delete.
+- [garment-capsule-repair-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-repair-flow.spec.ts)
+  covers replacing an unavailable garment and the favorite.
+- [garment-capsule-localization-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-localization-flow.spec.ts)
+  covers the builder in Turkish.
+- [style-my-closet.spec.ts](../../mobilewright/tests/looks/style-my-closet.spec.ts) covers a saved
+  look that holds the captured top, and the chip that fits its margins.
 
 ## Step 145: Mobilewright as the pull request gate
 

@@ -21,6 +21,7 @@ This is the resume point for the Mobilewright migration. Read it after the
 | CC-10.7 small phone pictures              | `test/mobilewright-visual`          | 400           | merged     | Pictures 12 of 12 on 12 emulators                                   |
 | Hosted flakes                             | `fix/mobilewright-*`                | 401, 403      | merged     | Each cause reproduced, no test retries                              |
 | CC-10.15 pull request gate                | `ci/mobilewright-pr-gate`           | 404           | merged     | Planted sign-in and saving bugs (405, 406) each turned the gate red |
+| CC-10.9 navigation, Today, localization   | `test/mobilewright-navigation`      | 408           | merged     | Hosted 10x run 53008960971                                          |
 
 An earlier round of CC-10.1 passed 9 of 10. The seed drew a random community group until it got the
 right one, and one member in 4,096 never did. The seed now chooses the group before signup.
