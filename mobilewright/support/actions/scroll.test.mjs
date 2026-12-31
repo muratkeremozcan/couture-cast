@@ -2,8 +2,9 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-134-permissions-location-photos-and-links-on-a-real-phone-screen
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { expect } from '@mobilewright/test'
 import { Screen } from '@mobilewright/core'
-import { scrollAboveKeyboard, scrollWhole } from './scroll.ts'
+import { scrollAboveKeyboard, scrollDownTo, scrollWhole } from './scroll.ts'
 
 const WIDTH = 1080
 const KEYBOARD_TOP = 1517
@@ -223,5 +224,73 @@ describe('scrolling a page to a whole element', () => {
   test('fails when the element never comes', async () => {
     const { scroll } = page({ scrolled: 0, top: 9000 })
     await assert.rejects(scroll(), /did not reach the whole element/)
+  })
+})
+
+/**
+ * Today with the outfit's details open. The button at the top of the card is drawn only once the
+ * outfit is ready, here after some looks at the screen, and by then it may be above the page.
+ */
+function lateButton({ drawnAfter }) {
+  const state = { scrolled: 0, reads: 0 }
+  const node = (identifier, y, height) => ({
+    type: 'View',
+    identifier,
+    isVisible: true,
+    isEnabled: true,
+    bounds: { x: 0, y, width: WIDTH, height },
+    children: [],
+  })
+  /** The part of an element the page shows, or nothing. */
+  const shown = (identifier, at, size) => {
+    const top = Math.max(HEADER, at - state.scrolled)
+    const end = Math.min(2190, at - state.scrolled + size)
+    return end > top ? [node(identifier, top, end - top)] : []
+  }
+  const driver = {
+    getViewHierarchy() {
+      state.reads += 1
+      return Promise.resolve([
+        node('page', HEADER, 1915),
+        ...shown('card', 2300, 1400),
+        ...(state.reads > drawnAfter ? shown('button', 2320, 120) : []),
+      ])
+    },
+    getScreenSize: () => Promise.resolve({ width: WIDTH, height: 2400 }),
+    swipe(direction, { distance }) {
+      state.scrolled += direction === 'up' ? distance : -distance
+      return Promise.resolve()
+    },
+  }
+  const screen = new Screen(driver, { timeout: 100 })
+  const device = { screen, screenSize: () => driver.getScreenSize() }
+  return { screen, device }
+}
+
+/** Polls long enough for a page that has to come back. */
+async function patient(command, predicate, { error }) {
+  for (let turn = 0; turn < 40; turn++) {
+    const value = await command()
+    if (predicate(value)) return value
+  }
+  throw new Error(error)
+}
+
+describe('scrolling down to a button that is drawn late', () => {
+  const find = ({ screen, device }, options) =>
+    scrollDownTo(device, patient, screen.getByTestId('button'), options)
+  const holder = (screen) => ({
+    holder: screen.getByTestId('card'),
+    page: screen.getByTestId('page'),
+  })
+
+  test('passes it for good when nothing says where it is', async () => {
+    await assert.rejects(find(lateButton({ drawnAfter: 40 })), /did not reach/)
+  })
+
+  test('comes back to it once its card has gone past the top of the page', async () => {
+    const app = lateButton({ drawnAfter: 12 })
+    await find(app, holder(app.screen))
+    await expect(app.screen.getByTestId('button')).toBeVisible()
   })
 })

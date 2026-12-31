@@ -156,7 +156,10 @@ export async function openOutfitCard(app) {
   // The opener is part of the details, which stay open once a member opened them.
   const opener = id('outfit-share-card-open')
   if (!(await opener.exists())) await details.tap()
-  await scrollDownTo(app.device, poll, opener)
+  await scrollDownTo(app.device, poll, opener, {
+    holder: id('outfit-recommendation-details'),
+    page: id('hero-experience-scrollview'),
+  })
   await expect(opener).toHaveCount(1)
   await expect(id('share-card-title')).not.toBeVisible()
   await opener.tap()
