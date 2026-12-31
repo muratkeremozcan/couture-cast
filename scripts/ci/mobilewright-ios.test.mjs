@@ -13,6 +13,7 @@ import {
   BOOT_TIMEOUT_MS,
   DRIVER_AGENT,
   HOST_LOAD_POLICY,
+  QUIET_PASS_MS,
   INSTALL_CLIENT_TIMEOUT_MS,
 } from './native-ios-host-load.mjs'
 import {
@@ -167,7 +168,7 @@ test('the step that runs the specs has a cap that holds every limit inside it', 
     launcher +
     BOOT_TIMEOUT_MS +
     INSTALL_CLIENT_TIMEOUT_MS +
-    2 * HOST_LOAD_POLICY.maxWaitSeconds * 1000 +
+    2 * (QUIET_PASS_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000) +
     agent +
     Number(step.env.MW_RUN_TIMEOUT_MS)
   assert.ok(step['timeout-minutes'] * 60_000 > budget, `${budget / 60_000} minutes`)
