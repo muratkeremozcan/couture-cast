@@ -8,6 +8,7 @@ import {
 import { CLOSET_IMPORT_KEY_PREFIX } from '../../../scripts/lib/mobile-e2e-flow-state.mjs'
 import type { Backend } from '../../fixtures/backend'
 import type { Member } from '../../fixtures/member'
+import { expectInCloset } from '../../screens/closet'
 import { openTab } from '../../support/actions/navigation'
 import { expect, log, test } from '../../support/merged-fixtures'
 import {
@@ -41,13 +42,6 @@ const addedGarments = (backend: Backend, member: Member) =>
       },
     })
   )
-
-/** The closet shows the card of this garment. */
-async function expectInCloset(screen: Screen, garmentId: string | undefined) {
-  const card = screen.getByTestId(`garment-card-${garmentId}`)
-  await card.scrollIntoViewIfNeeded({ maxSwipes: 8 })
-  await expect(card).toBeVisible()
-}
 
 /** Opens the capture sheet and the review of the pieces to import. */
 async function openImportReview(screen: Screen) {

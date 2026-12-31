@@ -71,6 +71,8 @@ export function failureEvidence({ directory, stage, error, deviceLog }) {
       section('screen at failure', screen),
       section('element tree at failure', text || 'no element tree')
     )
+    const launch = decoded(attached(test, 'launch-at-failure'))
+    if (launch) parts.push(section('launch at failure', launch))
   }
   if (!failed.length) parts.push('no failed test in the report')
   parts.push(section('device at failure', deviceLog || 'no device log'))

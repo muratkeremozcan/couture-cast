@@ -10,8 +10,10 @@ export async function openShoes(screen: Screen, shoesId: string, material: Mater
   const id = (name: string) => screen.getByTestId(name)
   await openTab(screen, 'wardrobe')
   const card = id(`garment-open-${shoesId}`)
-  await card.scrollIntoViewIfNeeded({ maxSwipes: 8 })
+  // The pieces load after the screen, and a swipe at a piece that is not there yet moves the closet
+  // under the tap.
   await expect(card).toHaveCount(1)
+  await card.scrollIntoViewIfNeeded({ maxSwipes: 8 })
   await expect(card).toHaveText(/\bshoes\b/i)
   await card.tap()
   await expect(id('garment-detail')).toBeVisible()

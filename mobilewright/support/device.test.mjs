@@ -1,3 +1,4 @@
+import { Device } from '@mobilewright/core'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -265,5 +266,57 @@ describe('a simulator of its own', () => {
     const device = open()
     device.close()
     assert.deepEqual(calls.at(-1)[2], ['simctl', 'delete', UDID])
+  })
+})
+
+describe('how long a launched app may take to reach the front', () => {
+  /** What the iOS project of the config passes to Mobilewright's device. */
+  async function iosUse() {
+    // The config refuses to load without a run.
+    const run = {
+      CC68_HARNESS_DIR: '/run/mobilewright/private-limits',
+      MW_DEVICE: 'limits',
+      MW_TARGET: 'ios',
+    }
+    const before = { ...process.env }
+    Object.assign(process.env, run)
+    const { default: config } = await import('../mobilewright.config.ts')
+    for (const name of Object.keys(run))
+      if (name in before) process.env[name] = before[name]
+      else delete process.env[name]
+    const ios = config.projects.find(({ name }) => name === 'ios')
+    return { ...config.use, ...ios.use, testTimeout: config.timeout }
+  }
+
+  /** Mobilewright's own launch, on a Mac so busy that each look at the screen takes 15 seconds. */
+  async function launch(t, frontAfterMs) {
+    const { appLaunchTimeout } = await iosUse()
+    t.mock.timers.enable({ apis: ['Date'] })
+    const launched = Date.now()
+    const device = new Device(
+      {
+        launchApp: () => Promise.resolve(),
+        getForegroundApp: async () => {
+          t.mock.timers.tick(15_000)
+          const front = Date.now() - launched >= frontAfterMs
+          return { bundleId: front ? bundle : 'com.apple.springboard' }
+        },
+      },
+      { appLaunchTimeout }
+    )
+    return device.launchApp(bundle)
+  }
+
+  test('is long enough for a first launch on a hosted Mac', async (t) => {
+    await launch(t, 90_000)
+  })
+
+  test('still ends, and leaves the test time to report it', async (t) => {
+    await assert.rejects(
+      launch(t, Infinity),
+      /timed out waiting for .* to be in foreground/
+    )
+    const { appLaunchTimeout, testTimeout } = await iosUse()
+    assert.ok(appLaunchTimeout < testTimeout)
   })
 })
