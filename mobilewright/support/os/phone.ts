@@ -31,8 +31,8 @@ export interface Phone {
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
   readyBrowser: () => void
   /**
-   * Waits until a screen that another app has opened over this one takes touches. Its elements can be
-   * in the tree sooner. The helpers in `system-screens.ts` wait before each tap. iOS needs no wait.
+   * Waits until a screen that another app has opened over this one takes touches and stands still. The
+   * helpers in `system-screens.ts` wait before they read what they tap. iOS needs no wait.
    */
   waitForTouch: () => Promise<void>
   /**

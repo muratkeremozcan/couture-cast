@@ -46,20 +46,29 @@ const androidQuestion = () => [
 ]
 const picker = () => [node('Image', 'Photo A'), node('Image', 'Photo B')]
 
+/** How far a question moves down when the keyboard under it is gone. */
+const KEYBOARD_SHIFT = 45
+
 /**
  * A phone that shows `first`, and one of `next` after a tap on its key. Lists the taps. As on Android,
- * a screen is in the tree before it takes touches, and an early tap goes to the app below.
+ * an early tap goes to the app below, and a screen that opens over the keyboard moves once it is gone.
  */
 function phone(first, next = {}) {
   const taps = []
   let nodes = first
   let ready = false
   const flatten = (list) => list.flatMap((entry) => [entry, ...flatten(entry.children)])
+  const shifted = (list) =>
+    list.map((entry) => ({
+      ...entry,
+      bounds: { ...entry.bounds, y: entry.bounds.y + (ready ? KEYBOARD_SHIFT : 0) },
+      children: shifted(entry.children),
+    }))
   const driver = {
-    getViewHierarchy: () => Promise.resolve(nodes),
+    getViewHierarchy: () => Promise.resolve(shifted(nodes)),
     getScreenSize: () => Promise.resolve({ width: 400, height: 100_000 }),
     tap: (x, y) => {
-      const hit = flatten(nodes).findLast(
+      const hit = flatten(shifted(nodes)).findLast(
         ({ bounds }) => y >= bounds.y && y <= bounds.y + bounds.height
       )
       taps.push(ready ? hit?.label : 'the app below')

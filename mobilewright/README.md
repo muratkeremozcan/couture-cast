@@ -121,9 +121,10 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
-the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
-yourself before you tap another screen of the phone.
+A tap on another app's screen can miss without an error. Until a new window has drawn its first frame,
+the tap goes to the app below. When the window opens while the keyboard closes, it sits higher first and
+moves down once the keyboard is gone. These helpers call `phone.waitForTouch()`, and then read the
+screen they tap. Do the same before you tap another screen of the phone.
 
 On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
 waits until they can hear it, and `expectAfterPosition` reports the position again until the result is

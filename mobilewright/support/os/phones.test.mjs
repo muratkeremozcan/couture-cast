@@ -409,6 +409,18 @@ describe('a screen that opens over the app', () => {
     assert.equal(left, 1)
   })
 
+  test('waits for the keyboard to go, because the screen moves then', async () => {
+    const keyboard = { InputMethod: '[0,1517][1080,2400]' }
+    const question = { [QUESTION]: '[0,0][1080,2400]' }
+    const open = input(QUESTION, { ...keyboard, ...question, ...app })
+    const hidden = open.replace(
+      /(InputMethod, .*inputConfig=)0x0/,
+      '$1NOT_VISIBLE | NOT_FOCUSABLE'
+    )
+    assert.equal(await wait(open, open, hidden, input(undefined, app)), 1)
+    await assert.rejects(wait(open), /takes_no_touches/)
+  })
+
   test('fails when its window never takes touches', async () => {
     const never = input(QUESTION, { [QUESTION]: '<empty>', ...app })
     await assert.rejects(wait(never), /takes_no_touches/)
