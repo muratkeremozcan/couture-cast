@@ -24,5 +24,29 @@
       "emulators": 13,
       "runs": [52771205308, 52775175888, 52778674663]
     }
+  },
+  "tests/location/location-use-my-location.spec.ts": {
+    "assertions": [
+      "A refused permission shows the message, keeps the search and sends no lookup",
+      "After an allowed permission the city near the phone is offered",
+      "The saved place is primary in the app and is the only one in the database, Home in Chicago, Illinois",
+      "The provider got only a rounded position"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The second permission question is refused too",
+        "fails": "No place is offered after the permission question"
+      },
+      {
+        "fault": "The phone is in Springfield",
+        "fails": "location-search-option-0 reads Springfield where Chicago is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52942561513]
+    }
   }
 }
