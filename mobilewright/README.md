@@ -195,9 +195,10 @@ removes them and leaves runs that are still going alone.
 
 ## Run the share card specs
 
-They are a project of their own, so the usual run leaves them out. The emulator needs root, which a
-`google_apis` image has and a Play image has not: only root can read the cache of a Release app. The
-last spec sends a card to a small test app, built with Gradle from
+They are a project of their own, so a local run leaves them out unless you ask. CI gives them their
+own emulator, as it does the visual specs. The emulator needs root, which a `google_apis` image has
+and a Play image has not: only root can read the cache of a Release app. The last spec sends a card to
+a small test app, built with Gradle from
 `apps/mobile/modules/share-card-native-share/android/test-receiver`.
 
 ```sh
@@ -235,11 +236,11 @@ node mobilewright/native/prove-debug-client.mjs emulator-5576 <debug apk> <recei
 The `Mobilewright` workflow runs on pull requests that change this folder, every night on main, or by
 hand. No job may run longer than 20 minutes, and retries are off.
 
-| Change in the pull request    | What runs                                                               |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators         |
-| Anything else specs depend on | The whole suite once, on six emulators, and the visual specs on another |
-| Only Markdown                 | Nothing                                                                 |
+| Change in the pull request    | What runs                                                             |
+| ----------------------------- | --------------------------------------------------------------------- |
+| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators       |
+| Anything else specs depend on | The whole suite once: six emulators, one for visual and one for share |
+| Only Markdown                 | Nothing                                                               |
 
 One run takes at most 20 emulators. A pull request that changes more than about 25 tests at once burns
 each of them in less often, and the names of the jobs say how often. When even one repeat of each does

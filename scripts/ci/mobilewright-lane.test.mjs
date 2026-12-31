@@ -11,6 +11,12 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import {
+  SHARE_RECEIVER_GRADLE_TASK,
+  SHARE_RECEIVER_PACKAGE,
+  SHARE_RECEIVER_PROJECT,
+} from '../lib/story69-share-sheet.mjs'
+import { GRADLE_WRITERS } from './cache-families.mjs'
+import {
   planProblems,
   postComment,
   readResults,
@@ -25,13 +31,13 @@ const workflow = parse(
 )
 const { paths } = workflow.on.pull_request
 
-/** Lists `count` Android and `visual` visual tests for every selection, repeats included. */
+/** Lists this many tests of each project for every selection, repeats included. */
 const listing =
-  (count, { visual = 0 } = {}) =>
+  (count, { visual = 0, share = 0 } = {}) =>
   (args) => {
     const repeats = Number(/--repeat-each=(\d+)/.exec(args.join(' '))?.[1] ?? 1)
     const project = args[0].slice('--project='.length)
-    const own = { android: count, visual }[project]
+    const own = { android: count, visual, share }[project]
     return Array.from({ length: own * repeats }, (_, index) => ({
       id: `${project}-${index}`,
       file: `area/${index % own}.spec.ts`,
@@ -72,6 +78,23 @@ describe('the plan', () => {
     ])
   })
 
+  test('runs share specs on a rooted API 36 Pixel that gets the receiver app', () => {
+    const [, share] = planGroups({}, listing(13, { share: 3 }))
+    assert.deepEqual(share.jobs, [
+      {
+        id: 'share-specs-1',
+        name: 'Share specs',
+        profile: 'pixel_6',
+        api: 36,
+        // Only root reads the cache of a Release app, and a Play image has none.
+        target: 'google_apis',
+        history: 'mobilewright-share',
+        receiver: true,
+        args: '--project=share\n--shard=1/1',
+      },
+    ])
+  })
+
   const burnIn = ['/tests/area/0\\.spec\\.ts$']
   for (const [title, wanted, list, expected] of [
     [
@@ -100,6 +123,22 @@ describe('the plan', () => {
       { burnIn, suite: false },
       listing(0, { visual: 1 }),
       [['Visual burn-in', 5, 5]],
+    ],
+    [
+      'a changed share spec on its own phones',
+      { burnIn, suite: false },
+      listing(0, { share: 3 }),
+      [['Share burn-in', 15, 5]],
+    ],
+    [
+      'the whole suite with every project that has a spec',
+      {},
+      listing(13, { visual: 1, share: 3 }),
+      [
+        ['Android specs', 13, 6],
+        ['Visual specs', 1, 1],
+        ['Share specs', 3, 1],
+      ],
     ],
     [
       'a chosen spec',
@@ -602,6 +641,12 @@ describe('the shard count', () => {
     assert.deepEqual(shardTiming(runs), { runs: 10, p95: 19, ok: false })
   })
 
+  test('counts the share phone too', () => {
+    const runs = nights(10)
+    runs[0].push({ name: 'Share specs', started_at: 0, completed_at: 19 * 60_000 })
+    assert.deepEqual(shardTiming(runs), { runs: 10, p95: 19, ok: false })
+  })
+
   test('a partial matrix cannot prove the slowest time, even after a rerun', () => {
     const partial = nights(9)
     const first = { ...partial[0][1], name: 'Android specs, shard 1 of 6' }
@@ -712,6 +757,65 @@ describe('the workflow', () => {
       install.env.SDK_PACKAGES,
       `system-images;android-${boot.with['api-level']};${boot.with.target};${boot.with.arch} build-tools;36.0.0`
     )
+  })
+
+  const SHARE_ONLY = '${{ matrix.job.receiver }}'
+  const at = (wanted) => device.steps.findIndex(wanted)
+  const specsStep = () => at((step) => step.with?.script === 'bash mobilewright/ci.sh')
+
+  test('builds the receiver app, through the retry, before the share specs', () => {
+    const build = at((step) => step.run?.includes(SHARE_RECEIVER_GRADLE_TASK))
+    assert.ok(build >= 0 && build < specsStep(), 'a receiver build before the specs')
+    const step = device.steps[build]
+    assert.equal(step.if, SHARE_ONLY)
+    // The spec installs the file Gradle leaves there, so a failed build has to stop the job.
+    assert.equal(step['continue-on-error'], undefined)
+    assert.equal(
+      step.run.replace(/\\\n\s*/g, '').trim(),
+      'node scripts/ci/gradle-resolution-retry.mjs -- ' +
+        `gradle -p ${SHARE_RECEIVER_PROJECT} ${SHARE_RECEIVER_GRADLE_TASK} ` +
+        '--no-daemon --console=plain'
+    )
+    const sdk = at(
+      ({ run }) =>
+        run ===
+        "bash scripts/ci/android-sdk-install.sh 'platforms;android-36' 'build-tools;35.0.0'"
+    )
+    assert.ok(sdk >= 0 && sdk < build, 'the SDK packages before the build')
+    assert.equal(device.steps[sdk].if, SHARE_ONLY)
+  })
+
+  test("reads the Gradle cache that the unit-test projects' writer saves", () => {
+    const writer = GRADLE_WRITERS.find(({ job }) => job === 'robolectric-gradle')
+    const writerJob = parse(fs.readFileSync(path.join(root, writer.file), 'utf8')).jobs[
+      writer.job
+    ]
+    const [theirs] = uses(writerJob, 'gradle/actions/setup-gradle')
+    const [gradle, ...others] = uses(device, 'gradle/actions/setup-gradle')
+    assert.deepEqual(others, [])
+    assert.equal(gradle.if, SHARE_ONLY)
+    assert.deepEqual(gradle.with, {
+      'gradle-version': theirs.with['gradle-version'],
+      'cache-read-only': true,
+    })
+    assert.deepEqual(gradle.env, writerJob.env)
+    assert.ok(device.steps.indexOf(gradle) < specsStep())
+  })
+
+  test('wakes for a change to what only the share specs read', () => {
+    const receiver = 'apps/mobile/modules/share-card-native-share/android'
+    for (const file of [
+      `${SHARE_RECEIVER_PROJECT}/settings.gradle`,
+      `${SHARE_RECEIVER_PROJECT}/build.gradle`,
+      `${receiver}/test-receiver/build.gradle`,
+      `${receiver}/test-receiver/src/main/java/${SHARE_RECEIVER_PACKAGE.replaceAll('.', '/')}/ShareCardTestReceiverActivity.kt`,
+      'scripts/lib/story69-share-sheet.mjs',
+      'scripts/lib/share-card-cache.mjs',
+      'scripts/lib/story68-prepared-card.mjs',
+    ]) {
+      assert.ok(fs.existsSync(path.join(root, file)), file)
+      assert.ok(needsSuite([file], paths), `${file} must run the suite`)
+    }
   })
 
   test('balances every emulator job by duration, right before its tests', () => {
