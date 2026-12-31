@@ -14,7 +14,15 @@
         "fault": "The builder scroll view dismisses the open keyboard and swallows the first garment tap",
         "fails": "The first garment is still unchecked"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53052085444
+      ]
+    }
   },
   "tests/capsules/garment-capsule-localization-flow.spec.ts": {
     "assertions": [
@@ -26,7 +34,15 @@
         "fault": "The selection count under Parçalar is in English",
         "fails": "The complete Turkish garment selection count is missing"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53052085444
+      ]
+    }
   },
   "tests/capsules/garment-capsule-repair-flow.spec.ts": {
     "assertions": [
@@ -39,7 +55,15 @@
         "fault": "The repair banner drops the removal and replacement instructions",
         "fails": "The exact repair guidance is missing"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53052085444
+      ]
+    }
   },
   "tests/looks/style-my-closet.spec.ts": {
     "assertions": [
@@ -57,6 +81,14 @@
         "fault": "The saved-detail chip can grow wider than its column",
         "fails": "The catalog example crosses the detail right margin on Pixel 6"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53052085444
+      ]
+    }
   }
 }
