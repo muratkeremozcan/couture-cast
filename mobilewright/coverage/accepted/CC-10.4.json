@@ -48,5 +48,56 @@
       "emulators": 10,
       "runs": [52942561513]
     }
+  },
+  "tests/links/deep-link-handling.spec.ts": {
+    "assertions": [
+      "Today shows no alert and no banner before the links",
+      "A link opens the alert with this member's alert id and text",
+      "An invalid link shows its banner and no alert",
+      "A link starts the closed app on the alert it names",
+      "The partner page opens in the in-app browser at the partner's host, and closing it returns to the look"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The link names an alert the member does not have",
+        "fails": "The focused alert is not visible"
+      },
+      {
+        "fault": "The link is never opened",
+        "fails": "The focused alert is not visible in the closed-app test"
+      },
+      {
+        "fault": "The test expects another partner host",
+        "fails": "The browser's address reads partner.couturecast.test"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52943102970]
+    }
+  },
+  "tests/wardrobe/garment-capture-flow.spec.ts": {
+    "assertions": [
+      "The system picker offers the known picture, and nothing is saved before Confirm",
+      "The portrait crop makes the preview taller and background removal is on",
+      "The one new garment is a 768x1024 PNG, marked as cropped and without its background",
+      "The downloaded image matches the known picture pixel by pixel",
+      "The import saves the three pieces that were kept and leaves the removed one out",
+      "A second import marks the first piece as a match, and Cancel adds nothing"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The photo library holds a different picture",
+        "fails": "The comparison reports 44.5% of the pixels differ"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [52943102970]
+    }
   }
 }
