@@ -9,7 +9,7 @@ const encode = (text) => Buffer.from(text).toString('base64')
 const step = (title, error, steps = []) => ({ title, error, steps })
 
 /** A run directory whose report holds one failed test with this element tree. */
-function failedRun(t, { tree, before = tree, picture = 'PNG' } = {}) {
+function failedRun(t, { tree, before = tree, picture = 'PNG', launch } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-evidence-'))
   t.after(() => fs.rmSync(directory, { recursive: true }))
   const error = {
@@ -29,6 +29,7 @@ function failedRun(t, { tree, before = tree, picture = 'PNG' } = {}) {
       picture && { name: 'screenshot-on-failure', body: encode(picture) },
       before && { name: 'view-tree-before-picture', body: encode(before) },
       tree && { name: 'view-tree-on-failure', body: encode(tree) },
+      launch && { name: 'launch-at-failure', body: encode(launch) },
     ].filter(Boolean),
   }
   const spec = (title, status, results) => ({
@@ -149,4 +150,14 @@ test('withdraws a log that holds something private, with its pictures', (t) => {
   })
   assert.deepEqual(fs.readdirSync(published).sort(), ['ios-11-1.png', 'ios-11.log'])
   withdrawPrivate(published, directory)
+})
+
+test('publishes what a failed launch left, redacted, and nothing for another failure', (t) => {
+  const launch = 'app process: not running\non screen:\nStaticText me@example.test'
+  const { text } = collect(failedRun(t, { launch }))
+  assert.match(
+    text,
+    /===== launch at failure =====\napp process: not running\non screen:\nStaticText \[redacted-email\]\n/
+  )
+  assert.doesNotMatch(collect(failedRun(t)).text, /launch at failure/)
 })

@@ -1,5 +1,6 @@
 import type { Device, Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
+import { launchApp } from '../launch.mjs'
 
 /** Opens a tab and waits for its screen. */
 export async function openTab(
@@ -26,7 +27,7 @@ export const SIGNED_IN_HOME_MS = 30_000
 
 /** Launches the app without animations and waits until its root is on screen. */
 export async function openApp(screen: Screen, device: Device, bundleId: string) {
-  await device.launchApp(bundleId)
+  await launchApp(device, bundleId)
   await device.applyDeviceSettings({ animations: 'off' })
   await expect(screen.getByTestId('app-root-mounted')).toBeVisible()
 }
