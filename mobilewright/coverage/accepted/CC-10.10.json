@@ -12,7 +12,15 @@
         "fault": "The API answers the delete with success and keeps the garment",
         "fails": "garment_delete_not_committed: the API still lists the dress, after the 30 second poll"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
   },
   "tests/wardrobe/garment-smart-tagging-flow.spec.ts": {
     "assertions": [
@@ -28,7 +36,15 @@
         "fault": "The API drops the category and the material from a tag save of the app",
         "fails": "The tag question stays open after Save"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
   },
   "tests/onboarding/wardrobe-onboarding-flow.spec.ts": {
     "assertions": [
@@ -43,7 +59,15 @@
         "fault": "The API keeps the finished setup in progress",
         "fails": "onboarding-complete-step is not visible"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
   },
   "tests/onboarding/wardrobe-onboarding-localization-flow.spec.ts": {
     "assertions": [
@@ -58,7 +82,15 @@
         "fault": "The Turkish label of the default silhouette tab is changed in the app",
         "fails": "Ayarlanabilir silüet is not visible in silhouette-tab-default"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
   },
   "tests/onboarding/wardrobe-onboarding-my-form-flow.spec.ts": {
     "assertions": [
@@ -73,6 +105,14 @@
         "fault": "The API answers the removal with the unchanged profile",
         "fails": "silhouette-sliders is not visible after Remove"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53037191427
+      ]
+    }
   }
 }
