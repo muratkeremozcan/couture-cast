@@ -8,6 +8,7 @@ import {
 } from '../../../scripts/lib/weather-provider-double-data.mjs'
 import { expectPrimaryPlace, openPlaces, savePlace } from '../../screens/locations'
 import { openTab, SIGNED_IN_HOME_MS } from '../../support/actions/navigation'
+import { fillFocused } from '../../support/actions/text'
 import { expect, log, test } from '../../support/merged-fixtures'
 import { weatherDouble } from '../../support/weather-double'
 
@@ -58,7 +59,7 @@ test(
     await expect(search).toBeVisible()
     // Android raises its keyboard with the focus, and a touch before that can land on a key.
     if (platform === 'android') await expect(search).toBeFocused()
-    await search.fill(query)
+    await fillFocused(search, query)
     await savePlace(
       { screen, recurse, phone, platform: platform! },
       {

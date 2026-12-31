@@ -17,6 +17,11 @@ export interface Phone {
    */
   setLocation: (position: Position) => Promise<void>
   /**
+   * Reports the position of `setLocation` once more. On a slow phone Android restarts Google Play
+   * services, and a position reported in that moment is lost.
+   */
+  reportLocation: () => void
+  /**
    * Allows the app to read the position, as a member does in Settings. For iOS only, which asks a
    * member once and never again. The app sees it at its next start.
    */
@@ -25,6 +30,11 @@ export interface Phone {
   addPhoto: (png: Buffer) => RegExp
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
   readyBrowser: () => void
+  /**
+   * Waits until a screen that another app has opened over this one takes touches. Its elements can be
+   * in the tree sooner. The helpers in `system-screens.ts` wait before each tap. iOS needs no wait.
+   */
+  waitForTouch: () => Promise<void>
   /**
    * Where the open software keyboard starts, in the element tree's own pixels. Undefined while it is
    * closed, and always on iOS, where the simulator types through a hardware keyboard.
@@ -45,15 +55,18 @@ const command =
     }).trim()
 
 export const test = base.extend<{ phone: Phone }>({
-  phone: async ({ device, platform }, use, testInfo) => {
+  phone: async ({ device, platform, bundleId }, use, testInfo) => {
     const undo: (() => unknown)[] = []
     const system =
       platform === 'ios'
         ? iosPhone(command('xcrun', 'simctl'), device, undo)
-        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo)
+        : androidPhone(command('adb', '-s', process.env.MW_TARGET ?? ''), undo, {
+            app: bundleId,
+          })
 
     await use({
       setLocation: (position) => system.setLocation(position),
+      reportLocation: () => system.reportLocation(),
       allowLocationInSettings: (bundleId) => system.allowLocationInSettings(bundleId),
       addPhoto(png) {
         const name = `cc-known-${randomUUID()}.png`
@@ -68,6 +81,7 @@ export const test = base.extend<{ phone: Phone }>({
         }
       },
       readyBrowser: () => system.readyBrowser(),
+      waitForTouch: () => system.waitForTouch(),
       keyboardTop: () => system.keyboardTop(),
     })
 

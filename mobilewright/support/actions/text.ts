@@ -46,17 +46,18 @@ export async function expectPrivately(
 }
 
 /**
- * Fills a field while another one may have the focus. `fill()` types into whatever has the focus, and
- * the focus moves a moment after its tap. On a slow phone the text went to the other field.
+ * Fills a field once it has the focus. `fill()` taps the field and types into whatever has the focus,
+ * which moves a moment after the tap. On a slow phone the text went to another field, or `fill()`
+ * failed with "no text field has focus".
  */
 export async function fillFocused(
   field: Locator,
   value: string,
-  { timeout }: { timeout?: number } = {}
+  { timeout, mask }: { timeout?: number; mask?: boolean } = {}
 ) {
   await field.tap()
   await expect(field).toBeFocused({ timeout })
-  await field.fill(value)
+  await field.fill(value, { mask })
 }
 
 /**
@@ -69,13 +70,13 @@ export async function fillPrivately(
   testId: string,
   value: string
 ) {
-  await context.screen.getByTestId(testId).fill(value, { mask: true })
+  await fillFocused(context.screen.getByTestId(testId), value, { mask: true })
   await expectPrivately(context, testId, value)
 }
 
 /**
- * Adds text after what the field holds now. Mobilewright's `fill()` replaces the text. Use plain
- * `fill()` for an empty field, because Android reports its placeholder as its text.
+ * Adds text after what the field holds now. Mobilewright's `fill()` replaces the text. Use
+ * `fillFocused()` for an empty field, because Android reports its placeholder as its text.
  */
 export async function appendText(
   field: Locator,
@@ -84,5 +85,5 @@ export async function appendText(
   text: string
 ) {
   expect(await fieldText(field, platform)).toBe(current)
-  await field.fill(current + text)
+  await fillFocused(field, current + text)
 }

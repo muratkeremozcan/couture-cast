@@ -1,7 +1,7 @@
 import type { Locator, Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
 import { scrollWhole } from '../support/actions/scroll'
-import type { ScreenContext } from '../support/actions/text'
+import { fillFocused, type ScreenContext } from '../support/actions/text'
 
 export const ADULT_BIRTHDATE = '1990-05-05'
 
@@ -16,7 +16,7 @@ export async function openPreviewGate(screen: Screen) {
 /** On the age gate: enters a birthdate and continues. */
 export async function submitBirthdate(screen: Screen, birthdate: string) {
   const id = (name: string) => screen.getByTestId(name)
-  await id('guest-preview-birthdate').fill(birthdate)
+  await fillFocused(id('guest-preview-birthdate'), birthdate)
   await id('guest-preview-gate-submit').tap()
 }
 
