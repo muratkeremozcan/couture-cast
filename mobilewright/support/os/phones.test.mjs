@@ -124,7 +124,9 @@ function fakeAndroid(
     [/^am clear-debug-app/, () => (state.debugApp = null)],
     [/^am force-stop/, () => ''],
   ]
-  const adb = (first, ...rest) => {
+  // Each answer comes later, as from a real phone, so a step that does not wait for it shows.
+  const adb = async (first, ...rest) => {
+    await new Promise(setImmediate)
     const command = first === 'shell' ? rest[0] : [first, ...rest].join(' ')
     if (fail(command)) throw new Error(`planted: ${command}`)
     if (first === 'push') return state.files.set(rest[1].split('/').at(-1), 0) && ''
@@ -178,8 +180,8 @@ async function use(steps, fail, options = {}) {
 
 const everything = async (phone) => {
   await phone.setLocation(CHICAGO)
-  phone.addPhoto('/host/a.png', 'a.png', new Date(0))
-  phone.readyBrowser()
+  await phone.addPhoto('/host/a.png', 'a.png', new Date(0))
+  await phone.readyBrowser()
 }
 
 describe('what a test changes on an Android phone', () => {
@@ -263,10 +265,9 @@ describe('what a test changes on an Android phone', () => {
   })
 
   test('reports the last position again, and none before there is one', async () => {
-    const { state } = await use((phone, state) => {
-      phone.reportLocation()
+    const { state } = await use(async (phone, state) => {
+      await phone.reportLocation()
       assert.deepEqual(state.providers, {})
-      return Promise.resolve()
     })
     assert.deepEqual(state, untouched)
     const { error, errors } = await use(async (phone, state) => {
@@ -274,7 +275,7 @@ describe('what a test changes on an Android phone', () => {
       await phone.setLocation(SPRINGFIELD)
       // Google Play services has restarted and heard neither of them.
       state.remembered = null
-      phone.reportLocation()
+      await phone.reportLocation()
       assert.equal(state.remembered, '39.7817,-89.6501')
     })
     assert.equal(error, undefined)
@@ -357,17 +358,17 @@ describe('what a test changes on an Android phone', () => {
 describe('where the Android keyboard starts', () => {
   const source = (frame, visible) =>
     `  InsetsSource id=3 type=ime frame=${frame} visibleFrame=${frame} visible=${visible} flags= sideHint=BOTTOM`
-  const top = (dump) => androidPhone(() => dump, []).keyboardTop()
+  const top = (dump) => androidPhone(async () => dump, []).keyboardTop()
   const bar =
     '  InsetsSource id=1 type=navigationBars frame=[0,2337][1080,2400] visible=true'
 
-  test('is the top of its own frame while it is open', () => {
-    assert.equal(top(`${bar}\n${source('[0,1517][1080,2400]', true)}`), 1517)
+  test('is the top of its own frame while it is open', async () => {
+    assert.equal(await top(`${bar}\n${source('[0,1517][1080,2400]', true)}`), 1517)
   })
 
-  test('is unknown while it is closed', () => {
-    assert.equal(top(`${source('[0,1517][1080,2400]', false)}\n${bar}`), undefined)
-    assert.equal(top(bar), undefined)
+  test('is unknown while it is closed', async () => {
+    assert.equal(await top(`${source('[0,1517][1080,2400]', false)}\n${bar}`), undefined)
+    assert.equal(await top(bar), undefined)
   })
 })
 
@@ -390,7 +391,7 @@ describe('a screen that opens over the app', () => {
   async function wait(...answers) {
     let clock = 0
     const phone = androidPhone(
-      () => (answers.length > 1 ? answers.shift() : answers[0]),
+      async () => (answers.length > 1 ? answers.shift() : answers[0]),
       [],
       { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
     )
@@ -434,7 +435,7 @@ describe('a screen that opens over the app', () => {
     let clock = 0
     // The command runs in a real shell, as on the phone, over a dump with no matching line.
     const phone = androidPhone(
-      (_shell, command) =>
+      async (_shell, command) =>
         execFileSync('sh', ['-c', `dumpsys() { :; }\n${command}`], { encoding: 'utf8' }),
       [],
       { app: APP, now: () => clock, pause: async (ms) => void (clock += ms) }
@@ -444,8 +445,8 @@ describe('a screen that opens over the app', () => {
 })
 
 describe('the name of a photo in the system picker', () => {
-  test('on Android, with and without the comma and the seconds', () => {
-    const name = androidPhone(fakeAndroid().adb, []).addPhoto(
+  test('on Android, with and without the comma and the seconds', async () => {
+    const name = await androidPhone(fakeAndroid().adb, []).addPhoto(
       '/a.png',
       'a.png',
       new Date(0)
@@ -456,10 +457,10 @@ describe('the name of a photo in the system picker', () => {
   })
 
   const ios = (taken) =>
-    iosPhone(() => '', { id: 'sim' }, []).addPhoto('/a.png', 'a', taken)
+    iosPhone(async () => '', { id: 'sim' }, []).addPhoto('/a.png', 'a', taken)
 
-  test('on iOS, with a one-digit day and with or without the year', () => {
-    const name = ios(new Date(2027, 0, 2, 9, 5))
+  test('on iOS, with a one-digit day and with or without the year', async () => {
+    const name = await ios(new Date(2027, 0, 2, 9, 5))
     for (const label of [
       'Photo, January 02, 9:05\u202fAM',
       'Photo, January 2, 9:05 AM',
@@ -478,12 +479,15 @@ describe('the name of a photo in the system picker', () => {
   })
 })
 
-test('a location allowed in the iOS settings is reset after the test', () => {
+test('a location allowed in the iOS settings is reset after the test', async () => {
   const calls = []
   const undo = []
-  const simctl = (...args) => calls.push(args.join(' '))
-  iosPhone(simctl, { id: 'sim' }, undo).allowLocationInSettings('app')
-  undo.forEach((step) => step())
+  const simctl = async (...args) => {
+    await new Promise(setImmediate)
+    calls.push(args.join(' '))
+  }
+  await iosPhone(simctl, { id: 'sim' }, undo).allowLocationInSettings('app')
+  assert.deepEqual(await attemptAll(undo), [])
   assert.deepEqual(calls, [
     'privacy sim grant location app',
     'privacy sim reset location app',

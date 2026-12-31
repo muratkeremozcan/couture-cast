@@ -77,7 +77,7 @@ export async function scrollAboveKeyboard(
     return y + height
   }
   const aboveKeyboard = async (locator: Locator) => {
-    const top = phone.keyboardTop()
+    const top = await phone.keyboardTop()
     return top !== undefined && (await endOf(locator)) <= top
   }
   // The simulator types through a hardware keyboard, so iOS has nothing to clear.

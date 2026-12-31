@@ -87,9 +87,11 @@ export async function connectNativeDevice(
     appLaunchTimeout: 30_000,
     deviceSettings: { animations: 'off' },
   })
-  const { sync } = android ? adbFor(target) : {}
+  const adb = android ? adbFor(target) : undefined
   const phone = android
-    ? androidPhone((...args) => sync(...args).toString(), [], { app: BUNDLE_ID })
+    ? androidPhone(async (...args) => (await adb(...args)).toString(), [], {
+        app: BUNDLE_ID,
+      })
     : { waitForTouch: async () => undefined }
   return {
     device,
