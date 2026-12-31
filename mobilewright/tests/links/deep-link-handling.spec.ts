@@ -94,7 +94,7 @@ test.describe('Links into and out of the app', () => {
     { tag: '@P1' },
     async ({ screen, platform, signIn, phone }) => {
       const id = (name: string) => screen.getByTestId(name)
-      phone.readyBrowser()
+      await phone.readyBrowser()
       await signIn()
       await id('tab-home').tap()
       await expect(id('outfit-recommendation-card')).toBeVisible({

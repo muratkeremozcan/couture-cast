@@ -9,22 +9,24 @@ import { DEVICE_PORTS } from '../ports.mjs'
  * at 12:00. Each command of the way back is added to `undo` before the first change, on its own, so one
  * failed step never holds back another.
  *
- * @param {(args: string[]) => string} adb
+ * @param {(args: string[]) => Promise<string>} adb
  * @param {{ serial: string, bundleId: string, apiPort: number, undo: (() => unknown)[] }} run
  */
-export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
-  const shell = (...args) => adb(['-s', serial, 'shell', ...args])
+export async function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
+  const shell = async (...args) => (await adb(['-s', serial, 'shell', ...args])).trim()
   /** One step for each command of a change. */
   const steps = (route, value) => {
     const plan = appearanceCommands(route, { device: serial, ...value }, [serial])
     if (!('commands' in plan)) throw new Error(plan.message)
-    return plan.commands.map((args) => () => {
-      const output = adb(args)
+    return plan.commands.map((args) => async () => {
+      const output = await adb(args)
       // `am` and `cmd` print some errors and still exit with 0.
       if (/^(Error|Exception)/m.test(output)) throw new Error(output.trim())
     })
   }
-  const change = (route, value) => steps(route, value).forEach((step) => step())
+  const change = async (route, value) => {
+    for (const step of steps(route, value)) await step()
+  }
   const reverse = (port) =>
     adb(['-s', serial, 'reverse', `tcp:${DEVICE_PORTS.api}`, `tcp:${port}`])
   /** @param {'light' | 'dark'} scheme */
@@ -34,14 +36,18 @@ export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
   const setEnlargedText = (enlarged) => change('/community-text', { enlarged })
 
   /** What the phone reports about itself. The status bar has no reading. */
-  const read = () => ({
-    night: shell('cmd', 'uimode', 'night').trim(),
-    size: shell('wm', 'size').trim().split(/\s/).at(-1),
-    fontScale: shell('settings', 'get', 'system', 'font_scale').trim(),
-    api: adb(['-s', serial, 'reverse', '--list']).match(
-      new RegExp(`tcp:${DEVICE_PORTS.api} tcp:(\\d+)`)
-    )?.[1],
-  })
+  const read = async () => {
+    const night = await shell('cmd', 'uimode', 'night')
+    const sizes = await shell('wm', 'size')
+    const fontScale = await shell('settings', 'get', 'system', 'font_scale')
+    const routes = await adb(['-s', serial, 'reverse', '--list'])
+    return {
+      night,
+      size: sizes.split(/\s/).at(-1),
+      fontScale,
+      api: routes.match(new RegExp(`tcp:${DEVICE_PORTS.api} tcp:(\\d+)`))?.[1],
+    }
+  }
   const normal = {
     night: 'Night mode: no',
     size: '720x1280',
@@ -49,15 +55,15 @@ export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
     api: String(apiPort),
   }
   undo.push(
-    () => {
-      const found = read()
+    async () => {
+      const found = await read()
       const wrong = Object.keys(normal).filter((key) => found[key] !== normal[key])
       if (wrong.length)
         throw new Error(wrong.map((key) => `${key} is ${found[key]}`).join(', '))
     },
     // The app keeps its language in its own data. The member, who has one too, is deleted.
-    () => {
-      if (shell('pm', 'clear', bundleId).trim() !== 'Success')
+    async () => {
+      if ((await shell('pm', 'clear', bundleId)) !== 'Success')
         throw new Error('app_data_not_cleared')
     },
     () => reverse(apiPort),
@@ -66,9 +72,9 @@ export function smallPhone(adb, { serial, bundleId, apiPort, undo }) {
     ...steps('/night', { mode: 'no' })
   )
 
-  setEnlargedText(false)
-  setTheme('light')
-  change('/status-bar', { demo: true })
+  await setEnlargedText(false)
+  await setTheme('light')
+  await change('/status-bar', { demo: true })
   return {
     setTheme,
     setEnlargedText,

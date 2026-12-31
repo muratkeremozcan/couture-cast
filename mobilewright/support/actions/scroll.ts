@@ -81,7 +81,7 @@ export async function scrollAboveKeyboard(
     return y + height
   }
   const aboveKeyboard = async (locator: Locator) => {
-    const top = phone.keyboardTop()
+    const top = await phone.keyboardTop()
     return top !== undefined && (await endOf(locator)) <= top
   }
   // The simulator types through a hardware keyboard, so iOS has nothing to clear.
@@ -100,7 +100,7 @@ export async function scrollAboveKeyboard(
   await recurse(
     async () => {
       if (keyboard && focused && !(await aboveKeyboard(form))) {
-        if (phone.keyboardTop() === undefined) await focused.tap()
+        if ((await phone.keyboardTop()) === undefined) await focused.tap()
         return false
       }
       const { y, height } = await form.boundingBox()

@@ -54,9 +54,15 @@ function fakePhone({ fail, print = {} } = {}) {
       },
     ],
   ]
-  const adb = ([flag, serial, ...args]) => {
+  /** The command that runs now. A step that does not wait for its command meets the next one here. */
+  let running
+  const adb = async ([flag, serial, ...args]) => {
     assert.deepEqual([flag, serial], ['-s', SERIAL])
     const command = args.join(' ')
+    assert.equal(running, undefined, `"${command}" starts before the last command ends`)
+    running = command
+    await new Promise(setImmediate)
+    running = undefined
     if (fail?.test(command)) throw new Error(`failed: ${command}`)
     for (const [pattern, reply] of Object.entries(print))
       if (command.includes(pattern)) return reply
@@ -80,23 +86,23 @@ function fakePhone({ fail, print = {} } = {}) {
 }
 
 /** Everything a test can change. */
-function changeAll(phone) {
-  const look = phone.open()
-  look.leadApiTo(5555)
-  look.setTheme('dark')
-  look.setEnlargedText(true)
+async function changeAll(phone) {
+  const look = await phone.open()
+  await look.leadApiTo(5555)
+  await look.setTheme('dark')
+  await look.setEnlargedText(true)
 }
 
 describe('the start of a picture', () => {
-  test('is light, standard text and a fixed status bar, whatever an earlier run left', () => {
+  test('is light, standard text and a fixed status bar, whatever an earlier run left', async () => {
     const phone = fakePhone()
-    phone.open()
+    await phone.open()
     assert.deepEqual(phone.state, { ...NORMAL, demo: true, appData: true })
   })
 
-  test('each change reaches the phone', () => {
+  test('each change reaches the phone', async () => {
     const phone = fakePhone()
-    changeAll(phone)
+    await changeAll(phone)
     assert.deepEqual(phone.state, {
       night: 'yes',
       size: '640x1280',
@@ -107,23 +113,23 @@ describe('the start of a picture', () => {
     })
   })
 
-  test('a command that prints an error and exits with 0 fails', () => {
+  test('a command that prints an error and exits with 0 fails', async () => {
     const phone = fakePhone({ print: { 'uimode night no': 'Error: no such mode' } })
-    assert.throws(phone.open, /Error: no such mode/)
+    await assert.rejects(phone.open, /Error: no such mode/)
   })
 })
 
 describe('the way back', () => {
   test('undoes every change', async () => {
     const phone = fakePhone()
-    changeAll(phone)
+    await changeAll(phone)
     assert.deepEqual(await phone.close(), [])
     assert.deepEqual(phone.state, NORMAL)
   })
 
   test('is there when the start itself fails', async () => {
     const phone = fakePhone({ fail: /demo -e command clock/ })
-    assert.throws(phone.open, /failed: .*clock/)
+    await assert.rejects(phone.open, /failed: .*clock/)
     assert.deepEqual(await phone.close(), [])
     assert.deepEqual(phone.state, NORMAL)
   })
@@ -162,7 +168,7 @@ describe('the way back', () => {
   ])
     test(`goes on when the ${name} does not come back, and names it`, async () => {
       const phone = fakePhone()
-      changeAll(phone)
+      await changeAll(phone)
       phone.breakCommand(pattern)
       const errors = await phone.close()
       assert.deepEqual(phone.state, { ...NORMAL, ...left })
@@ -173,7 +179,7 @@ describe('the way back', () => {
 test('app data that Android refuses to clear fails the way back', async () => {
   // `pm clear` prints this and exits with 0.
   const phone = fakePhone({ print: { 'pm clear': 'Failed\n' } })
-  changeAll(phone)
+  await changeAll(phone)
   assert.deepEqual(await phone.close(), ['app_data_not_cleared'])
 })
 

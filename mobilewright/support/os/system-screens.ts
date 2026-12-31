@@ -58,12 +58,12 @@ async function expectAfterQuestion(
   result: Locator,
   question: Locator,
   answer: Locator,
-  meanwhile?: () => void
+  meanwhile?: () => Promise<void>
 ) {
   const appears = async (locator: Locator, name: string) => {
     const deadline = Date.now() + RESULT_MS
     while (meanwhile && !(await locator.isVisible()) && Date.now() < deadline) {
-      meanwhile()
+      await meanwhile()
       await new Promise((resolve) => setTimeout(resolve, POLL_MS))
     }
     await expect(locator, name).toBeVisible({

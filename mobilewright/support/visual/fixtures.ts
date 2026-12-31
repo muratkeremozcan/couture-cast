@@ -1,6 +1,5 @@
 // Learning path Step 137: Pictures of the smallest phone.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-137-pictures-of-the-smallest-phone
-import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +7,7 @@ import { startTodayVisualFixtures } from '../../../scripts/lib/today-visual-fixt
 import { compareAll } from '../../../scripts/visual-baselines/compare-native.mjs'
 import { attemptAll } from '../attempts.mjs'
 import { expect, test as kit } from '../merged-fixtures'
+import { run } from '../os/command.mjs'
 import { DEVICE_PORTS, hostPorts } from '../ports.mjs'
 import { privateFindings } from '../public-text.mjs'
 import { holderOf, smallPhone } from './small-phone.mjs'
@@ -15,15 +15,10 @@ import { themeOf } from './theme.mjs'
 
 const BASELINES = fileURLToPath(new URL('../../snapshots/shell-visual', import.meta.url))
 
-const adb = (args: string[]) =>
-  execFileSync('adb', args, {
-    encoding: 'utf8',
-    timeout: 30_000,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+const adb = (args: string[]) => run('adb', args, { encoding: 'utf8', timeout: 30_000 })
 
 interface Look
-  extends Pick<ReturnType<typeof smallPhone>, 'setTheme' | 'setEnlargedText'> {
+  extends Pick<Awaited<ReturnType<typeof smallPhone>>, 'setTheme' | 'setEnlargedText'> {
   /** What Today shows from its next load: the top with its photo, without it, or no garment. */
   setToday: (variant: 'full' | 'missing' | 'empty') => Promise<void>
   /** Waits until the app has asked for the photo that `missing` withholds. */
@@ -54,7 +49,12 @@ export const test = kit.extend<{ look: Look; pictures: Pictures }>({
       }
       try {
         const apiPort = hostPorts(serial).api
-        const phone = smallPhone(adb, { serial, bundleId: bundleId!, apiPort, undo })
+        const phone = await smallPhone(adb, {
+          serial,
+          bundleId: bundleId!,
+          apiPort,
+          undo,
+        })
         const today = await startTodayVisualFixtures({
           apiOrigin: backend.apiBaseUrl,
           mobileOrigin: `http://127.0.0.1:${DEVICE_PORTS.api}`,
@@ -62,7 +62,7 @@ export const test = kit.extend<{ look: Look; pictures: Pictures }>({
           isMember: (authorization) => holderOf(authorization) === member.authUserId,
         })
         undo.unshift(() => today.close())
-        phone.leadApiTo(today.port)
+        await phone.leadApiTo(today.port)
         const control = async (method: 'GET' | 'POST', path: string) => {
           const { status } = await apiRequest({ method, path, baseUrl: today.controlUrl })
           expect(status, `answer of the Today fixture to ${path}`).toBe(204)

@@ -51,7 +51,8 @@ const NEW = '/storage/emulated/0/Pictures/cc68-1111.png'
 
 /** adb on a phone with these pictures, cached files and received file. */
 function phone({ pictures = {}, cached = [], received = Buffer.alloc(0) } = {}) {
-  const run = (...args) => {
+  return async (...args) => {
+    await new Promise(setImmediate)
     const command = args.join(' ')
     if (command.includes('content query')) {
       const rows = Object.keys(pictures).map((file, at) => `Row: ${at} _data=${file}`)
@@ -67,7 +68,6 @@ function phone({ pictures = {}, cached = [], received = Buffer.alloc(0) } = {}) 
     if (command.includes('cat cache/received.png')) return received
     throw new Error(`unexpected adb command: ${command}`)
   }
-  return Object.assign(async (...args) => run(...args), { sync: run })
 }
 
 const saved = (state, expected = {}) =>
@@ -151,12 +151,12 @@ describe('the picture library', () => {
   test('deletes every added picture, also after one that stays', async () => {
     const stuck = '/storage/emulated/0/Pictures/cc68-2222.png'
     const pictures = { [OLD]: card(), [stuck]: card(), [NEW]: card() }
-    const { sync } = phone({ pictures })
+    const whole = phone({ pictures })
     const adb = async (...args) => {
       const command = args.join(' ')
       return command.includes('delete') && command.includes(stuck)
         ? Buffer.alloc(0)
-        : sync(...args)
+        : whole(...args)
     }
     await assert.rejects(removeAddedPictures(adb, [OLD]), /picture_not_removed/)
     assert.deepEqual(Object.keys(pictures), [OLD, stuck])

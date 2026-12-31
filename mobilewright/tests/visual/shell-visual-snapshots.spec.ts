@@ -108,7 +108,7 @@ test(
     await takeTabs('light')
 
     await log.step('Every tab in dark, once the open app follows the phone')
-    look.setTheme('dark')
+    await look.setTheme('dark')
     await takeTabs('dark')
 
     await log.step('The hourly forecast opens and closes')
@@ -120,7 +120,7 @@ test(
     await expect(id('hourly-forecast-ribbon')).not.toBeVisible()
 
     await log.step('Today without the photo of the top')
-    look.setTheme('light')
+    await look.setTheme('light')
     await returnToToday('missing')
     await expect(id('today-primary-action')).toBeVisible()
     await look.photoWasRequested()
@@ -202,7 +202,7 @@ test(
     // Android tells an app its new text size when the app returns to the front.
     await screen.pressButton('HOME')
     await expect(id('settings-screen')).not.toBeVisible()
-    look.setEnlargedText(true)
+    await look.setEnlargedText(true)
     await device.launchApp(bundleId!)
     await expect(id('settings-screen')).toBeVisible()
 
@@ -222,7 +222,7 @@ test(
     await expect(id('community-climate-sheet')).not.toBeVisible()
 
     for (const scheme of ['light', 'dark'] as const) {
-      look.setTheme(scheme)
+      await look.setTheme(scheme)
 
       await log.step(`Closet and Profile in ${scheme}`)
       await openTab(screen, 'wardrobe')

@@ -71,7 +71,7 @@ test(
     saveScreenshot,
   }) => {
     const id = (name: string) => screen.getByTestId(name)
-    const photo = phone.addPhoto(await drawPicture())
+    const photo = await phone.addPhoto(await drawPicture())
     await signIn()
 
     await log.step('Pick the known picture in the system photo picker')

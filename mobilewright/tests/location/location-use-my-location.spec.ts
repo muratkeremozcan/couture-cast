@@ -69,7 +69,7 @@ test(
     await phone.setLocation(USE_MY_LOCATION_DEVICE)
     if (platform === 'ios') {
       // iOS asks once. After a refusal the member allows it in Settings and opens the app again.
-      phone.allowLocationInSettings(bundleId!)
+      await phone.allowLocationInSettings(bundleId!)
       await device.terminateApp(bundleId!)
       await openApp(screen, device, bundleId!)
       await openTab(screen, 'settings')

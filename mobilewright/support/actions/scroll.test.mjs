@@ -65,9 +65,10 @@ function places({ end, room, closesOnSwipe = false }) {
     },
   }
   const screen = new Screen(driver, { timeout: 100 })
+  const keyboardTop = () => Promise.resolve(state.keyboard)
   const scroll = (platform = 'android', ...focused) =>
     scrollAboveKeyboard(
-      { screen, recurse, platform, phone: { keyboardTop: () => state.keyboard } },
+      { screen, recurse, platform, phone: { keyboardTop } },
       screen.getByTestId('form'),
       screen.getByTestId('save'),
       ...focused.map((name) => screen.getByTestId(name))
