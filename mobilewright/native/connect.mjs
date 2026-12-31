@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { connectDevice } from 'mobilewright'
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import { story68DevClientUrl } from '../../scripts/lib/story68-dev-client-url.mjs'
-import { foreignNotRespondingDialog } from '../support/os/driver.mjs'
+import { foreignNotRespondingDialog, shownScreen } from '../support/os/driver.mjs'
 import { androidPhone } from '../support/os/phones.mjs'
 import { hostPorts } from '../support/ports.mjs'
 import { adbFor } from './evidence.mjs'
@@ -41,12 +41,13 @@ export class NativeDriver extends MobilecliDriver {
 
   /** @returns {ReturnType<MobilecliDriver['getViewHierarchy']>} */
   async getViewHierarchy() {
-    const roots = await this.readScreen()
+    const read = () => shownScreen(() => this.readScreen())
+    const roots = await read()
     const dialog = foreignNotRespondingDialog(roots, APP_LABEL)
     if (!dialog) return roots
     await this.tap(dialog.x, dialog.y)
     this.onDialog(dialog.title)
-    return this.readScreen()
+    return read()
   }
 }
 

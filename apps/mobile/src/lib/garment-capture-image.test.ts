@@ -161,6 +161,63 @@ it('hands the native file a plain Uint8Array with exactly the bytes of the cutou
   expect([...bytes!]).toEqual(cutout)
 })
 
+// These steps run on the thread that answers touches. On a slow phone they took over 12 seconds, and
+// comparing all five row filters was a third of that. Paeth alone gives a file of the same size.
+it('writes every row of the cutout with one filter', async () => {
+  const { prepareGarmentCaptureImage } = await import('./garment-capture-image.js')
+  const { PNG } = await import('pngjs/browser')
+  files.set(png.uri, colorPhoto(PNG))
+
+  await prepareGarmentCaptureImage(source, '1:1', true, new AbortController().signal)
+
+  const encoded = Buffer.from(files.get(png.uri)!)
+  const start = encoded.indexOf('IDAT')
+  const packed = Uint8Array.from(
+    encoded.subarray(start + 4, start + 4 + encoded.readUInt32BE(start - 4))
+  )
+  const unpacked = new Blob([packed])
+    .stream()
+    .pipeThrough(new DecompressionStream('deflate'))
+  const rows = new Uint8Array(await new Response(unpacked).arrayBuffer())
+  const filters = new Set<number>()
+  for (let row = 0; row < edge; row++) filters.add(rows[row * (edge * 4 + 1)]!)
+  expect([...filters]).toEqual([4])
+})
+
+it.each([
+  { during: 'the decoding', turns: 1, masked: false },
+  { during: 'the masking', turns: 2, masked: true },
+])(
+  'skips the next step when the photo is no longer wanted during $during',
+  async ({ turns, masked }) => {
+    const { prepareGarmentCaptureImage } = await import('./garment-capture-image.js')
+    const { PNG } = await import('pngjs/browser')
+    files.set(png.uri, colorPhoto(PNG))
+    const controller = new AbortController()
+    // The member closes the sheet during a step, and the touch waits until the thread is free. Each
+    // turn of the thread runs one step.
+    const closeAfter = (left: number) =>
+      setTimeout(() => (left > 1 ? closeAfter(left - 1) : controller.abort()), 0)
+    const decode = PNG.sync.read.bind(PNG.sync)
+    let pixels: Buffer | undefined
+    vi.spyOn(PNG.sync, 'read').mockImplementationOnce((input) => {
+      closeAfter(turns)
+      const raster = decode(input)
+      pixels = raster.data
+      return raster
+    })
+    const write = vi.spyOn(PNG.sync, 'write')
+
+    await expect(
+      prepareGarmentCaptureImage(source, '1:1', true, controller.signal)
+    ).resolves.toBeNull()
+
+    expect(pixels?.[3], 'the alpha of the backdrop').toBe(masked ? 0 : 255)
+    expect(write).not.toHaveBeenCalled()
+    expect(deleteFile).toHaveBeenCalledWith(png.uri)
+  }
+)
+
 it.each([
   { shape: 'legacy string', cache: 'file:///cache/' },
   { shape: 'Expo Directory', cache: { uri: 'file:///cache' } },

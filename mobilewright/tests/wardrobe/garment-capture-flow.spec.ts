@@ -17,6 +17,13 @@ import {
 } from '../../support/os/picture.mjs'
 import { pickPhoto } from '../../support/os/system-screens'
 
+/**
+ * The app cuts the garment out on the phone itself, and shows the preview when that is done. It takes 2
+ * seconds on a fast emulator and 7 on one that is four times slower. On a busy CI runner it has taken
+ * over 15, before the app did it with less work.
+ */
+const CUTOUT_MS = 30_000
+
 /** The member's garments that this test added. The seeded ones are left out. */
 const addedGarments = (backend: Backend, member: Member) =>
   backend.withPrisma((prisma) =>
@@ -84,14 +91,14 @@ test(
 
     await log.step('Crop it to a portrait with its background removed, and save it')
     const preview = id('garment-crop-preview')
-    await expect(preview).toBeVisible()
+    await expect(preview).toBeVisible({ timeout: CUTOUT_MS })
     await expect(id('garment-aspect-square')).toBeVisible()
     const square = await preview.boundingBox()
     await id('garment-aspect-portrait').tap()
     await recurse(
-      () => preview.boundingBox(),
+      () => preview.boundingBox({ timeout: CUTOUT_MS }),
       ({ width, height }) => height / width > square.height / square.width,
-      { timeout: 15_000, interval: 250, error: 'The preview did not become taller' }
+      { timeout: CUTOUT_MS, interval: 250, error: 'The preview did not become taller' }
     )
     await expect(id('garment-cleanup-switch')).toBeChecked()
     // On a small iPhone the button ends below the scrolling part, and the element tree still calls it
