@@ -106,6 +106,11 @@ describe('the driver of a script', () => {
     assert.deepEqual([titles, taps], [[], []])
   })
 
+  test('waits out the moment between two windows, when Android lists nothing', async (t) => {
+    const { driver } = driverOn(t, [], app)
+    assert.equal(await driver.getViewHierarchy(), app)
+  })
+
   const lost = () =>
     new Error('WebSocket connection closed (code=1006, reason=no reason)')
 
