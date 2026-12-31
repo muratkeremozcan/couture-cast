@@ -19143,6 +19143,32 @@ Tests that cover this step:
 - [today.test.mjs](../../mobilewright/screens/today.test.mjs) covers comfort notes that are drawn a
   moment after the press.
 
+## Step 141: Capsule and closet styling specs
+
+Story CC-10.11 checks the pieces a member saves in the standalone app.
+
+- [Create a capsule](../../mobilewright/tests/capsules/garment-capsule-create-flow.spec.ts).
+  Select two pieces by ID, move the first below the second, save, and reopen the capsule.
+  Compare both numbered rows with the exact persisted name and order. Delete that capsule.
+- [Repair a capsule](../../mobilewright/tests/capsules/garment-capsule-repair-flow.spec.ts).
+  Keep the join to an unavailable garment so the library reports one missing piece.
+  Require the repair message, save a replacement, and verify the ready pair and favorite.
+- [Localize the builder](../../mobilewright/tests/capsules/garment-capsule-localization-flow.spec.ts).
+  Check the Turkish title, the complete count and the empty-name validation. Restore English
+  in the member profile.
+- [Style the closet](../../mobilewright/tests/looks/style-my-closet.spec.ts).
+  Capture a top, submit a plain request, save the recommendation and open it from View.
+  Check the source on the detail screen and match the stored top to the captured garment ID.
+  Leave shoes to the catalog and check that the example chip fits within the detail margins.
+
+The saved-look detail limits each chip to its column width and wraps the label. See the
+[Pixel 6](../test-artifacts/cc-10-11-saved-look/pixel-6-after.png) and
+[small phone](../test-artifacts/cc-10-11-saved-look/small-phone-after.png) at 200% text in German.
+
+Use the named actions and merged fixtures in the [Mobilewright kit](../../mobilewright/README.md).
+The [acceptance ledger](../../mobilewright/coverage/accepted/CC-10.11.json) records the assertions,
+planted faults and hosted burn-in counts.
+
 ## Step 145: Mobilewright as the pull request gate
 
 User/business impact:

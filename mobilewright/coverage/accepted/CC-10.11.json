@@ -1,0 +1,58 @@
+{
+  "tests/capsules/garment-capsule-create-flow.spec.ts": {
+    "assertions": [
+      "Two specific garments start unchecked. The builder checks both and moves the first garment below the second.",
+      "The saved card has the exact name and reports two ready garments. The reopened builder shows the same name, count and exact numbered garment rows.",
+      "The database stores the same name and exactly two ordered garment joins. The confirmed deletion removes the created capsule from the library and database."
+    ],
+    "negativeControls": [
+      {
+        "fault": "The create request reverses the selected order before saving",
+        "fails": "The reopened builder does not show the outerwear in position one"
+      }
+    ]
+  },
+  "tests/capsules/garment-capsule-localization-flow.spec.ts": {
+    "assertions": [
+      "The profile stores Turkish. The library title, name label and entire zero-of-ten selection count use Turkish.",
+      "The empty form shows the exact Turkish validation. The Profile language row and stored preference return to English."
+    ],
+    "negativeControls": [
+      {
+        "fault": "The selection count under Parçalar is in English",
+        "fails": "The complete Turkish garment selection count is missing"
+      }
+    ]
+  },
+  "tests/capsules/garment-capsule-repair-flow.spec.ts": {
+    "assertions": [
+      "The known seeded capsule reports one unavailable garment and the builder explains its removal and asks for a replacement.",
+      "A different garment changes from unchecked to checked. Saving shows two ready garments and persists the retained piece and replacement in order.",
+      "The favorite becomes selected and persists. Back returns to Looks."
+    ],
+    "negativeControls": [
+      {
+        "fault": "The repair banner drops the removal and replacement instructions",
+        "fails": "The exact repair guidance is missing"
+      }
+    ]
+  },
+  "tests/looks/style-my-closet.spec.ts": {
+    "assertions": [
+      "Capture creates a new top in the member closet and the tags persist.",
+      "A plain request entered into Style my closet returns a recommendation with an owned top. Saving makes View available.",
+      "View opens the saved detail with Style my closet as its source and an owned top. The saved composition names the exact ID captured by the test.",
+      "The catalog shoe chip fits within the saved detail's horizontal margins."
+    ],
+    "negativeControls": [
+      {
+        "fault": "The save replaces the captured top with a catalog top",
+        "fails": "The saved composition does not contain the captured top"
+      },
+      {
+        "fault": "The saved-detail chip can grow wider than its column",
+        "fails": "The catalog example crosses the detail right margin on Pixel 6"
+      }
+    ]
+  }
+}
