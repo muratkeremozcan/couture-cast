@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Screen } from '@mobilewright/core'
+import { test as runningTest } from '@playwright/test'
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import { Driver, foreignNotRespondingDialog, shownScreen } from './driver.mjs'
 
@@ -99,9 +100,27 @@ describe('a screen that changes from one window to another', () => {
       assert.equal(await screen.getByTestId('shoes').isVisible(), true)
     })
 
-  test("a screen of another app counts, also one of Android's own", async () => {
-    for (const tree of [[view('')], [view('com.android.systemui:id/notification_panel')]])
-      assert.equal(await shownScreen(async () => tree), tree)
+  for (const [name, tree] of [
+    ['of another app', [view('')]],
+    ["of Android's own", [view('com.android.systemui:id/notification_panel')]],
+    ['without names next to the status bar', [...statusBar, view('')]],
+  ])
+    test(`a window ${name} counts`, async () => {
+      let clock = 0
+      const pause = async (ms) => void (clock += ms)
+      assert.equal(await shownScreen(async () => tree, { pause, now: () => clock }), tree)
+    })
+
+  test("is waited for after another app's dialog too", async (t) => {
+    const waiting = dialog("System UI isn't responding")
+    const { screen } = phone(t, waiting, statusBar, [], page)
+    const annotations = []
+    t.mock.method(runningTest, 'info', () => ({ annotations }))
+    const taps = t.mock.method(MobilecliDriver.prototype, 'tap', async () => undefined)
+    assert.equal((await screen.viewTree())[0].identifier, 'shoes')
+    assert.deepEqual(taps.mock.calls[0].arguments, [540, 1395])
+    assert.equal(taps.mock.callCount(), 1)
+    assert.equal(annotations.length, 1)
   })
 
   test('fails when no window comes', async () => {

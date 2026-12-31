@@ -23,11 +23,17 @@ export function foreignNotRespondingDialog(roots, appLabel) {
 const WINDOW_MS = 30_000
 const SYSTEM_UI = 'com.android.systemui:id/'
 
+/** The names under one root of the tree. Android gives a window a root of its own. */
+const namesIn = (root) => flatten([root]).flatMap(({ identifier }) => identifier || [])
+
 /** Whether Android lists nothing, or only its own status bar. */
 function noWindow(roots) {
-  const names = flatten(roots).flatMap(({ identifier }) => identifier || [])
-  if (names.some((name) => !name.startsWith(SYSTEM_UI))) return false
-  return !roots.length || names.includes(`${SYSTEM_UI}status_bar`)
+  const windows = roots.map(namesIn)
+  if (!windows.length) return true
+  // A window without any name is still a window, also next to the status bar.
+  const system = (names) =>
+    names.length && names.every((name) => name.startsWith(SYSTEM_UI))
+  return windows.every(system) && windows.flat().includes(`${SYSTEM_UI}status_bar`)
 }
 
 /**

@@ -184,26 +184,39 @@ it('writes every row of the cutout with one filter', async () => {
   expect([...filters]).toEqual([4])
 })
 
-it('stops between two steps when the photo is no longer wanted', async () => {
-  const { prepareGarmentCaptureImage } = await import('./garment-capture-image.js')
-  const { PNG } = await import('pngjs/browser')
-  files.set(png.uri, colorPhoto(PNG))
-  const controller = new AbortController()
-  const decode = PNG.sync.read.bind(PNG.sync)
-  vi.spyOn(PNG.sync, 'read').mockImplementationOnce((input) => {
-    // The member closes the sheet while the photo is decoded, and the touch waits for the thread.
-    setTimeout(() => controller.abort(), 0)
-    return decode(input)
-  })
-  const write = vi.spyOn(PNG.sync, 'write')
+it.each([
+  { during: 'the decoding', turns: 1, masked: false },
+  { during: 'the masking', turns: 2, masked: true },
+])(
+  'skips the next step when the photo is no longer wanted during $during',
+  async ({ turns, masked }) => {
+    const { prepareGarmentCaptureImage } = await import('./garment-capture-image.js')
+    const { PNG } = await import('pngjs/browser')
+    files.set(png.uri, colorPhoto(PNG))
+    const controller = new AbortController()
+    // The member closes the sheet during a step, and the touch waits until the thread is free. Each
+    // turn of the thread runs one step.
+    const closeAfter = (left: number) =>
+      setTimeout(() => (left > 1 ? closeAfter(left - 1) : controller.abort()), 0)
+    const decode = PNG.sync.read.bind(PNG.sync)
+    let pixels: Buffer | undefined
+    vi.spyOn(PNG.sync, 'read').mockImplementationOnce((input) => {
+      closeAfter(turns)
+      const raster = decode(input)
+      pixels = raster.data
+      return raster
+    })
+    const write = vi.spyOn(PNG.sync, 'write')
 
-  await expect(
-    prepareGarmentCaptureImage(source, '1:1', true, controller.signal)
-  ).resolves.toBeNull()
+    await expect(
+      prepareGarmentCaptureImage(source, '1:1', true, controller.signal)
+    ).resolves.toBeNull()
 
-  expect(write).not.toHaveBeenCalled()
-  expect(deleteFile).toHaveBeenCalledWith(png.uri)
-})
+    expect(pixels?.[3], 'the alpha of the backdrop').toBe(masked ? 0 : 255)
+    expect(write).not.toHaveBeenCalled()
+    expect(deleteFile).toHaveBeenCalledWith(png.uri)
+  }
+)
 
 it.each([
   { shape: 'legacy string', cache: 'file:///cache/' },
