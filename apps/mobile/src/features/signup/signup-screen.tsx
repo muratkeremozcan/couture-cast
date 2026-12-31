@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Pressable } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { getFederatedSignInStrings, getGuestPreviewStrings } from '@couture/utils'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { Text, View, createSchemeStyles } from '@/components/themed'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { EmailCodeForm } from './email-code-form'
@@ -49,7 +50,11 @@ export function SignupScreen({
   }, [announce, errorMessage])
 
   return (
-    <View testID="signup-screen" style={styles.container}>
+    <KeyboardScroll
+      testID="signup-screen"
+      style={styles.page}
+      contentContainerStyle={styles.container}
+    >
       <Text style={styles.eyebrow}>{strings.signupEyebrow}</Text>
       <Text style={styles.title} accessibilityRole="header">
         {strings.signupHeading}
@@ -92,7 +97,7 @@ export function SignupScreen({
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </KeyboardScroll>
   )
 }
 
@@ -104,13 +109,8 @@ export function SignupScreen({
 const useStyles = createSchemeStyles((colors) => ({
   previewLink: { minHeight: 44, justifyContent: 'center' },
   previewLinkText: { textDecorationLine: 'underline', color: colors.ink },
-  container: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 32,
-    gap: 12,
-    backgroundColor: colors.page,
-  },
+  page: { flex: 1, backgroundColor: colors.page },
+  container: { paddingHorizontal: 24, paddingVertical: 32, gap: 12 },
   eyebrow: {
     fontSize: 12,
     letterSpacing: 3,

@@ -8,10 +8,14 @@ import { DEPLOYED_SMOKE_GREP } from './deployed-smoke'
 
 const environment = resolveEnvironmentConfig('preview')
 
-// The bypass cookie global setup mints is itself a credential for the protected
-// deployment, and a trace records every cookie a request carries. Runs that hold
-// the bypass secret keep screenshots and video and record no trace.
-const holdsBypassSecret = Boolean(process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim())
+// A trace records every cookie and header a request carries. The bypass cookie
+// global setup mints is a credential for the protected deployment, and the request
+// fixture sends the Supabase service-role key. Runs that hold either keep
+// screenshots and video and record no trace.
+const holdsCredential = Boolean(
+  process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+)
 
 export default defineConfig(
   merge({}, baseConfig, {
@@ -27,7 +31,7 @@ export default defineConfig(
       // Vercel bypass cookies minted by global setup; see that file for why
       // the secret itself must not be sent from tests.
       storageState: VERCEL_BYPASS_STATE_PATH,
-      ...(holdsBypassSecret ? { trace: 'off' as const } : {}),
+      ...(holdsCredential ? { trace: 'off' as const } : {}),
     },
     metadata: {
       environment: environment.name,

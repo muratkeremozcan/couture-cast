@@ -27,6 +27,8 @@ export default defineConfig({
   timeout: 210_000,
   // Ends before run.mjs stops the runner, so a run that takes too long still writes its report.
   globalTimeout: Number(process.env.MW_RUN_TIMEOUT_MS) - 30_000,
+  // In CI, Playwright adds the last commit with its author's address to every report.
+  captureGitInfo: { commit: false, diff: false },
   reporter: [['list'], ['json', { outputFile: join(directory, 'report.json') }]],
   viewTree: 'on-failure',
   use: {
@@ -34,6 +36,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     allocationTimeout: 30_000,
     actionTimeout: 15_000,
+    // Applied when the driver connects. `openApp` applies it again, because on an iOS simulator it
+    // covers only the app in front and ends with it.
+    animations: 'off',
   },
   expect: { timeout: 15_000 },
   projects: [

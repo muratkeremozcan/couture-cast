@@ -12,7 +12,11 @@ import { openBackend } from './support/local-backend.mjs'
 import { attemptAll } from './support/attempts.mjs'
 import { readOwned } from './support/owned.mjs'
 import { hostPorts } from './support/ports.mjs'
-import { listTests, testsIn, verifyReport } from './support/tests.mjs'
+import { publicLine } from './support/public-report.mjs'
+import { redact as redactFor, refusePrivate } from './support/public-text.mjs'
+import { beginRun, endRun, recoverRuns } from './support/recovery.mjs'
+import { diagnosedFailures, readSignIns } from './support/sign-ins.mjs'
+import { failuresIn, listTests, testsIn, verifyReport } from './support/tests.mjs'
 
 const framework = import.meta.dirname
 const root = resolve(framework, '..')
@@ -39,9 +43,12 @@ if (
 const output = join(root, 'test-results', 'mobilewright')
 fs.mkdirSync(output, { recursive: true })
 const directory = fs.mkdtempSync(join(output, 'private-'))
+beginRun(directory)
 const ports = hostPorts(target)
 // Twelve minutes fit the CI step. Give a local burn-in more.
 const runTimeout = Number(process.env.MW_RUN_TIMEOUT_MS ?? 720_000)
+// The sign-in proof counts a failed sign-in with a known cause, and its last job judges them all.
+const proof = Number(process.env.MW_SIGN_INS) > 0
 const env = {
   ...process.env,
   CC68_HARNESS_DIR: directory,
@@ -63,12 +70,15 @@ const report = {
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   start: new Date(started).toISOString(),
   steps: [],
+  failures: [],
+  signIns: [],
   passed: false,
   cleanup: false,
 }
 const services = []
-const read = (name) =>
-  JSON.parse(fs.readFileSync(join(directory, name + '.json'), 'utf8'))
+const readFrom = (folder, name) =>
+  JSON.parse(fs.readFileSync(join(folder, name + '.json'), 'utf8'))
+const read = (name) => readFrom(directory, name)
 const active = new Set()
 let device,
   backend,
@@ -207,8 +217,10 @@ async function exercise() {
       { cwd: framework }
     )
   } catch (error) {
-    if (!interrupted) checkReport(selected)
-    throw error
+    if (interrupted) throw error
+    checkReport(selected)
+    if (!report.failures.length) throw error
+    saveFailureLogs()
   }
   checkReport(selected)
   report.passed = true
@@ -224,31 +236,16 @@ function checkReport(selected) {
     .flatMap((test) => test.annotations)
     .filter((annotation) => annotation.type === 'answered-dialog')
     .map((annotation) => annotation.description)
-  verifyReport(parsed, selected)
+  report.failures = failuresIn(parsed)
+  report.signIns = readSignIns(directory, testsIn(parsed))
+  verifyReport(
+    parsed,
+    selected,
+    proof ? diagnosedFailures(report.signIns, testsIn(parsed)) : undefined
+  )
 }
 
-function redact(raw) {
-  let text = String(raw ?? 'unknown')
-  const ownedPath = join(directory, 'owned-env.json')
-  if (fs.existsSync(ownedPath)) {
-    try {
-      const owned = JSON.parse(fs.readFileSync(ownedPath, 'utf8'))
-      for (const value of Object.values(owned)) {
-        if (typeof value === 'string' && value.length >= 12)
-          text = text.split(value).join('[redacted]')
-      }
-    } catch {
-      // Fall through to pattern scrubbing if owned-env is unreadable.
-    }
-  }
-  return text
-    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[redacted-jwt]')
-    .replace(/(?:postgres(?:ql)?|rediss?):\/\/\S+/gi, '[redacted-url]')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
-    .replace(/\/[^\s"']+\/private-[A-Za-z0-9]+[^\s"']*/g, '[private-dir]')
-    .replace(/\b\d{6,10}\b/g, '[redacted-code]')
-}
-
+const redact = (raw) => redactFor(raw, directory)
 const sanitizePublicError = (raw) => redact(raw).slice(0, 200)
 
 /** The element tree Mobilewright attached to its JSON report when the test failed. */
@@ -285,27 +282,75 @@ function saveFailureLogs() {
   )
 }
 
-/** Each test deletes what it owns. Anything still here is named first, and deleted after that. */
-async function removeOwned() {
-  const owned = readOwned(directory)
+/** What the run's own files may not hold. They are full of other numbers and of local paths. */
+const OWN_FILES = { skip: ['code', 'path', 'url', 'run value'] }
+
+/**
+ * Looks for a code, an address or a token in what the run wrote: the reports of a run whose tests
+ * passed, the device log, and the failure logs CI uploads. A failed test's own report shows the
+ * screen and stays private. A failure log with a finding is deleted.
+ */
+async function scanWritten() {
+  const published = process.env.MW_FAILURE_DIR
   const errors = await attemptAll([
-    async () => {
-      const left = await backend.survivors(owned)
-      if (left.length) throw new Error(`member_leak: ${left.join(', ')}`)
+    () => backend?.recordMailedCodes(),
+    ...['report.json', 'tests.log'].map((name) => () => {
+      if (report.passed && !report.failures.length)
+        refusePrivate(name, fs.readFileSync(join(directory, name)), directory, OWN_FILES)
+    }),
+    () =>
+      // In the log of a whole device, numbers look like codes and service names like addresses.
+      refusePrivate('device log', device?.log?.(), directory, {
+        skip: [...OWN_FILES.skip, 'email', 'issued code'],
+      }),
+    () => {
+      if (!published || !fs.existsSync(published)) return
+      for (const name of fs
+        .readdirSync(published)
+        .filter((file) => /\.log$/.test(file))) {
+        const file = join(published, name)
+        try {
+          refusePrivate(name, fs.readFileSync(file), directory)
+        } catch (error) {
+          fs.rmSync(file)
+          throw error
+        }
+      }
     },
-    async () => owned.push(...(await backend.findFiles(owned))),
-    () => backend.removeOwned(owned),
+  ])
+  if (errors.length) throw new Error(errors.map((error) => error.message).join('; '))
+}
+
+/** Each test deletes what it owns, so nothing may be left when the tests end. */
+async function checkLeaks() {
+  const left = await backend.survivors(readOwned(directory))
+  if (left.length) throw new Error(`member_leak: ${left.join(', ')}`)
+}
+
+/** Deletes whatever a run still owns, its database and Redis too, and throws for what is left. */
+async function removeRun(folder, owner) {
+  const owned = readOwned(folder)
+  const errors = await attemptAll([
+    async () => owned.push(...(await owner.findFiles(owned))),
+    () => owner.removeOwned(owned),
     async () => {
-      if (!read('resources').cleanedAt) await cleanup(directory)
+      if (!readFrom(folder, 'resources').cleanedAt) await cleanup(folder)
     },
     async () => {
-      const left = await backend.survivors(owned)
+      const left = await owner.survivors(owned)
       if (left.length) throw new Error(`not_removed: ${left.join(', ')}`)
-      if (await backend.databaseExists()) throw new Error('database_leak')
+      if (await owner.databaseExists()) throw new Error('database_leak')
     },
   ])
   if (errors.length)
     throw new AggregateError(errors, errors.map((error) => error.message).join('; '))
+}
+
+/** Removes what a killed run left. One killed inside `prepare` made no account yet. */
+async function removeDeadRun(folder) {
+  if (fs.existsSync(join(folder, 'created-identities.json')))
+    await removeRun(folder, openBackend(folder, { ended: true }))
+  else if (fs.existsSync(join(folder, 'resources.json'))) await cleanup(folder)
 }
 
 async function stopServices() {
@@ -330,6 +375,11 @@ async function stopServices() {
 }
 
 try {
+  const { removed, left } = await recoverRuns(output, removeDeadRun)
+  report.recovered = removed
+  // What another run left does not decide this one, and the next run tries it again.
+  for (const reason of left)
+    console.error('A dead run is not removed yet:', redact(reason))
   await exercise()
 } catch (error) {
   process.exitCode = 1
@@ -343,11 +393,13 @@ try {
 } finally {
   const teardownStart = Date.now()
   const errors = await attemptAll([
+    scanWritten,
     () => device?.close(),
     stopServices,
+    () => backend && checkLeaks(),
     // A run that failed inside `prepare` still owns its database and Redis.
     async () => {
-      if (backend) await removeOwned()
+      if (backend) await removeRun(directory, backend)
       else if (fs.existsSync(join(directory, 'resources.json'))) await cleanup(directory)
     },
   ])
@@ -369,9 +421,12 @@ try {
   }
   report.end = new Date().toISOString()
   report.durationMs = Date.now() - started
-  if (!report.cleanup || interrupted) process.exitCode = 1
-  if (!process.exitCode) fs.rmSync(directory, { recursive: true })
-  else console.error('Private diagnostics:', directory)
-  fs.appendFileSync(join(output, 'attempts.jsonl'), JSON.stringify(report) + '\n')
-  console.log(JSON.stringify(report))
+  const { line, passed } = publicLine(report, directory)
+  if (!passed || interrupted) process.exitCode = 1
+  if (report.cleanup) endRun(directory)
+  if (!process.exitCode && !report.failures.length)
+    fs.rmSync(directory, { recursive: true })
+  else if (!process.env.CI) console.error('Private diagnostics:', directory)
+  fs.appendFileSync(join(output, 'attempts.jsonl'), line + '\n')
+  console.log(line)
 }

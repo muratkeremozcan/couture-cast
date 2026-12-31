@@ -10,7 +10,7 @@ import { createMember } from '../support/member.mjs'
 import { recordOwned } from '../support/owned.mjs'
 import { test as base } from './backend'
 
-const { cleanupCommunityCommentFixtures } = createRequire(import.meta.url)(
+export const { cleanupCommunityCommentFixtures } = createRequire(import.meta.url)(
   '@couture/testing'
 ) as { cleanupCommunityCommentFixtures: (tx: unknown, ids: string[]) => Promise<void> }
 

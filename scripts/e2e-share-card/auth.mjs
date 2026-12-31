@@ -28,6 +28,14 @@ try {
     webOrigin: 'http://127.0.0.1:3088',
     // Written by prepare.mjs; a run beside another one listens on its own host port.
     port: Number(process.env.CC68_AUTH_PROXY_PORT ?? STORY68_AUTH_PROXY_PORT),
+    // Every code of a Mobilewright run, for the scan of its reports. The proxy's own file for an
+    // address holds only the newest one.
+    ...(process.env.CC68_MEMBERS === 'per-test' && {
+      onIssued: (code) =>
+        fs.appendFileSync(path.join(directory, 'issued-codes.jsonl'), `"${code}"\n`, {
+          mode: 0o600,
+        }),
+    }),
     ...(fixture
       ? {
           // The OTP intercept uses the Auth Admin API and must enforce the same admission.
