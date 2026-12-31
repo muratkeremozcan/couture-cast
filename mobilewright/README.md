@@ -38,18 +38,19 @@ Three differences from Playwright on the web:
 
 ## What is in here
 
-| Path                    | Purpose                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `tests/<area>/`         | One spec per Maestro root flow, with the same base name                       |
-| `fixtures/`             | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
-| `screens/`              | Steps and checks that belong to one app area                                  |
-| `support/actions/`      | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
-| `support/os/`           | The phone around the app: driver, permissions, position, photos, browser      |
-| `support/visual/`       | The small phone, its fixed Today, and the approved pictures                   |
-| `coverage/`             | Which Maestro flows are pending or retained, and the check that reads it      |
-| `run.mjs`               | Starts the backend and app once, runs the specs, cleans up                    |
-| `ci.sh`                 | What each CI emulator runs: the tests the plan gave it                        |
-| `native/`, `snapshots/` | Empty until the nightly journeys arrive; the twelve approved pictures         |
+| Path               | Purpose                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| `tests/<area>/`    | One spec per Maestro root flow, with the same base name                       |
+| `fixtures/`        | What a test asks for: `backend`, `member`, `guest`, a cleared app             |
+| `screens/`         | Steps and checks that belong to one app area                                  |
+| `support/actions/` | Shared actions: sign in, open a tab, relaunch, choose a language, append text |
+| `support/os/`      | The phone around the app: driver, permissions, position, photos, browser      |
+| `support/visual/`  | The small phone, its fixed Today, and the approved pictures                   |
+| `coverage/`        | Which Maestro flows are pending or retained, and the check that reads it      |
+| `run.mjs`          | Starts the backend and app once, runs the specs, cleans up                    |
+| `ci.sh`            | What each CI emulator runs: the tests the plan gave it                        |
+| `native/`          | Mobilewright in a Node script: one connection, steps, share card checks       |
+| `snapshots/`       | The twelve approved pictures                                                  |
 
 ## Write a spec
 
@@ -107,7 +108,12 @@ test(
 - The run prints and uploads only the fields that `support/public-report.mjs` names.
 - `scrollIntoViewIfNeeded()` moves half a screen at a time. When a list glides past the element on
   iOS, use `scrollDownTo`.
-- Animations are off on every device. Wait for a state.
+- `scrollIntoViewIfNeeded()` also accepts one line of an element at the edge of its page, and a tap on
+  that line hits nothing. Before a tap at the top or end of a page, use `scrollWhole`.
+- `fill()` types into whatever has the focus, which can still be another field or none. Use
+  `fillFocused`.
+- Animations are off on every device, and Android's spell checker is off, because it crashes Google's
+  keyboard on the emulator. Wait for a state.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -117,15 +123,23 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-| You need                      | Use                                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| An answer to a permission     | `answerPermission(screen, /location/i, 'allow', () => button.tap())`                     |
-| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition(screen, result)` |
-| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto(screen, name, () => button.tap())`   |
-| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`           |
-| A link into the app           | `openLink(screen, device, 'couturecast-story68:///?...', result)`, app open or closed    |
-| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt(screen, platform!, host)`             |
-| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                               |
+Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
+the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
+yourself before you tap another screen of the phone.
+
+On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
+waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
+there, as a real GPS does.
+
+| You need                      | Use                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                     |
+| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
+| A photo from the library      | `phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                      |
+| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed    |
+| A partner page                | `phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                          |
 
 - Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
   Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
@@ -207,16 +221,54 @@ On your Mac, `node scripts/ci/mobilewright-ios.mjs run --app <folder> --out <fol
 A run that was killed leaves its members and its database behind. The next run in the same checkout
 removes them and leaves runs that are still going alone.
 
+## Run the share card specs
+
+They are a project of their own, so a local run leaves them out unless you ask. CI gives them their
+own emulator, as it does the visual specs. The emulator needs root, which a `google_apis` image has
+and a Play image has not: only root can read the cache of a Release app. The last spec sends a card to
+a small test app, built with Gradle from
+`apps/mobile/modules/share-card-native-share/android/test-receiver`.
+
+```sh
+export MW_SHARE_RECEIVER_APK=<receiver apk>
+node mobilewright/run.mjs emulator-5576 "$APP" "$HASH" --project=share
+```
+
+## Use Mobilewright in a Node script
+
+The nightly runners need `adb` between two steps, so they use Mobilewright as a library.
+`connectNativeDevice()` keeps one connection open, and `stepsOn()` takes the place of `maestro(flow)`:
+
+```js
+const app = await connectNativeDevice('emulator-5576')
+const step = stepsOn(app)
+await app.openDevClient()
+await step('maestro/story65/open-app.yaml')
+adb('shell', 'cmd', 'statusbar', 'collapse')
+await step('maestro/story68/open-outfit.yaml')
+await app.close()
+```
+
+`adb` may be `spawnSync`. While a script waits in it, the script cannot answer mobilecli, which then
+hangs up after a minute. The next read of the screen connects again.
+
+`STEPS` in [`native/steps.mjs`](native/steps.mjs) lists the flows that have a step. Any other name
+throws `native_step_unknown`. This proves all of it on the debug app, 20 sign-ins and one share card:
+
+```sh
+node mobilewright/native/prove-debug-client.mjs emulator-5576 <debug apk> <receiver apk>
+```
+
 ## Run it in CI
 
 The `Mobilewright` workflow runs on pull requests that change this folder, every night on main, or by
 hand. No job may run longer than 20 minutes, and retries are off.
 
-| Change in the pull request    | What runs                                                               |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators         |
-| Anything else specs depend on | The whole suite once, on six emulators, and the visual specs on another |
-| Only Markdown                 | Nothing                                                                 |
+| Change in the pull request    | What runs                                                             |
+| ----------------------------- | --------------------------------------------------------------------- |
+| A new or changed spec         | Burn-in: that spec five times, on at least five fresh emulators       |
+| Anything else specs depend on | The whole suite once: six emulators, one for visual and one for share |
+| Only Markdown                 | Nothing                                                               |
 
 One run takes at most 20 emulators. A pull request that changes more than about 25 tests at once burns
 each of them in less often, and the names of the jobs say how often. When even one repeat of each does

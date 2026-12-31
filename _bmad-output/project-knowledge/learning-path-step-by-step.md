@@ -223,6 +223,7 @@ story acceptance and the [deployment guide](deployment-guide.md) for the active 
 - [Step 133](#step-133-real-sign-in-and-first-launch) records CC-10.3, real sign-in and a true first launch in every native test.
 - [Step 134](#step-134-permissions-location-photos-and-links-on-a-real-phone-screen) records CC-10.4, tests that use the phone's own dialogs, photo picker and browser.
 - [Step 135](#step-135-mobilewright-on-a-hosted-mac) records CC-10.5, the proof run of the iOS specs on a hosted Mac.
+- [Step 136](#step-136-debug-client-share-sheet-and-image-export) records CC-10.6, one script connection for the debug app, and the share card export.
 - [Step 137](#step-137-pictures-of-the-smallest-phone) records CC-10.7, twelve approved pictures and the largest text on the smallest phone.
 - [Step 138](#step-138-a-sharded-mobilewright-lane-with-burn-in) records CC-10.8, native tests spread over emulators, with a burn-in for every changed spec.
 - [Step 128](#step-128-review-and-save-imported-pieces) records CC-9.2, done in PR #367.
@@ -18741,6 +18742,13 @@ Key takeaways:
 - State what is on screen before a link opens. Without that, a link that does nothing can pass.
 - The element tree does not know about the keyboard. A button under it reads as visible, and the touch
   lands on a key. A test that closes the keyboard first would have hidden that fault in the app.
+- Take the picture of a failure before the phone is put back. The first picture of a flaky test showed a
+  Google window that its own cleanup had opened. The real cause was a keyboard that had crashed.
+- A button in the element tree is not always ready for a tap. Android lists the elements of a new window
+  before its first frame is drawn. On a slow phone that took more than two seconds, and the tap on
+  "While using the app" went to the app below. Wait for the state that the phone itself reports.
+- Three causes can look like one flaky test: a crashed keyboard, text typed before the focus had moved,
+  and a tap on the last visible line of a button. Each one got its own fix and its own test.
 - Undo every change to the phone, and fail when the undo fails. The next test shares that phone.
 
 Story/Task mapping:
@@ -18780,6 +18788,8 @@ Tests that cover this step:
 - [deep-link-handling.spec.ts](../../mobilewright/tests/links/deep-link-handling.spec.ts) covers links
   into the open and the closed app, a link that is not valid, and the in-app browser.
 - [picture.test.mjs](../../mobilewright/support/os/picture.test.mjs) covers the picture comparison.
+- [text.test.mjs](../../mobilewright/support/actions/text.test.mjs) covers typing while another field has
+  the focus.
 - [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) covers putting the phone back, also
   after a command that fails.
 - [system-screens.test.mjs](../../mobilewright/support/os/system-screens.test.mjs) covers the questions
@@ -18851,6 +18861,71 @@ Tests that cover this step:
   [public-text.test.mjs](../../mobilewright/support/public-text.test.mjs) cover what is published.
 - [native-ios-host-load.test.mjs](../../scripts/ci/native-ios-host-load.test.mjs) covers settling.
 - [fill.spec.ts](../../mobilewright/tests/ios/fill.spec.ts) fills one field ten times per test.
+
+## Step 136: Debug client, share sheet and image export
+
+User/business impact:
+
+A member's share card reaches the photo library, or the app they pick, as the exact card they
+approved. The tests now compare those files byte for byte, on the app members install.
+
+Key takeaways:
+
+- Keep one connection open in a Node script and run `adb` between its steps. `stepsOn(app)` takes the
+  place of `maestro(flow)`, so a runner changes one function.
+- Do not trust a failure without its cause. One proof ended with "Command failed on iteration 1", which
+  hid that mobilecli had hung up. It asks a script for a sign of life every 54 seconds and waits 6 more,
+  and a script that sits in `spawnSync` cannot answer.
+- Ask the server what the right card is, then compare the file on the phone with it. A check that
+  reads both sides from the app can agree with a mistake.
+- Count every new picture. A search for the app's own file names would miss a second copy under
+  another name.
+- State what is not on screen before the action. The message of an earlier save would otherwise pass
+  for the new one.
+- A Release app gives its card no name on screen. Compare pictures of the card to see that the
+  watermark changed it.
+- Give each failure its own error: two new pictures, a changed byte, and a receiver that got nothing.
+- Connect to a phone with TalkBack only after TalkBack has started, and better after its focus has
+  landed. Reading the screen left the focus where it was in 10 of 10 rounds. When the connection was
+  open before TalkBack started, the app's own focus move was confirmed in only 2 of 5 rounds, against
+  5 of 5 without a connection.
+
+Story/Task mapping:
+
+Story CC-10.6.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.6.
+
+Sequence to follow:
+
+1. Read "Use Mobilewright in a Node script" in the [Mobilewright README](../../mobilewright/README.md).
+2. Read `connectNativeDevice` in `connect.mjs`, then `STEPS` and `stepsOn` in `steps.mjs`.
+3. Read `verifySavedCard` and `verifyReceivedCard` in `evidence.mjs`.
+4. Follow `share-card-export.spec.ts` from the open card to the file on the phone.
+5. Run `prove-debug-client.mjs` with one sign-in. Watch the three planted faults fail.
+
+Task owner map:
+
+- Connection: [connect.mjs](../../mobilewright/native/connect.mjs).
+- Steps: [steps.mjs](../../mobilewright/native/steps.mjs).
+- Files on the phone: [evidence.mjs](../../mobilewright/native/evidence.mjs).
+- Share sheet: [share-sheet.mjs](../../mobilewright/support/os/share-sheet.mjs).
+- Proof on the debug app: [prove-debug-client.mjs](../../mobilewright/native/prove-debug-client.mjs).
+
+Tests that cover this step:
+
+- [share-card-export.spec.ts](../../mobilewright/tests/share/share-card-export.spec.ts) covers the
+  watermark, the saved picture, the empty cache, a closed share sheet and the received file.
+- [evidence.test.mjs](../../mobilewright/native/evidence.test.mjs) covers each way a saved or a sent
+  card can be wrong.
+- [steps.test.mjs](../../mobilewright/native/steps.test.mjs) runs the steps on one app with work
+  between them, and plants faults in the composer.
+- [connect.test.mjs](../../mobilewright/native/connect.test.mjs) covers the device name, its own port,
+  the development link and the answered dialogs.
+- [share-sheet.test.mjs](../../mobilewright/support/os/share-sheet.test.mjs) covers opening, closing
+  and choosing in the share sheet.
 
 ## Step 137: Pictures of the smallest phone
 

@@ -2,7 +2,7 @@ import type { Screen } from '@mobilewright/core'
 import { expect } from '@mobilewright/test'
 import { isAbove } from '../support/actions/position'
 import { scrollAboveKeyboard } from '../support/actions/scroll'
-import type { ScreenContext } from '../support/actions/text'
+import { fillFocused, type ScreenContext } from '../support/actions/text'
 import type { Phone } from '../support/os/phone'
 
 /** From Profile: opens Locations. */
@@ -35,7 +35,8 @@ export async function savePlace(
       ? expect(field).toHaveValue(value)
       : expect(field).toHaveText(value)
   await expectName(city)
-  await field.fill(name)
+  // The search field above has the focus until now.
+  await fillFocused(field, name)
   await expectName(name)
   const save = id('location-save-button')
   await scrollAboveKeyboard(context, id('locations-screen'), save)

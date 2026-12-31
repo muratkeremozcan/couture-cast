@@ -74,7 +74,7 @@ test(
     await garment('white-sneakers').scrollIntoViewIfNeeded()
     await expect(garment('white-sneakers')).toBeVisible()
     await expect(garment('ankle-boots')).toHaveCount(0)
-    await openSaveSheet(screen)
+    await openSaveSheet(context)
     await id('guest-preview-save-cancel').tap()
     await expect(id('guest-preview-save-sheet')).toHaveCount(0)
     await garment('white-sneakers').scrollIntoViewIfNeeded()

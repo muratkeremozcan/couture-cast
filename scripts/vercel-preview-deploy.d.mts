@@ -21,6 +21,12 @@ export declare function configIdentity(
 ): string
 export type PreviewResult = { id: string; url: string; sha: string; reused: boolean }
 export type RunResult = PreviewResult & { alias?: string }
+export declare function vercelClient(
+  token: string,
+  fetchImpl: typeof fetch,
+  deadline: number,
+  now: () => number
+): (method: string, pathAndQuery: string, body?: unknown) => Promise<unknown>
 export declare function previewAliasHost(value: string | undefined): string | null
 export declare const WEB_PREVIEW_PROXY_ENV: { baseUrl: string; bypassSecret: string }
 export declare function ensureWebPreviewProxyEnv(

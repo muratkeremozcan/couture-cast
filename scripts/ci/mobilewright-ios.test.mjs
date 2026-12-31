@@ -13,6 +13,7 @@ import {
   BOOT_TIMEOUT_MS,
   DRIVER_AGENT,
   HOST_LOAD_POLICY,
+  QUIET_PASS_MS,
   INSTALL_CLIENT_TIMEOUT_MS,
 } from './native-ios-host-load.mjs'
 import {
@@ -119,6 +120,27 @@ describe('which events reach a Mac with Mobilewright', () => {
     })
 })
 
+// Story CC-10.5, criteria 1 and 2. Dropping a spec together with its name would satisfy every other
+// check here.
+test('the suites hold the three specs and the 100 fills the story asks for', () => {
+  const { specs, fills, fault } = SUITES
+  assert.deepEqual(specs.args, [
+    'auth/signin.spec',
+    'navigation/sanity.spec',
+    'wardrobe/garment-detail-tag-edit-flow.spec',
+  ])
+  const covered = new Set(specs.tests.map((name) => name.split('.ts › ')[0]))
+  assert.deepEqual([...covered], specs.args)
+  assert.deepEqual(fault.args, ['wardrobe/garment-detail-tag-edit-flow.spec'])
+  assert.deepEqual(fills.args, ['ios/fill.spec', '--repeat-each=10'])
+  assert.equal(fills.tests.length, 10)
+  const spec = fs.readFileSync(
+    path.join(root, 'mobilewright/tests/ios/fill.spec.ts'),
+    'utf8'
+  )
+  assert.match(spec, /^const FILLS = 10$/m)
+})
+
 test('the suites name tests that their spec files hold', () => {
   const missing = Object.values(SUITES).flatMap(({ args, tests }) =>
     tests.filter((name) => {
@@ -146,7 +168,7 @@ test('the step that runs the specs has a cap that holds every limit inside it', 
     launcher +
     BOOT_TIMEOUT_MS +
     INSTALL_CLIENT_TIMEOUT_MS +
-    2 * HOST_LOAD_POLICY.maxWaitSeconds * 1000 +
+    2 * (QUIET_PASS_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000) +
     agent +
     Number(step.env.MW_RUN_TIMEOUT_MS)
   assert.ok(step['timeout-minutes'] * 60_000 > budget, `${budget / 60_000} minutes`)
