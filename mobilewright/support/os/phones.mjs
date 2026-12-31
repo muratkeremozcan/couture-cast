@@ -82,13 +82,18 @@ export function androidPhone(
   }
   const warningOpen = () =>
     /mCurrentFocus=.*LocationOffWarningActivity/.test(shell('dumpsys window'))
-  /** Whether the window with the focus belongs to another app and has an area that takes touches. */
+  /**
+   * Whether the window with the focus belongs to another app and has an area that takes touches, with
+   * the keyboard gone.
+   */
   const otherWindowTakesTouches = () => {
     const input = shell(
       'dumpsys input | grep -E "^ +(displayId=0|[0-9]+:.* touchableRegion=)" || true'
     )
     const name = input.match(/displayId=0, name='([0-9a-f]+ [^']+)'/)?.[1]
     if (!name || name.includes(` ${app}/`)) return false
+    const keyboard = input.match(/: name=[0-9a-f]+ InputMethod, .*/)?.[0]
+    if (keyboard && !keyboard.includes('NOT_VISIBLE')) return false
     return new RegExp(`: name=${escaped(name)}, .*touchableRegion=\\[`).test(input)
   }
   /** Turning location off clears the cached mock position asynchronously in LocationManagerService. */
@@ -180,8 +185,9 @@ export function androidPhone(
       stop()
     },
     /**
-     * Android lists the elements of a new window before it has drawn its first frame. Until then the
-     * window takes no touches, and a tap goes to the app below without an error.
+     * Until a new window has drawn its first frame, a tap goes to the app below without an error. A
+     * window that opens while the keyboard closes sits higher first, and moves down once the keyboard
+     * is gone. Read its elements after this wait: a place read before is the wrong one.
      */
     async waitForTouch() {
       if (!(await until(otherWindowTakesTouches, touchTimeoutMs)))

@@ -113,6 +113,8 @@ test(
   `fillFocused`.
 - Animations are off on every device, and Android's spell checker is off, because it crashes Google's
   keyboard on the emulator. Wait for a state.
+- The Play Store is disabled during a run. On a new phone it updates Google Play services a few minutes
+  after the boot, and that ends Chrome, also in the middle of a test.
 - Take the ported flow out of its `coverage/pending/` file. The check fails on a flow that nobody
   lists, that two files claim, or that does not exist.
 - Prove a new spec with `--repeat-each=10` on a freshly booted emulator.
@@ -122,9 +124,10 @@ test(
 The `phone` fixture changes the phone and undoes it when the test ends. The other helpers answer the
 phone's own screens. They are in `support/os/system-screens.ts`.
 
-Android lists the buttons of a new window before it has drawn its first frame. Until then a tap goes to
-the app below, and nothing reports it. These helpers call `phone.waitForTouch()` before each tap. Call it
-yourself before you tap another screen of the phone.
+A tap on another app's screen can miss without an error. Until a new window has drawn its first frame,
+the tap goes to the app below. When the window opens while the keyboard closes, it sits higher first and
+moves down once the keyboard is gone. These helpers call `phone.waitForTouch()`, and then read the
+screen they tap. Do the same before you tap another screen of the phone.
 
 On a slow phone Android also restarts Google Play services, which then miss a position. `setLocation`
 waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
@@ -278,8 +281,11 @@ stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_S
 
 ## When Android says an app isn't responding
 
-- Before the first test, setup taps Wait until the screen stays clear for five seconds. If the dialog
-  keeps coming back, the run fails with `device_not_responding`.
+- Before the first test, setup taps Close app until a window has held the focus for five seconds.
+  After 120 seconds the run fails with `device_not_responding`. Wait would not end the usual case:
+  the emulator action presses a key before the launcher has a window, and Android then opens the
+  dialog again five seconds after every Wait.
 - During a test, the driver in `support/os/` taps Wait on a dialog about another app, such as System
   UI, and the run report lists it under `answeredDialogs`.
-- A dialog about our own app is never answered. It stays on screen and fails the test.
+- A dialog about our own app is never answered. It stays on screen and fails the test. Before the first
+  test it fails the run with `app_not_responding`.
