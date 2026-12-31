@@ -57,7 +57,7 @@ export const test = mergeTests(
     for (const check of checks) await check()
   },
   signIn: async (
-    { screen, recurse, backend, member, platform, beforeRemoval },
+    { screen, recurse, backend, member, platform, phone, beforeRemoval },
     use,
     testInfo
   ) => {
@@ -69,6 +69,7 @@ export const test = mergeTests(
         backend,
         member,
         beforeRemoval,
+        phone,
         platform: platform ?? 'android',
       })
       signedIn()

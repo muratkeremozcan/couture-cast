@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { Linking, Pressable, ScrollView, TextInput } from 'react-native'
+import { Linking, Pressable, TextInput } from 'react-native'
 import { router, Stack } from 'expo-router'
 import { useTranslation } from 'react-i18next'
 import {
@@ -32,6 +32,7 @@ import type {
   AccountDeletionReceiptResponse,
   AccountDeletionSubscription,
 } from '@couture/api-client/contracts/http'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { createSchemeStyles, Text, View } from '@/components/themed'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
 import { createMobileApiClient } from '@/src/lib/api-client'
@@ -92,12 +93,10 @@ export function AccountDeletionScreen() {
   }, [])
 
   return (
-    <ScrollView
+    <KeyboardScroll
       testID="account-deletion-screen"
       style={styles.page}
       contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
     >
       {receipt ? (
         <>
@@ -135,7 +134,7 @@ export function AccountDeletionScreen() {
       ) : (
         <Facts strings={strings} />
       )}
-    </ScrollView>
+    </KeyboardScroll>
   )
 }
 

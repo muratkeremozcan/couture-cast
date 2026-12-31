@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, Pressable } from 'react-native'
+import { Text, Pressable } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { router, useLocalSearchParams, type Href } from 'expo-router'
 import {
@@ -12,6 +12,7 @@ import {
   GoogleSignInButton,
   SignInDivider,
 } from '@/src/features/signup/google-sign-in-button'
+import { KeyboardScroll } from '@/components/keyboard-scroll'
 import { createSchemeStyles } from '@/components/themed'
 import { continuesToPreviewReview } from '@/src/lib/post-signin-destination'
 import { useAccessibilityAnnouncer } from '@/src/hooks/use-accessibility-announcer'
@@ -59,7 +60,11 @@ export default function SignInScreen() {
     setGoogleMessage(googleStrings[outcome.kind])
   }
   return (
-    <View testID="signin-screen" style={styles.container}>
+    <KeyboardScroll
+      testID="signin-screen"
+      style={styles.page}
+      contentContainerStyle={styles.container}
+    >
       <GoogleSignInButton
         from={fromPreview ? 'preview' : null}
         onOutcome={(outcome) => {
@@ -102,7 +107,7 @@ export default function SignInScreen() {
           </Text>
         </Pressable>
       ) : null}
-    </View>
+    </KeyboardScroll>
   )
 }
 /**
@@ -110,7 +115,8 @@ export default function SignInScreen() {
  * The plain React Native text here had no color, so the dark page showed black labels.
  */
 const useStyles = createSchemeStyles((colors) => ({
-  container: { flex: 1, padding: 24, gap: 16, backgroundColor: colors.page },
+  page: { backgroundColor: colors.page },
+  container: { padding: 24, gap: 16 },
   body: { fontSize: 16, lineHeight: 24, color: colors.ink },
   previewLink: { minHeight: 44, justifyContent: 'center' },
   previewLinkText: { textDecorationLine: 'underline', color: colors.ink },

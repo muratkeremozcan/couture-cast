@@ -62,6 +62,10 @@ vi.mock('../lib/notification-load-retry', async (importOriginal) => {
       hint.reject ? Promise.reject(new Error('hint')) : actual.retryAfterMs(error),
   }
 })
+vi.mock('@/components/keyboard-scroll', async (original) =>
+  (await import('@/src/test-utils/keyboard-scroll.js')).marked(await original())
+)
+import { expectReachableWithKeyboard } from '@/src/test-utils/keyboard-scroll'
 import NotificationSettingsScreen from '../../app/notification-settings'
 import deDE from '../../assets/locales/de-DE.json'
 import enCA from '../../assets/locales/en-CA.json'
@@ -117,6 +121,19 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = window.location.origin
 })
 describe('R11 native settings journeys', () => {
+  it('keeps the last field and Save reachable while the keyboard is open', async () => {
+    server.use(
+      http.get('*/api/v1/community/notification-preferences', () =>
+        HttpResponse.json({ data: { ...settings(), timezoneConfigured: true } })
+      )
+    )
+    await render(<NotificationSettingsScreen />)
+    identify('member-a')
+    expectReachableWithKeyboard(
+      await screen.findByDisplayValue('UTC'),
+      screen.getByText(label('save'))
+    )
+  })
   it('names the screen for native flows before the preferences load', async () => {
     // Maestro waits on this id: Sign out, the last control, can sit below the fold.
     session.hold = true
