@@ -60,6 +60,18 @@ const PROJECTS = [
     history: 'mobilewright-visual',
     shards: 1,
   },
+  // The specs read the cache of a Release app, which only root can, and a Play image has no root.
+  // One of them sends a card to the receiver app, which these jobs build.
+  {
+    project: 'share',
+    label: 'Share',
+    profile: 'pixel_6',
+    api: 36,
+    target: 'google_apis',
+    history: 'mobilewright-share',
+    shards: 1,
+    receiver: true,
+  },
 ]
 
 /**
@@ -94,7 +106,7 @@ export const needsSuite = (changed, paths) =>
  */
 function groupsOf(id, kind, args, shards, list) {
   return PROJECTS.flatMap((entry) => {
-    const { project, profile, api, target, history } = entry
+    const { project, profile, api, target, history, receiver } = entry
     const chosen = [`--project=${project}`, ...args]
     const tests = list(chosen).map(({ id: test, file, title }) => ({
       id: test,
@@ -111,6 +123,7 @@ function groupsOf(id, kind, args, shards, list) {
       api,
       target,
       history,
+      ...(receiver && { receiver }),
       // One argument a line, so none of them passes through a shell.
       args: shardCommand(['test', ...chosen], `${index + 1}/${total}`)
         .slice(1)
