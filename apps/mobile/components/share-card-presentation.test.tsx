@@ -5,7 +5,7 @@ import type * as ReactNativeModule from 'react-native'
 import type * as EdgeToEdgeModalModule from './edge-to-edge-modal'
 import React, { createElement, useEffect, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import {
   ResponseError,
@@ -14,6 +14,17 @@ import {
 } from '@couture/api-client'
 import { preparedShareCardFixture as card } from '@couture/api-client/testing/share-card-fixture'
 import i18n, { initI18n } from '@/src/lib/i18n'
+import { coverShareCardFaces } from '@/src/lib/share-card-face-privacy'
+// The retention test is about which covers survive a new root. The encoder paints a 1080x1350 card
+// in pure JavaScript here, so it answers with a stand-in; the composer privacy tests run it.
+vi.mock('../src/lib/share-card-face-privacy.js', () => ({
+  coverShareCardFaces: vi.fn((original: { sha256: string; pngBase64: string }) =>
+    Promise.resolve({
+      originalSha256: original.sha256,
+      card: { ...original, pngBase64: 'Y292ZXJlZA==', sha256: '1'.repeat(64) },
+    })
+  ),
+}))
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
 vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageTag: 'en-US', languageCode: 'en', regionCode: 'US' }],
@@ -363,11 +374,6 @@ describe('Android presentation open outcome', () => {
   })
 })
 describe('Android Activity root replacement', () => {
-  // The face editor loads its image codec on first use. A cold runner took over a second for that,
-  // which is as long as a query waits (PR 383), so it is loaded before the tests start.
-  beforeAll(async () => {
-    await import('../src/lib/share-card-face-privacy.js')
-  })
   it('retains matching Community covers and requires approval in the replacement root', async () => {
     const first = await open(sources[1])
     const tap = async (control: string) =>
@@ -384,6 +390,12 @@ describe('Android Activity root replacement', () => {
     await tap('review-covers')
     await screen.findByTestId('share-card-edit-covers')
     await ready()
+    // The stand-in ignores what it is asked for, so the request is checked here.
+    expect(coverShareCardFaces).toHaveBeenCalledExactlyOnceWith(
+      card,
+      [{ x: 540, y: 690, width: 47, height: 45 }],
+      expect.objectContaining({ aborted: false })
+    )
 
     first.unmount()
     render(<Host source={sources[1]} />)

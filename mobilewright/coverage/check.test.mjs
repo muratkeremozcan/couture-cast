@@ -1,5 +1,7 @@
 // Learning path Step 131: Shared Mobilewright test kit.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-131-shared-mobilewright-test-kit
+// Learning path Step 139: Navigation, Today and localization specs.
+// See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-139-navigation-today-and-localization-specs
 // Learning path Step 145: Mobilewright as the pull request gate.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-145-mobilewright-as-the-pull-request-gate
 import assert from 'node:assert/strict'
@@ -8,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
+import { parseAllDocuments } from 'yaml'
 import { checkCoverage } from './check.mjs'
 
 const FLOW = 'appId: app\n---\n- launchApp\n'
@@ -184,7 +187,8 @@ describe('Maestro coverage check', () => {
 // CI runs the command, so its exit code is the gate. The command finds its repository from its own
 // place, so a copy of it checks the small one, with a list of tests in place of Playwright's.
 describe('the command that CI runs', () => {
-  const run = (t, changes) => {
+  /** `env` is what GitHub Actions sets, and `SPECS` what the plan job passes on. */
+  const run = (t, changes, env = {}) => {
     const here = import.meta.dirname
     const root = repository(t, {
       'mobilewright/coverage/check.mjs': fs.readFileSync(
@@ -201,6 +205,8 @@ describe('the command that CI runs', () => {
     return spawnSync(process.execPath, ['mobilewright/coverage/check.mjs'], {
       cwd: root,
       encoding: 'utf8',
+      // The event of the run these tests are part of must not leak into the command.
+      env: { ...process.env, GITHUB_EVENT_NAME: '', SPECS: '', ...env },
     })
   }
 
@@ -228,6 +234,98 @@ describe('the command that CI runs', () => {
       assert.equal(stderr, `${problem}\n`)
       assert.equal(stdout, '')
     })
+
+  const record = (change) => ({
+    'mobilewright/coverage/accepted/CC-10.1.json': JSON.stringify({
+      'tests/navigation/sanity.spec.ts': { ...ACCEPTED, ...change },
+    }),
+  })
+  const UNCOUNTED = record({ burnIn: undefined })
+  const BY_HAND = { GITHUB_EVENT_NAME: 'workflow_dispatch', SPECS: 'navigation' }
+  const inRecord = (problem) =>
+    `tests/navigation/sanity.spec.ts: ${problem} in coverage/accepted/CC-10.1.json\n`
+
+  for (const [name, env] of [
+    ['a pull request', { GITHUB_EVENT_NAME: 'pull_request' }],
+    ['a pull request with `SPECS` set', { ...BY_HAND, GITHUB_EVENT_NAME: 'pull_request' }],
+    ['a nightly run', { GITHUB_EVENT_NAME: 'schedule' }],
+    ['a nightly run with `SPECS` set', { ...BY_HAND, GITHUB_EVENT_NAME: 'schedule' }],
+    ['a run by hand without specs', { ...BY_HAND, SPECS: '' }],
+    ['a run by hand with blank specs', { ...BY_HAND, SPECS: ' \n ' }],
+    ['a run on a laptop', {}],
+  ])
+    test(`${name} asks for the burn-in of each record`, (t) => {
+      const { status, stderr } = run(t, UNCOUNTED, env)
+      assert.equal(status, 1)
+      assert.equal(
+        stderr,
+        inRecord('no 10 of 10 on two or more fresh emulators') +
+          inRecord('no list of the CI runs behind its burn-in')
+      )
+    })
+
+  test('a run by hand on chosen specs does not ask for the burn-in it produces', (t) => {
+    const { status, stderr } = run(t, UNCOUNTED, BY_HAND)
+    assert.equal(status, 0, stderr)
+  })
+
+  for (const [name, changes, problem] of [
+    [
+      'a spec without a record',
+      { 'mobilewright/coverage/accepted/CC-10.1.json': null },
+      'tests/navigation/sanity.spec.ts: missing acceptance record in coverage/accepted/\n',
+    ],
+    [
+      'a record without assertions',
+      record({ burnIn: undefined, assertions: [] }),
+      inRecord('no list of checked assertions'),
+    ],
+    [
+      'a record without a negative control',
+      record({ burnIn: undefined, negativeControls: [] }),
+      inRecord('no negative control with its fault and the check that fails'),
+    ],
+    [
+      'a burn-in with a failure in it',
+      record({ burnIn: { ...ACCEPTED.burnIn, passed: 9 } }),
+      inRecord('no 10 of 10 on two or more fresh emulators'),
+    ],
+    [
+      'an unmapped root flow',
+      { ...UNCOUNTED, 'maestro/new.yaml': FLOW },
+      'maestro/new.yaml: not mapped to a spec, pending or retained\n',
+    ],
+  ])
+    test(`a run by hand on chosen specs still fails on ${name}`, (t) => {
+      const { status, stderr } = run(t, changes, BY_HAND)
+      assert.equal(status, 1)
+      assert.equal(stderr, problem)
+    })
+
+  const workflow = (name) =>
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, '../../.github/workflows', name),
+      'utf8'
+    )
+
+  test('the plan job runs the check on every event and passes the chosen specs', () => {
+    const steps = parseAllDocuments(workflow('mobilewright.yml'))[0].toJS().jobs.plan.steps
+    const step = steps.find(({ run }) => run === 'npm run test:mobilewright:unit')
+    assert.deepEqual(step, {
+      name: 'Check the kit and the lane without a device',
+      run: 'npm run test:mobilewright:unit',
+      // A rehearsed pull request is planned without the specs, so it asks for the burn-in too.
+      env: { SPECS: "${{ !inputs.as-pull-request && inputs.specs || '' }}" },
+    })
+  })
+
+  // Only the required `gate` status lets a pull request merge, and it leaves runs by hand out
+  // unless a workflow asks for them.
+  test('the PR gate does not ask to count runs by hand, or to pass over this workflow', () => {
+    const steps = parseAllDocuments(workflow('pr-gate.yml'))[0].toJS().jobs.watch.steps
+    const gate = steps.find(({ uses }) => uses?.startsWith('muratkeremozcan/pr-gate@'))
+    assert.deepEqual(gate.with, { mode: 'watch', publish: 'status' })
+  })
 })
 
 describe('PR gate acceptance records', () => {

@@ -3,7 +3,7 @@
     "assertions": [
       "The member signs in through the real screens and the backend holds one new session",
       "After a relaunch the tab bar and the outfit are visible and the signed-out welcome is absent",
-      "Profile opens with its account row and the title Profile",
+      "Old: the text Profile is visible after the Profile tab. New: the title is Profile and the account row is visible",
       "The relaunch adds no second session"
     ],
     "negativeControls": [

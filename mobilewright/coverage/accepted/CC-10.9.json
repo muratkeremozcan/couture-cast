@@ -1,0 +1,151 @@
+{
+  "tests/navigation/chip-navigation-bottom-nav.spec.ts": {
+    "assertions": [
+      "Old: the five tabs are visible and mobile-chip-navigation is not. New: the same, and Today is the selected tab. No screen renders the chips today, so the second check guards their return to Today",
+      "Old: the Community tab opens community-screen. New: community-screen is absent before the tap and visible after it, and Community is the selected tab"
+    ],
+    "negativeControls": [
+      {
+        "fault": "Today renders an element with the chip navigation's test id",
+        "fails": "the count of mobile-chip-navigation is 1 where 0 is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/navigation/five-tab-navigation.spec.ts": {
+    "assertions": [
+      "Old: each tab is right of the one before. New: the measured left edges give the order Today, Closet, Looks, Community, Profile",
+      "Old: each opened tab is selected and titled. New: the same, and no other tab is selected",
+      "Old: Today and Community show their first content, Closet its grid or empty state, Looks its first content. New: the same, with the grid, because the member has garments",
+      "Old: More offers Setup and Silhouette and closes with its X. New: the same, and Setup is absent before the menu opens",
+      "Old: Profile shows the account row, and Style under it lists three rows and goes Back to Profile. New: the same",
+      "Old: the capsule library has Back and its title, and Back returns to the Looks tab. New: the same"
+    ],
+    "negativeControls": [
+      {
+        "fault": "Closet and Looks are swapped in the shared tab list",
+        "fails": "the tabs from left to right"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/navigation/accessibility-hardening.spec.ts": {
+    "assertions": [
+      "Old: the five tabs are visible, and Community opens and closes. New: the same, and the selected tab follows",
+      "Old: the first swap option is checked, and choosing the second closes the dialog. New: the same, and the reopened dialog shows the chosen piece first and checked",
+      "Old: the dialog header-info-modal is not visible. Not ported: the app has no element with that id, so the check could not fail",
+      "Old: About and privacy opens with its title, and Back selects Profile. New: the same"
+    ],
+    "negativeControls": [
+      {
+        "fault": "Choosing a swap option changes nothing",
+        "fails": "the first option reads the old piece where the chosen one is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/navigation/analytics.spec.ts": {
+    "assertions": [
+      "Old: the forecast period reads Before school and the evening choice is selected. New: morning is selected, then evening alone, and the picker reads Going out",
+      "Old: the Account screen is open. New: its title is Account",
+      "Old: the diagnostics panel and its button are visible, and the press shows the alert_received line. New: the same, and the line is absent before the press"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The diagnostics button records nothing",
+        "fails": "the alert event is recorded"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/today/hero-experience.spec.ts": {
+    "assertions": [
+      "Old: Outfit details is visible and the comfort notes are not. New: the same",
+      "Old: after the press the comfort notes are reached by scrolling. New: the same, and they are visible"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The outfit details start open",
+        "fails": "the count of outfit-comfort-notes is 1 where 0 is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/today/localization.spec.ts": {
+    "assertions": [
+      "Old: Profile reads Profil and the language row reads its Turkish label. New: the same, and the member's profile holds tr-TR",
+      "Old: Today reads Bugün, Okuldan önce and Saatlik hava durumu. New: the same, and the hourly heading is absent before the weather header is pressed",
+      "Old: the language row reads English again. New: the same, the title is Profile and the member's profile holds en-US"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The Turkish label of the morning period is removed",
+        "fails": "Okuldan önce is not visible in the morning toggle"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  },
+  "tests/links/widget-deep-link.spec.ts": {
+    "assertions": [
+      "Old: Today starts on Before school. New: the morning period is selected and evening is not",
+      "Old: the am link selects morning and the evening link selects evening alone. New: the evening link moves the selection from morning, and the am link moves it back",
+      "New: an evening link starts the closed app on the evening period, and the app is in front"
+    ],
+    "negativeControls": [
+      {
+        "fault": "The app parses a widget link and leaves the period as it is",
+        "fails": "scenario-toggle-evening is not selected"
+      }
+    ],
+    "burnIn": {
+      "passed": 20,
+      "total": 20,
+      "emulators": 10,
+      "runs": [
+        53008960971
+      ]
+    }
+  }
+}

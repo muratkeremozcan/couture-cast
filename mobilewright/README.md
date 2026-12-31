@@ -329,7 +329,8 @@ gh workflow run mobilewright.yml --ref <branch> -f specs=navigation/analytics -f
 
 After a failure you fixed, count again from the fix. `node mobilewright/coverage/check.mjs` fails on a
 spec without a complete record, so the gate stays red until it has one. The check reads the numbers.
-Whether they are true is for the reviewer, who opens the runs.
+Whether they are true is for the reviewer, who opens the runs. A run by hand with `specs` asks for the
+rest of the record only, because it is the run that produces the numbers.
 
 Run chosen specs by hand, each as often as you like and on up to 20 fresh emulators:
 

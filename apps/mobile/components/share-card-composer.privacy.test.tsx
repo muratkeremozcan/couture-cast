@@ -6,11 +6,12 @@ import type * as FacePrivacyModule from '../src/lib/share-card-face-privacy'
 import { Buffer } from 'buffer'
 import { PNG } from 'pngjs/browser'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import {
   ResponseError,
   SHARE_CARD_MAX_BYTES,
+  abortError,
   decodeShareCardBase64,
   validateShareCardPng,
   type PreparedShareCard,
@@ -34,7 +35,27 @@ const loadMocks = vi.hoisted(() => {
 })
 vi.mock('../src/lib/share-card-face-privacy.js', async (original) => {
   const actual = await original<typeof FacePrivacyModule>()
-  return { ...actual, coverShareCardFaces: vi.fn(actual.coverShareCardFaces) }
+  // The encoder is pure JavaScript here, and V8 coverage makes one 1080x1350 render about eight
+  // times slower. Each distinct card and cover list runs the real encoder once, and a later request
+  // for the same one gets its result. The JavaScript encoder has no platform branch.
+  const renders = new Map<
+    string,
+    Awaited<ReturnType<typeof actual.coverShareCardFaces>>
+  >()
+  const renderOnce: typeof actual.coverShareCardFaces = async (card, covers, signal) => {
+    const key = JSON.stringify([card, covers])
+    const rendered = renders.get(key)
+    if (!rendered) {
+      const result = await actual.coverShareCardFaces(card, covers, signal)
+      renders.set(key, result)
+      return result
+    }
+    // The real encoder yields before it answers, and rejects a caller that has left.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (signal.aborted) throw abortError('Face cover preview cancelled')
+    return rendered
+  }
+  return { ...actual, coverShareCardFaces: vi.fn(renderOnce) }
 })
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
 vi.mock('@/src/lib/use-share-card-status-bar', () => ({
@@ -83,8 +104,13 @@ import {
 } from './share-card-composer.test-support'
 
 installComposerHooks()
-afterEach(() => {
+afterEach(async () => {
   boundary.exposeImageSource = false
+  // Back to the real encoder.
+  vi.mocked(coverShareCardFaces).mockReset()
+  // A test that shrinks the window would otherwise leave the next one with another layout, and so
+  // with other covers.
+  await setViewport(414, 896)
 })
 
 const community = { kind: 'community_post', postId: 'synthetic-photo' } as const
@@ -196,12 +222,28 @@ function touchPhoto(area: HTMLElement, locationX: number, locationY: number) {
   fireEvent(area, event)
 }
 
+let originalPixels: ReturnType<typeof PNG.sync.read> | undefined
+/** The cover the marker buttons place: from the middle of the photo, one step each way. */
+const BUTTON_COVER = { x: 540, y: 690, width: 47, height: 45 }
+
+/** The cover of two touches at two and four tenths of the photo, at the default window size. */
+const TOUCH_COVER = { x: 259, y: 419, width: 188, height: 181 }
+
+/** The card before any cover, decoded once: a decode is slow under coverage. */
+const originalRaster = () =>
+  (originalPixels ??= PNG.sync.read(Buffer.from(card.pngBase64, 'base64')))
+
+const coverPixel = [...Buffer.from(SHARE_CARD_FACE_COVER_COLOR.slice(1), 'hex'), 255]
+
 function pixel(png: { width: number; data: Buffer }, x: number, y: number) {
   const offset = (y * png.width + x) * 4
   return [...png.data.subarray(offset, offset + 4)]
 }
 
-const coverPixel = [...Buffer.from(SHARE_CARD_FACE_COVER_COLOR.slice(1), 'hex'), 255]
+/** The real encoder's picture of the button cover, painted once before the tests. */
+let painted: Awaited<ReturnType<typeof coverShareCardFaces>> | undefined
+
+const requestedCovers = () => vi.mocked(coverShareCardFaces).mock.calls.at(-1)?.[1]
 
 function expectExportsBlocked() {
   for (const action of ['share', 'save']) {
@@ -211,6 +253,15 @@ function expectExportsBlocked() {
 }
 
 describe('Step 101 native photo privacy', () => {
+  // The render and the decode that the pixel checks share. Under coverage they cost seconds on a slow
+  // runner, so they are prepared once, outside the time of any one test.
+  beforeAll(async () => {
+    originalRaster()
+    const { signal } = new AbortController()
+    painted = await coverShareCardFaces(card, [BUTTON_COVER], signal)
+    await coverShareCardFaces(card, [TOUCH_COVER], signal)
+  })
+
   it('101-OWNER: outfits keep the original action without a face editor', async () => {
     render(composer({ kind: 'outfit', recommendationId: 'synthetic-outfit' }))
     await ready()
@@ -274,10 +325,23 @@ describe('Step 101 native photo privacy', () => {
     expect(screen.getByTestId('share-card-cover-status')).toHaveTextContent(
       '1 cover placed.'
     )
-    const output = PNG.sync.read(Buffer.from(await loadEditedPreview(), 'base64'))
-    const original = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
-    expect(pixel(output, 350, 510)).toEqual(coverPixel)
-    expect(pixel(output, 150, 315)).toEqual(pixel(original, 150, 315))
+    // This window size has a cover of its own that no other test asks for. The rectangle is what
+    // this test is about, so the encoder answers with the picture painted before the tests.
+    vi.mocked(coverShareCardFaces).mockResolvedValueOnce(painted!)
+    await loadEditedPreview()
+    // Touches at two and four tenths of the Template 1 photo, which starts at 72, 240 and is
+    // 936 by 900 card pixels. The frame's layout rounds by up to 2 px.
+    const [cover, ...others] = requestedCovers() ?? []
+    expect(others).toEqual([])
+    for (const [edge, expected] of [
+      [cover!.x, 259],
+      [cover!.y, 420],
+      [cover!.x + cover!.width, 446],
+      [cover!.y + cover!.height, 600],
+    ] as const) {
+      expect(Number.isInteger(edge)).toBe(true)
+      expect(Math.abs(edge - expected)).toBeLessThanOrEqual(2)
+    }
   })
 
   it('101-EDIT: Undo cancels an unfinished corner and removes only the last completed cover', async () => {
@@ -310,10 +374,10 @@ describe('Step 101 native photo privacy', () => {
     expect(screen.queryByTestId('share-card-cover-2')).not.toBeInTheDocument()
     expectExportsBlocked()
 
-    const output = PNG.sync.read(Buffer.from(await loadEditedPreview(), 'base64'))
-    const original = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
-    expect(pixel(output, 545, 695)).toEqual(coverPixel)
-    expect(pixel(output, 610, 758)).toEqual(pixel(original, 610, 758))
+    await loadEditedPreview()
+    expect(coverShareCardFaces).toHaveBeenCalledOnce()
+    // Only the first cover is left. The second one is gone.
+    expect(requestedCovers()).toEqual([BUTTON_COVER])
     await click('edit-covers')
     await waitFor(() => expect(boundary.focus).toHaveBeenLastCalledWith(55))
     expect(screen.getByTestId('share-card-cover-1')).toBeInTheDocument()
@@ -368,9 +432,9 @@ describe('Step 101 native photo privacy', () => {
       const editedSha256 = await sha256Hex(bytes)
       expect(editedSha256).not.toBe(card.sha256)
 
-      const source = PNG.sync.read(Buffer.from(card.pngBase64, 'base64'))
+      const source = originalRaster()
       const output = PNG.sync.read(Buffer.from(bytes))
-      expect(pixel(output, 545, 695)[3]).toBe(255)
+      expect(pixel(output, 545, 695)).toEqual(coverPixel)
       expect(pixel(output, 545, 695)).not.toEqual(pixel(source, 545, 695))
       expect(pixel(output, 25, 25)).toEqual(pixel(source, 25, 25))
       expect(pixel(output, 525, 675)).toEqual(pixel(source, 525, 675))
