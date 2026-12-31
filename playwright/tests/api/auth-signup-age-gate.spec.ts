@@ -20,6 +20,7 @@ import {
   federatedSignupStatusResponseSchema,
   signupResponseSchema,
 } from '@couture/api-client/contracts/http'
+import { deploymentCookie } from '../../global-setup-vercel-bypass'
 import { test, expect } from '../../support/fixtures/merged-fixtures'
 import {
   buildUniqueId,
@@ -60,7 +61,12 @@ async function verifiedIdentity(
 async function federatedStatus(apiBaseUrl: string, accessToken: string) {
   const response = await fetch(
     `${apiBaseUrl.replace(/\/$/, '')}/api/v1/auth/signup/federated`,
-    { headers: { authorization: `Bearer ${accessToken}` } }
+    {
+      headers: {
+        ...deploymentCookie(apiBaseUrl),
+        authorization: `Bearer ${accessToken}`,
+      },
+    }
   )
   expect(response.status).toBe(200)
   return federatedSignupStatusResponseSchema.parse(await response.json()).status

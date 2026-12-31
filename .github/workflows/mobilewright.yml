@@ -159,7 +159,7 @@ jobs:
         if: ${{ !cancelled() && steps.supabase.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: mobilewright-supabase-start-log-${{ github.run_attempt }}
+          name: mobilewright-supabase-start-log-${{ matrix.runner }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/supabase-start/start.log
           retention-days: 7
           if-no-files-found: ignore

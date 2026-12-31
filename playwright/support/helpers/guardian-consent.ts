@@ -6,6 +6,7 @@ import {
   guardianInvitationAcceptResponseSchema,
   guardianInvitationResponseSchema,
 } from '@couture/api-client/contracts/http'
+import { deploymentCookie } from '../../global-setup-vercel-bypass'
 import {
   createGuardianEmail,
   createTeenSignupPayload,
@@ -65,6 +66,7 @@ async function postGuardianCall(
   const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}${path}`, {
     method: 'POST',
     headers: {
+      ...deploymentCookie(apiBaseUrl),
       ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
       'content-type': 'application/json',
     },

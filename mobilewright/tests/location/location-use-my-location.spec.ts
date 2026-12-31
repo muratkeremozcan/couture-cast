@@ -52,7 +52,9 @@ test(
 
     await log.step('Refuse: the app explains it and still offers the search')
     await expect(id('location-error')).not.toBeVisible()
-    await answerPermission(screen, /location/i, 'deny', () => useMyLocation.tap())
+    await answerPermission({ screen, phone }, /location/i, 'deny', () =>
+      useMyLocation.tap()
+    )
     await expect(id('location-error')).toHaveText(
       'Location access is off. Search for your city instead.'
     )
@@ -74,9 +76,11 @@ test(
       await openPlaces(screen)
       await useMyLocation.tap()
     } else {
-      await answerPermission(screen, /location/i, 'allow', () => useMyLocation.tap())
+      await answerPermission({ screen, phone }, /location/i, 'allow', () =>
+        useMyLocation.tap()
+      )
     }
-    await expectAfterPosition(screen, id('location-search-option-0'))
+    await expectAfterPosition({ screen, phone }, id('location-search-option-0'))
     await expect(id('location-error')).not.toBeVisible()
     await savePlace(
       { screen, recurse, phone, platform: platform! },

@@ -6,6 +6,7 @@
  * the cap applies to the expanded list. Listing makes no network requests.
  */
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PlaywrightTestConfig } from '@playwright/test'
@@ -78,6 +79,23 @@ describe('deployed smoke selection', () => {
       false
     )
   })
+
+  // Playwright records an assertion message as the step's title on a passing run too, so it
+  // reaches the HTML report, where the artifact scan refuses a JWT. A signed storage URL
+  // carries one.
+  it.each(['allocationBody', 'commitBody'])(
+    'the deployed upload case redacts %s before it becomes a message',
+    (body) => {
+      const source = readFileSync(
+        resolve(repoRoot, 'playwright/tests/wardrobe-upload-deployed.spec.ts'),
+        'utf8'
+      )
+      const uses = source.match(new RegExp(`JSON\\.stringify\\(${body}\\)`, 'g'))
+
+      expect(uses).toHaveLength(1)
+      expect(source).toContain(`redactSecrets(JSON.stringify(${body}), [])`)
+    }
+  )
 
   it.each(['preview', 'prod'] as const)(
     `the %s lane lists between 1 and ${MAX_LISTED_TESTS} tests, the required checks among them`,

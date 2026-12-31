@@ -107,12 +107,16 @@ export function androidDevice(serial, apk, hash, env, host) {
   const ports = androidReversePorts(Object.values(DEVICE_PORTS))
   const hostPort = (port) =>
     ({ [DEVICE_PORTS.api]: host.api, [DEVICE_PORTS.auth]: host.auth })[port] ?? port
-  // Mobilewright turns these off for the run (`animations` in mobilewright.config.ts).
-  const animations = [
-    'window_animation_scale',
-    'transition_animation_scale',
-    'animator_duration_scale',
-  ].map((key) => ({ key, value: shell('settings', 'get', 'global', key) }))
+  // Google's keyboard on the emulator can crash while it checks the spelling of a field, and then the
+  // keyboard closes under the test (SIGILL in its GrammarChecker). No spec needs the check.
+  const spellChecker = ['secure', 'spell_checker_enabled']
+  // Mobilewright turns the animations off for the run (`animations` in mobilewright.config.ts).
+  const settings = [
+    ['global', 'window_animation_scale'],
+    ['global', 'transition_animation_scale'],
+    ['global', 'animator_duration_scale'],
+    spellChecker,
+  ].map((setting) => ({ setting, value: shell('settings', 'get', ...setting) }))
   return {
     id,
     serial,
@@ -131,6 +135,7 @@ export function androidDevice(serial, apk, hash, env, host) {
             options
           ),
       })
+      shell('settings', 'put', ...spellChecker, '0')
       adb('install', '-r', apk)
       const installed = shell('pm', 'path', bundle).replace(/^package:/, '')
       if (
@@ -216,11 +221,11 @@ export function androidDevice(serial, apk, hash, env, host) {
       }
       for (const port of ports)
         bestEffort(() => adb('reverse', '--remove', 'tcp:' + port))
-      for (const { key, value } of animations)
+      for (const { setting, value } of settings)
         bestEffort(() =>
           value === 'null'
-            ? shell('settings', 'delete', 'global', key)
-            : shell('settings', 'put', 'global', key, value)
+            ? shell('settings', 'delete', ...setting)
+            : shell('settings', 'put', ...setting, value)
         )
       if (hasPackage()) errors.push('uninstall_failed')
       if (servers().length || forwards().length) errors.push('device_server_leak')

@@ -2,6 +2,7 @@
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-104-email-signup-and-database-identity-safety
 // Story 8.1 review item 8: a seeding step that fails after the Auth user exists deletes that
 // Auth user, so a failed setup leaves no verified identity behind on the stack.
+import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({
@@ -24,7 +25,13 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }))
 
-import { createVerifiedIdentity, signUpVerifiedMember } from './verified-signup'
+import { VERCEL_BYPASS_STATE_PATH } from '../../global-setup-vercel-bypass'
+import { inviteGuardianAsTeen } from './guardian-consent'
+import {
+  createVerifiedIdentity,
+  finishSignup,
+  signUpVerifiedMember,
+} from './verified-signup'
 
 const config = { url: 'http://auth.invalid', serviceRoleKey: 'service', anonKey: 'anon' }
 const AUTH_ID = 'auth-user-1'
@@ -46,7 +53,65 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
+})
+
+/** What global setup leaves on a protected preview: one cookie per deployment host. */
+function mintedCookies(...hosts: string[]) {
+  const state = JSON.stringify({
+    cookies: hosts.map((host) => ({
+      name: '_vercel_jwt',
+      value: `jwt-for-${host}`,
+      domain: host,
+    })),
+    origins: [],
+  })
+  const read = fs.readFileSync
+  vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) =>
+    file === VERCEL_BYPASS_STATE_PATH ? state : read(file, options)
+  )
+}
+
+const sentHeaders = () => fetchMock.mock.calls[0]?.[1]?.headers
+
+/** The raw API calls, which Playwright's storage state never reaches. */
+const rawApiCalls = [
+  ['the signup finish', (base: string) => finishSignup(base, 'bearer', {})],
+  [
+    'the guardian invitation',
+    (base: string) =>
+      inviteGuardianAsTeen(base, 'bearer', {
+        teenId: 'teen-1',
+        guardianEmail: 'g@synthetic.test',
+        consentLevel: 'full_access',
+      }),
+  ],
+] as const
+
+describe.each(rawApiCalls)('%s on a protected preview', (_name, call) => {
+  beforeEach(() => {
+    fetchMock.mockResolvedValue(Response.json({}))
+  })
+
+  it('sends the protection cookie of the API host and no other', async () => {
+    mintedCookies('api.preview.invalid', 'web.preview.invalid')
+
+    await call('https://api.preview.invalid')
+
+    expect(sentHeaders()).toMatchObject({
+      authorization: 'Bearer bearer',
+      cookie: '_vercel_jwt=jwt-for-api.preview.invalid',
+    })
+  })
+
+  it('sends no cookie to a host global setup minted none for', async () => {
+    mintedCookies('api.preview.invalid')
+
+    await call('http://api.invalid')
+
+    expect(sentHeaders()).not.toHaveProperty('cookie')
+  })
 })
 
 describe('verified signup cleanup', () => {
