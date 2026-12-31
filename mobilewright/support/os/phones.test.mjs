@@ -124,10 +124,14 @@ function fakeAndroid(
     [/^am clear-debug-app/, () => (state.debugApp = null)],
     [/^am force-stop/, () => ''],
   ]
-  // Each answer comes later, as from a real phone, so a step that does not wait for it shows.
+  /** The command that runs now. A step that does not wait for its command meets the next one here. */
+  let running
   const adb = async (first, ...rest) => {
-    await new Promise(setImmediate)
     const command = first === 'shell' ? rest[0] : [first, ...rest].join(' ')
+    assert.equal(running, undefined, `"${command}" starts before the last command ends`)
+    running = command
+    await new Promise(setImmediate)
+    running = undefined
     if (fail(command)) throw new Error(`planted: ${command}`)
     if (first === 'push') return state.files.set(rest[1].split('/').at(-1), 0) && ''
     const [pattern, run] = handlers.find(([known]) => known.test(command)) ?? []
@@ -471,6 +475,16 @@ describe('the name of a photo in the system picker', () => {
     assert.doesNotMatch('Photo, January 12, 9:05 AM', name)
   })
 
+  test('comes once the iOS simulator has the photo', async () => {
+    let added = false
+    const simctl = async () => {
+      await new Promise(setImmediate)
+      added = true
+    }
+    await iosPhone(simctl, { id: 'sim' }, []).addPhoto('/a.png', 'a', new Date(0))
+    assert.ok(added)
+  })
+
   test('is a minute of the past year that no other photo has', () => {
     const now = Date.UTC(2027, 0, 2, 9, 5, 30)
     assert.equal(uniqueMinute(now, 0).toISOString(), '2027-01-02T09:04:00.000Z')
@@ -487,6 +501,7 @@ test('a location allowed in the iOS settings is reset after the test', async () 
     calls.push(args.join(' '))
   }
   await iosPhone(simctl, { id: 'sim' }, undo).allowLocationInSettings('app')
+  assert.deepEqual(calls, ['privacy sim grant location app'])
   assert.deepEqual(await attemptAll(undo), [])
   assert.deepEqual(calls, [
     'privacy sim grant location app',

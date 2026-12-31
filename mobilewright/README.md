@@ -133,20 +133,20 @@ On a slow phone Android also restarts Google Play services, which then miss a po
 waits until they can hear it, and `expectAfterPosition` reports the position again until the result is
 there, as a real GPS does.
 
-| You need                      | Use                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                         |
-| The phone at a place          | `phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)`     |
-| A photo from the library      | `await phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())` |
-| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                          |
-| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed        |
-| A partner page                | `await phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`           |
-| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                              |
+| You need                      | Use                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| An answer to a permission     | `answerPermission({ screen, phone }, /location/i, 'allow', () => button.tap())`                           |
+| The phone at a place          | `await phone.setLocation({ latitude, longitude })`, then `expectAfterPosition({ screen, phone }, result)` |
+| A photo from the library      | `await phone.addPhoto(png)` returns a name for `pickPhoto({ screen, phone }, name, () => button.tap())`   |
+| A picture you can check later | `drawPicture()` and `comparePortraitCutout(bytes)` in `support/os/picture.mjs`                            |
+| A link into the app           | `openLink({ screen, phone }, device, 'couturecast-story68:///?...', result)`, app open or closed          |
+| A partner page                | `await phone.readyBrowser()` first, then `closeBrowserAt({ screen, phone }, platform!, host)`             |
+| What the weather provider got | `weatherDouble(apiRequest)` in `support/weather-double.ts`                                                |
 
 - Every test starts with cleared app data, so the phone asks for each permission again. After a refusal
-  Android asks once more. iOS does not: use `phone.allowLocationInSettings(bundleId!)` and start the
+  Android asks once more. iOS does not: use `await phone.allowLocationInSettings(bundleId!)` and start the
   app again.
-- Await every `phone` call. To run `adb` or `simctl` in a test, use `command` in
+- Await every `phone` call. ESLint fails on one that is not awaited. To run `adb` or `simctl` in a test, use `command` in
   `support/os/command.mjs`. A synchronous call such as `execFileSync` blocks the test, and mobilecli
   hangs up on a test that it cannot reach for 6 seconds. The next step then fails with
   `WebSocket connection closed (code=1006)`.
@@ -221,15 +221,17 @@ The nightly runners need `adb` between two steps, so they use Mobilewright as a 
 ```js
 const app = await connectNativeDevice('emulator-5576')
 const step = stepsOn(app)
+const adb = adbFor('emulator-5576')
 await app.openDevClient()
 await step('maestro/story65/open-app.yaml')
-adb('shell', 'cmd', 'statusbar', 'collapse')
+await adb('shell', 'cmd', 'statusbar', 'collapse')
 await step('maestro/story68/open-outfit.yaml')
 await app.close()
 ```
 
-`adb` may be `spawnSync`. While a script waits in it, the script cannot answer mobilecli, which then
-hangs up after a minute. The next read of the screen connects again.
+Use `adbFor(serial)` from [`native/evidence.mjs`](native/evidence.mjs), and await it. A script that
+still calls `spawnSync` cannot answer mobilecli meanwhile, and mobilecli hangs up after a minute. The
+next read of the screen connects again.
 
 `STEPS` in [`native/steps.mjs`](native/steps.mjs) lists the flows that have a step. Any other name
 throws `native_step_unknown`. This proves all of it on the debug app, 20 sign-ins and one share card:

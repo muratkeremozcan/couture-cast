@@ -46,6 +46,8 @@ const androidQuestion = () => [
 ]
 const picker = () => [node('Image', 'Photo A'), node('Image', 'Photo B')]
 
+const done = () => Promise.resolve()
+
 /** How far a question moves down when the keyboard under it is gone. */
 const KEYBOARD_SHIFT = 45
 
@@ -85,9 +87,8 @@ function phone(first, next = {}) {
   }
   const screen = new Screen(driver, { timeout: 500 })
   const show = (next) => (nodes = next)
-  return { screen, phone: { waitForTouch, reportLocation: () => undefined }, taps, show }
+  return { screen, phone: { waitForTouch, reportLocation: done }, taps, show }
 }
-const done = () => Promise.resolve()
 
 describe('picking a photo', () => {
   for (const [name, question, allow] of [
@@ -163,7 +164,13 @@ test('a position turns on Location Accuracy when Google asks for it', async () =
 test('a position that Google missed is reported until the result comes', async () => {
   const { taps, ...context } = phone([])
   let reports = 0
-  const reportLocation = () => {
+  let reporting = false
+  const reportLocation = async () => {
+    assert.equal(reporting, false, 'one report ends before the next starts')
+    reporting = true
+    // Longer than the time between two looks at the screen.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    reporting = false
     if (++reports === 3) context.show([node('StaticText', 'Chicago', 'place')])
   }
   await expectAfterPosition(
@@ -172,6 +179,18 @@ test('a position that Google missed is reported until the result comes', async (
   )
   assert.equal(reports, 3)
   assert.deepEqual(taps, [])
+})
+
+test('a report that fails ends the wait with its own error', async () => {
+  const { screen, phone: working } = phone([])
+  const reportLocation = () => Promise.reject(new Error('phone gone'))
+  await assert.rejects(
+    expectAfterPosition(
+      { screen, phone: { ...working, reportLocation } },
+      screen.getByTestId('place')
+    ),
+    /phone gone/
+  )
 })
 
 test('the in-app browser is closed at the host it opened', async () => {

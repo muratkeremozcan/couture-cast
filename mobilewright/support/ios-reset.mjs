@@ -1,7 +1,6 @@
 // Learning path Step 133: Real sign-in and first launch.
 // See _bmad-output/project-knowledge/learning-path-step-by-step.md#step-133-real-sign-in-and-first-launch
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { run } from './os/command.mjs'
 
 /**
  * Empties a simulator's keychain. The app keeps its Supabase session there, outside the data that
@@ -9,7 +8,8 @@ import { promisify } from 'node:util'
  * @param {string} udid a booted simulator
  */
 export async function resetIosKeychain(udid) {
-  await promisify(execFile)('xcrun', ['simctl', 'keychain', udid, 'reset'], {
+  await run('xcrun', ['simctl', 'keychain', udid, 'reset'], {
+    encoding: 'utf8',
     timeout: 30_000,
   })
 }
