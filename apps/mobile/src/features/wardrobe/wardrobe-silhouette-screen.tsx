@@ -11,7 +11,7 @@
 // wardrobe-capsules.tsx, which does use Stack.Screen, has no tests today). The
 // thin app/wardrobe-silhouette.tsx route sets the nav title instead.
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native'
 import { useTranslation } from 'react-i18next'
 
 import { Text } from '@/components/themed'
@@ -36,7 +36,8 @@ export function WardrobeSilhouetteScreen() {
   }, [])
 
   return (
-    <View style={styles.screen} testID="wardrobe-silhouette-screen">
+    // It scrolls: on a small phone the My Form photo pushes Remove below the screen.
+    <ScrollView contentContainerStyle={styles.screen} testID="wardrobe-silhouette-screen">
       {isResolvingToken ? (
         <ActivityIndicator accessibilityLabel={t('wardrobe.silhouette.title')} />
       ) : accessToken ? (
@@ -44,10 +45,10 @@ export function WardrobeSilhouetteScreen() {
       ) : (
         <Text accessibilityRole="alert">{t('wardrobe.silhouette.sign_in_required')}</Text>
       )}
-    </View>
+    </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 20 },
+  screen: { flexGrow: 1, padding: 20 },
 })

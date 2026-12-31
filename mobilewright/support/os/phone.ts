@@ -30,6 +30,13 @@ export interface Phone {
   addPhoto: (png: Buffer) => Promise<RegExp>
   /** Lets the in-app browser open its page at once, without the browser's own welcome. */
   readyBrowser: () => Promise<void>
+  /** Goes to the phone's home screen and back to the app, which keeps what it shows. */
+  returnToApp: () => Promise<void>
+  /**
+   * Whether the app holds an Android permission now. A screen of the app can move on after a
+   * refusal, so ask the phone. For Android only.
+   */
+  hasPermission: (permission: string) => Promise<boolean>
   /**
    * Waits until a screen that another app has opened over this one takes touches and stands still. The
    * helpers in `system-screens.ts` wait before they read what they tap. iOS needs no wait.
@@ -69,6 +76,12 @@ export const test = base.extend<{ phone: Phone }>({
         }
       },
       readyBrowser: () => system.readyBrowser(),
+      returnToApp: () => system.returnToApp(),
+      hasPermission: async (permission) => {
+        if (!('hasPermission' in system))
+          throw new Error('permission_read_is_android_only')
+        return system.hasPermission(permission)
+      },
       waitForTouch: () => system.waitForTouch(),
       keyboardTop: () => system.keyboardTop(),
     })

@@ -24,8 +24,8 @@ async function recurse(command, predicate, { error }) {
  * The form in Places as Android reports it: a part outside the form is cut off, and an element
  * wholly outside is missing. `end` is where the form ends, and `room` how far it scrolls.
  */
-function places({ end, room, closesOnSwipe = false }) {
-  const state = { scrolled: 0, swipes: [], taps: 0, keyboard: KEYBOARD_TOP }
+function places({ end, room, closesOnSwipe = false, stuck = false }) {
+  const state = { scrolled: 0, swipes: [], taps: 0, returns: 0, keyboard: KEYBOARD_TOP }
   const node = (identifier, y, height, children = []) => ({
     type: 'View',
     identifier,
@@ -60,15 +60,21 @@ function places({ end, room, closesOnSwipe = false }) {
       const field = FIELD.top - state.scrolled
       assert.ok(y >= field && y < field + FIELD.height, `tap outside the field at ${y}`)
       state.taps += 1
-      state.keyboard = KEYBOARD_TOP
+      // Android drops every tap once the keyboard app has not drawn the keyboard it was asked for.
+      if (!stuck || state.returns) state.keyboard = KEYBOARD_TOP
       return Promise.resolve()
     },
   }
   const screen = new Screen(driver, { timeout: 100 })
   const keyboardTop = () => Promise.resolve(state.keyboard)
+  const returnToApp = () => {
+    state.returns += 1
+    state.keyboard = KEYBOARD_TOP
+    return Promise.resolve()
+  }
   const scroll = (platform = 'android', ...focused) =>
     scrollAboveKeyboard(
-      { screen, recurse, platform, phone: { keyboardTop } },
+      { screen, recurse, platform, phone: { keyboardTop, returnToApp } },
       screen.getByTestId('form'),
       screen.getByTestId('save'),
       ...focused.map((name) => screen.getByTestId(name))
@@ -124,6 +130,15 @@ describe('scrolling a form while the keyboard is open', () => {
     state.keyboard = undefined
     await scroll('android', 'field')
     assert.equal(state.taps, 1)
+    assert.equal(state.scrolled, 260)
+  })
+
+  test('leaves the app and comes back when taps on the field open no keyboard', async () => {
+    const { scroll, state } = places({ end: KEYBOARD_TOP, room: 260, stuck: true })
+    state.keyboard = undefined
+    await scroll('android', 'field')
+    assert.equal(state.returns, 1)
+    assert.equal(state.taps, 5)
     assert.equal(state.scrolled, 260)
   })
 
