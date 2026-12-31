@@ -1075,7 +1075,7 @@ export class WardrobeService {
       data: {
         category: input.category,
         subtype: targetSubtype,
-        material: targetMaterial,
+        material: input.expected ? garment.material : targetMaterial,
         comfort_range: input.comfortRange,
         upload_status: 'ready',
         tags_confirmed_at: isFirstConfirmation ? now : (garment.tags_confirmed_at ?? now),
