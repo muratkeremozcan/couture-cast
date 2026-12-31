@@ -72,6 +72,15 @@ on:
       - scripts/lib/story68-prepared-card.mjs
       - scripts/lib/story69-share-sheet.mjs
       - scripts/lib/share-card-cache.mjs
+      # What those import in turn.
+      - scripts/ci/native-api-requests.mjs
+      - scripts/ci/native-ios-public-diagnostics.mjs
+      - scripts/lib/share-card-audit-report.mjs
+      - scripts/lib/share-card-native-diagnostics.mjs
+      - scripts/lib/share-card-native-failure.mjs
+      - scripts/lib/story101-native-face-cover.mjs
+      - scripts/lib/story68-auth-otp-observations.mjs
+      - scripts/lib/story68-ios-focus-observation.mjs
       - apps/mobile/modules/share-card-native-share/android/unit-tests/**
       - apps/mobile/modules/share-card-native-share/android/test-receiver/**
       - scripts/ci/gradle-resolution-retry.mjs
@@ -264,6 +273,8 @@ jobs:
       - name: Install the SDK packages the receiver app builds with
         if: ${{ matrix.job.receiver }}
         timeout-minutes: 5
+        env:
+          SDK_INSTALL_BUDGET_SECONDS: '240'
         run: bash scripts/ci/android-sdk-install.sh 'platforms;android-36' 'build-tools;35.0.0'
       # The receiver is a module of the share unit-test project, so this restores the Gradle cache
       # that actions-cache-refresh.yml's robolectric-gradle job writes for that project on main

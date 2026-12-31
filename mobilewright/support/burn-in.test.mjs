@@ -274,7 +274,7 @@ test('a changed share spec burns in with the share project', async (t) => {
   assert.deepEqual(runAll(repo, groups).problems, [])
 })
 
-test('the whole suite of this repository leaves no Android spec out', (t) => {
+test('the whole suite of this repository plans every Android spec in one project', (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-suite-'))
   t.after(() => fs.rmSync(folder, { recursive: true }))
   const { status, stderr } = spawnSync(
@@ -298,12 +298,15 @@ test('the whole suite of this repository leaves no Android spec out', (t) => {
   )
   assert.equal(status, 0, stderr)
   const groups = JSON.parse(fs.readFileSync(path.join(folder, 'plan.json'), 'utf8'))
-  const planned = new Set(groups.flatMap(({ tests }) => tests.map(({ file }) => file)))
+  // Once for each group, so a spec that two projects take shows up twice.
+  const planned = groups.flatMap(({ tests }) => [
+    ...new Set(tests.map(({ file }) => file)),
+  ])
   // ios/ belongs to the iOS workflow.
   const specs = fs
     .readdirSync(path.join(framework, 'tests'), { recursive: true })
     .filter((file) => file.endsWith('.spec.ts') && !file.startsWith(`ios${path.sep}`))
-  assert.deepEqual([...planned].sort(), specs.sort())
+  assert.deepEqual(planned.sort(), specs.sort())
 })
 
 test('a changed iOS-only spec falls back to the Android suite', async (t) => {

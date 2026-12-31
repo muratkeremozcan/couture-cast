@@ -799,7 +799,53 @@ describe('the workflow', () => {
       'cache-read-only': true,
     })
     assert.deepEqual(gradle.env, writerJob.env)
-    assert.ok(device.steps.indexOf(gradle) < specsStep())
+    const build = at((step) => step.run?.includes(SHARE_RECEIVER_GRADLE_TASK))
+    assert.ok(
+      device.steps.indexOf(gradle) < build,
+      'Gradle and its cache before the build'
+    )
+  })
+
+  test('bounds the receiver steps, and the SDK install ends inside its step', () => {
+    const receiver = device.steps.filter(
+      (step) => step.if === SHARE_ONLY && step.run !== undefined
+    )
+    assert.equal(receiver.length, 2)
+    for (const step of receiver) {
+      const limit = step['timeout-minutes']
+      assert.ok(limit > 0 && limit <= 8, `${step.name}: ${limit}`)
+    }
+    const [sdk] = receiver
+    // The script gives up and names the package before GitHub kills the step.
+    const budget = Number(sdk.env?.SDK_INSTALL_BUDGET_SECONDS)
+    assert.ok(budget > 0 && budget + 10 < sdk['timeout-minutes'] * 60, `${budget} s`)
+  })
+
+  /** The files a file imports by a relative path. */
+  const importsOf = (file) =>
+    [
+      ...fs
+        .readFileSync(path.join(root, file), 'utf8')
+        .matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+\.[cm]?js)['"]/g),
+    ].map(([, target]) => path.posix.join(path.posix.dirname(file), target))
+
+  test('wakes for every script the share specs reach through their imports', () => {
+    const reached = new Set(
+      [
+        'mobilewright/tests/share/share-card-export.spec.ts',
+        'mobilewright/native/evidence.mjs',
+      ]
+        .flatMap(importsOf)
+        .filter((file) => file.startsWith('scripts/'))
+    )
+    // A set also visits what is added to it while it is walked.
+    for (const file of reached) for (const next of importsOf(file)) reached.add(next)
+    assert.ok(reached.has('scripts/lib/story69-share-sheet.mjs'))
+    assert.ok(reached.has('scripts/lib/story68-ios-focus-observation.mjs'))
+    assert.deepEqual(
+      [...reached].filter((file) => !needsSuite([file], paths)),
+      []
+    )
   })
 
   test('wakes for a change to what only the share specs read', () => {

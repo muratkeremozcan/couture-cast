@@ -661,6 +661,9 @@ const READ_IN_ITS_OWN_WORKFLOW = [
   [mobilewrightLaneTest, 'mobilewright/support/sign-in-result.mjs'],
   [mobilewrightLaneTest, 'mobilewright/support/tests.mjs'],
   [mobilewrightLaneTest, 'playwright/scripts/burn-in-changed.ts'],
+  // It starts from these two to find every script the share specs import.
+  [mobilewrightLaneTest, 'mobilewright/native/evidence.mjs'],
+  [mobilewrightLaneTest, 'mobilewright/tests/share/share-card-export.spec.ts'],
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/run.mjs'],
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/owned.mjs'],
   ['scripts/ci/mobilewright-ios.test.mjs', 'mobilewright/support/public-text.mjs'],
