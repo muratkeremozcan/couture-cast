@@ -73,7 +73,7 @@ const provesTenOfTen = ({ passed, total, emulators }) =>
   emulators >= 2
 
 /** What is missing from one acceptance record. */
-function acceptanceRecordProblems(spec, record, source) {
+function acceptanceRecordProblems(spec, record, source, countingRuns) {
   if (!isPlainObject(record)) return [`${spec}: invalid acceptance record in ${source}`]
   const burnIn = isPlainObject(record.burnIn) ? record.burnIn : {}
   return [
@@ -85,9 +85,13 @@ function acceptanceRecordProblems(spec, record, source) {
       ),
       'no negative control with its fault and the check that fails',
     ],
-    [provesTenOfTen(burnIn), 'no 10 of 10 on two or more fresh emulators'],
     [
-      isList(burnIn.runs, isCount) && new Set(burnIn.runs).size === burnIn.runs.length,
+      countingRuns || provesTenOfTen(burnIn),
+      'no 10 of 10 on two or more fresh emulators',
+    ],
+    [
+      countingRuns ||
+        (isList(burnIn.runs, isCount) && new Set(burnIn.runs).size === burnIn.runs.length),
       'no list of the CI runs behind its burn-in',
     ],
   ]
@@ -96,7 +100,7 @@ function acceptanceRecordProblems(spec, record, source) {
 }
 
 /** Validates every PR-gated spec (all but `ios/**`) against `accepted/`. */
-function checkAcceptedRecords(root, bySpec) {
+function checkAcceptedRecords(root, bySpec, countingRuns) {
   const problems = []
   const coverage = path.join(root, 'mobilewright/coverage')
   const selectedGated = new Set(
@@ -119,7 +123,8 @@ function checkAcceptedRecords(root, bySpec) {
         problems.push(`${spec}: iOS spec cannot be in ${source}`)
       else if (!selectedGated.has(spec))
         problems.push(`${spec}: missing spec, accepted by ${source}`)
-      else problems.push(...acceptanceRecordProblems(spec, record, source))
+      else
+        problems.push(...acceptanceRecordProblems(spec, record, source, countingRuns))
     }
   }
   const acceptedBy = Map.groupBy(acceptedEntries, ([spec]) => spec)
@@ -153,9 +158,11 @@ function isFlow(file) {
 /**
  * @param {string} root the repository
  * @param {{ file: string, annotations: { type: string, description?: string }[] }[]} tests
+ * @param {{ countingRuns?: boolean }} [options] a run started by hand on chosen specs produces the
+ *   numbers of a record's burn-in, so it cannot ask for them
  * @returns {string[]} the problems, empty when all is mapped and accepted
  */
-export function checkCoverage(root, tests) {
+export function checkCoverage(root, tests, { countingRuns = false } = {}) {
   const { claims, problems, bySpec } = readClaims(root, tests)
   const claimedBy = Map.groupBy(claims, ([flow]) => flow)
   for (const [flow, entries] of claimedBy) {
@@ -169,16 +176,26 @@ export function checkCoverage(root, tests) {
   for (const flow of fs.readdirSync(path.join(root, 'maestro')).sort())
     if (/\.ya?ml$/.test(flow) && !claimedBy.has(`maestro/${flow}`))
       problems.push(`maestro/${flow}: not mapped to a spec, pending or retained`)
-  problems.push(...checkAcceptedRecords(root, bySpec))
+  problems.push(...checkAcceptedRecords(root, bySpec, countingRuns))
   return problems
 }
+
+/**
+ * A run of the workflow started by hand on chosen specs, which counts them for their records.
+ * `GITHUB_EVENT_NAME` is GitHub's own, and `SPECS` is the workflow's input. The required `gate`
+ * status leaves such a run out, so a pull request still needs the burn-in of every record.
+ */
+const isCountingRun = ({ GITHUB_EVENT_NAME, SPECS = '' }) =>
+  GITHUB_EVENT_NAME === 'workflow_dispatch' && SPECS.trim() !== ''
 
 if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])
 ) {
   const root = path.resolve(import.meta.dirname, '../..')
-  const problems = checkCoverage(root, listTests(path.join(root, 'mobilewright')))
+  const problems = checkCoverage(root, listTests(path.join(root, 'mobilewright')), {
+    countingRuns: isCountingRun(process.env),
+  })
   for (const problem of problems) console.error(problem)
   if (problems.length) process.exitCode = 1
   else console.log('Every Maestro root flow is mapped and every gated spec is accepted.')

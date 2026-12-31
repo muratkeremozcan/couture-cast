@@ -19093,6 +19093,9 @@ Key takeaways:
   was opened after the link.
 - Check a setting that syncs where it is stored. The language test reads the member's profile after
   Turkish and again after English.
+- A check that asks for a run's numbers has to let that run start. A new spec could never get its
+  hosted burn-in, because the plan job first asked for it. Only a run by hand on chosen specs goes
+  without, and the required `gate` status never counts one.
 
 Story/Task mapping:
 
@@ -19133,6 +19136,8 @@ Tests that cover this step:
   return to English.
 - [widget-deep-link.spec.ts](../../mobilewright/tests/links/widget-deep-link.spec.ts) covers widget
   links into an open and a closed app.
+- [check.test.mjs](../../mobilewright/coverage/check.test.mjs) covers which run goes without the
+  burn-in of a record.
 
 ## Step 145: Mobilewright as the pull request gate
 
