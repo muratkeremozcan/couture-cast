@@ -269,3 +269,32 @@ test('the preview E2E run gets the keys from this step and scans its artifacts f
     'preview and prod refuse a JWT in an artifact'
   )
 })
+
+test('a preview run refuses a custom URL that would carry the keys unencrypted', () => {
+  const { steps } = parse(
+    fs.readFileSync(
+      new URL('../../.github/workflows/rwf-e2e.yml', import.meta.url),
+      'utf8'
+    )
+  ).jobs.e2e
+  const named = (name) => steps.findIndex((entry) => entry.name === name)
+  const guard = named('Refuse unencrypted custom URLs on preview')
+  assert.ok(guard >= 0 && guard < named('Read the preview Supabase keys'))
+  assert.equal(steps[guard].if, "inputs.test_env == 'preview'")
+  assert.deepEqual(steps[guard].env, {
+    CUSTOM_BASE_URL: '${{ inputs.custom_base_url }}',
+    CUSTOM_API_BASE_URL: '${{ inputs.custom_api_base_url }}',
+  })
+  const code = (web, api) =>
+    spawnSync('bash', ['-e', '-c', steps[guard].run], {
+      env: {
+        PATH: process.env.PATH,
+        CUSTOM_BASE_URL: web,
+        CUSTOM_API_BASE_URL: api,
+      },
+    }).status
+  assert.equal(code('', ''), 0)
+  assert.equal(code('https://web.example.test', 'https://api.example.test'), 0)
+  assert.equal(code('http://web.example.test', ''), 1)
+  assert.equal(code('', 'http://api.example.test'), 1)
+})

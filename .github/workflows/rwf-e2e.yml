@@ -200,6 +200,23 @@ jobs:
           history-key: e2e-${{ inputs.test_env }}
           publish-history: 'true'
 
+      # Preview API requests carry the service-role key, so a typed-in URL must be https.
+      - name: Refuse unencrypted custom URLs on preview
+        if: inputs.test_env == 'preview'
+        env:
+          CUSTOM_BASE_URL: ${{ inputs.custom_base_url }}
+          CUSTOM_API_BASE_URL: ${{ inputs.custom_api_base_url }}
+        run: |
+          for url in "$CUSTOM_BASE_URL" "$CUSTOM_API_BASE_URL"; do
+            case "$url" in
+              '' | https://*) ;;
+              *)
+                echo "::error::Preview custom URLs must start with https://" >&2
+                exit 1
+                ;;
+            esac
+          done
+
       # Specs that need a new member create a confirmed Auth user on the Supabase project the
       # preview API verifies against (playwright/support/helpers/verified-signup.ts). Its keys
       # are the API project's own preview variables on Vercel, masked and exported to the later
