@@ -240,8 +240,10 @@ stays within 17 minutes at the 95th percentile. When it does not, raise `SUITE_S
 
 ## When Android says an app isn't responding
 
-- Before the first test, setup taps Wait until the screen stays clear for five seconds. If the dialog
-  keeps coming back, the run fails with `device_not_responding`.
+- Before the first test, setup taps Close app until a window has held the focus for five seconds.
+  After 120 seconds the run fails with `device_not_responding`. Wait would not end the usual case:
+  the emulator action presses a key before the launcher has a window, and Android then opens the
+  dialog again five seconds after every Wait.
 - During a test, the driver in `support/os/` taps Wait on a dialog about another app, such as System
   UI, and the run report lists it under `answeredDialogs`.
 - A dialog about our own app is never answered. It stays on screen and fails the test.

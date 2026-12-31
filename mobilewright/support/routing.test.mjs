@@ -34,7 +34,24 @@ else {
   if (action === 'put') settings[name] = value
   if (action === 'delete') delete settings[name]
   fs.writeFileSync(settingsFile, JSON.stringify(settings))
+  // The dialog of an app that got a key press while no window had the focus: Wait closes it for five
+  // seconds, and only Close app ends it.
+  const screenFile = path.join(__dirname, 'screen.json')
+  const screen = read(screenFile)
+  const app = 'com.google.android.apps.nexuslauncher'
+  const open = !screen.ended && screen.now >= screen.dialogAt
+  const focus = open ? 'Window{1 u0 Application Not Responding: ' + app + '}' : screen.now >= screen.focusAt ? 'Window{2 u0 ' + app + '/.Launcher}' : 'null'
+  const button = (id, bounds) => '<node resource-id="android:id/' + id + '" bounds="' + bounds + '" />'
+  if (line === 'shell input tap 360 641') screen.ended = true
+  if (line === 'shell input tap 360 737') screen.dialogAt = screen.now + 5000
+  const dumps = open && screen.now >= screen.readableAt
+  if (line.startsWith('shell uiautomator dump') && dumps) screen.saved = button('aerr_close', '[50,593][670,689]') + button('aerr_wait', '[50,689][670,785]')
+  fs.writeFileSync(screenFile, JSON.stringify(screen))
   const answers = {
+    'shell dumpsys window': 'WINDOW MANAGER LAST ANR\\n  mCurrentFocus=' + screen.lastAnr + '\\nWINDOW MANAGER DISPLAY CONTENTS\\n  mCurrentFocus=' + focus,
+    'shell dumpsys window displays': 'WINDOW MANAGER DISPLAY CONTENTS\\n  mCurrentFocus=' + focus,
+    'shell uiautomator dump /sdcard/mw-ui.xml': dumps ? 'UI hierchary dumped to: /sdcard/mw-ui.xml' : '',
+    'shell cat /sdcard/mw-ui.xml': screen.saved,
     ...(action === 'get' && { [line]: settings[name] ?? 'null' }),
     'emu avd name': 'cc-mw-poc-' + serial,
     'shell getprop sys.boot_completed': '1',
@@ -80,7 +97,19 @@ function setup(t, phone = { api: 36, size: '1080x2400' }, settings = {}) {
   const device = (serial, args) =>
     androidDevice(serial, apk, hash, env, hostPorts(serial), args)
   const kept = () => JSON.parse(fs.readFileSync(path.join(directory, 'settings.json')))
-  return { device, routes, settings: kept }
+  /** Settles the phone on a clock that only its waits move, and returns what the phone ended with. */
+  const settle = async (start) => {
+    const file = path.join(directory, 'screen.json')
+    const screen = () => JSON.parse(fs.readFileSync(file, 'utf8'))
+    const write = (state) => fs.writeFileSync(file, JSON.stringify(state))
+    write({ now: 0, dialogAt: 1e9, focusAt: 0, readableAt: 0, lastAnr: 'null', ...start })
+    const answered = await device('emulator-5554').settle({
+      now: () => screen().now,
+      wait: async (ms) => write({ ...screen(), now: screen().now + ms }),
+    })
+    return { answered, ...screen() }
+  }
+  return { device, routes, settings: kept, settle }
 }
 
 /** Two emulators behind the stand-in. */
@@ -137,6 +166,30 @@ describe('the phone for each Android project', () => {
       () => device(serial, ['--project=android']),
       /dedicated_api36_pixel_required/
     )
+  })
+})
+
+describe('a phone that has just started', () => {
+  test('closes an app whose dialog comes back after every Wait', async (t) => {
+    const { answered, ended } = await setup(t).settle({ dialogAt: 0 })
+    assert.deepEqual({ answered, ended }, { answered: 1, ended: true })
+  })
+
+  test('taps only what this read of the screen shows', async (t) => {
+    const saved = '<node resource-id="android:id/aerr_close" bounds="[0,0][20,20]" />'
+    const start = { dialogAt: 0, readableAt: 3000, saved }
+    const { answered, ended } = await setup(t).settle(start)
+    assert.deepEqual({ answered, ended }, { answered: 1, ended: true })
+  })
+
+  test('is ready five seconds after a window has the focus', async (t) => {
+    const { now, answered } = await setup(t).settle({ focusAt: 8000 })
+    assert.deepEqual({ now, answered }, { now: 13_000, answered: 0 })
+  })
+
+  test('is judged by its screen now, and the saved screen of an old dialog is left out', async (t) => {
+    const lastAnr = 'Window{1 u0 Application Not Responding: com.android.systemui}'
+    assert.equal((await setup(t).settle({ lastAnr })).answered, 0)
   })
 })
 

@@ -41,9 +41,12 @@ export function verifyArtifact({ bytes, hash, appId, debuggable, js, env }) {
   }
 }
 
-/** Centre of the Wait button in a uiautomator dump, or null when there is no such dialog. */
-export function waitButton(xml) {
-  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0]
+/** The window that has the focus. Android prints `null` there while no window has it. */
+const FOCUS = /mCurrentFocus=Window.*/
+
+/** Centre of the Close app button in a uiautomator dump, or null when there is no such dialog. */
+export function closeButton(xml) {
+  const node = xml.match(/<node [^>]*resource-id="android:id\/aerr_close"[^>]*>/)?.[0]
   const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
   if (!bounds) return null
   const [left, top, right, bottom] = bounds.slice(1).map(Number)
@@ -118,7 +121,8 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
   if (servers().length || forwards().length) throw new Error('occupied_device')
   const uiDump = () => {
     try {
-      shell('uiautomator', 'dump', '/sdcard/mw-ui.xml')
+      // A failed dump exits with 0 and leaves the file of an earlier one.
+      if (!/dumped to/.test(shell('uiautomator', 'dump', '/sdcard/mw-ui.xml'))) return ''
       return shell('cat', '/sdcard/mw-ui.xml')
     } catch {
       return '' // The dialog can close or redraw during the read; the loop reads again.
@@ -168,28 +172,30 @@ export function androidDevice(serial, apk, hash, env, host, args = []) {
         throw new Error('apk_install_failed')
     },
     /**
-     * A slow emulator boot leaves "System UI isn't responding" over every app until someone answers
-     * it. Taps Wait, as the Maestro flows do, until the screen has stayed clear for five seconds.
+     * On a slow boot Android can say that an app isn't responding, and that dialog covers every other
+     * app. Closes the app it names, until a window has held the focus for five seconds. Wait is no
+     * answer here: CI presses a key before the launcher has a window, and for that dialog Android opens
+     * it again five seconds after every Wait, even when the launcher works by then.
      */
-    async settle(timeoutMs = 120_000) {
-      const deadline = Date.now() + timeoutMs
+    async settle({ timeoutMs = 120_000, now = Date.now, wait = delay } = {}) {
+      const deadline = now() + timeoutMs
       let answered = 0
       let clearSince = null
-      while (Date.now() < deadline) {
-        if (
-          /mCurrentFocus=.*Application Not Responding/.test(shell('dumpsys', 'window'))
-        ) {
+      while (now() < deadline) {
+        // Without `displays`, Android also prints the focus it had at the last such dialog.
+        const [focus] = shell('dumpsys', 'window', 'displays').match(FOCUS) ?? []
+        if (focus?.includes('Application Not Responding')) {
           clearSince = null
-          const point = waitButton(uiDump())
+          const point = closeButton(uiDump())
           if (point) {
             shell('input', 'tap', ...point)
             answered++
           }
-        } else {
-          clearSince ??= Date.now()
-          if (Date.now() - clearSince >= 5000) return answered
-        }
-        await delay(1000)
+        } else if (focus) {
+          clearSince ??= now()
+          if (now() - clearSince >= 5000) return answered
+        } else clearSince = null
+        await wait(1000)
       }
       throw new Error('device_not_responding')
     },
