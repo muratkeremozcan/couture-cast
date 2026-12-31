@@ -286,6 +286,11 @@ describe('the command that CI runs', () => {
       inRecord('no negative control with its fault and the check that fails'),
     ],
     [
+      'a burn-in with a failure in it',
+      record({ burnIn: { ...ACCEPTED.burnIn, passed: 9 } }),
+      inRecord('no 10 of 10 on two or more fresh emulators'),
+    ],
+    [
       'an unmapped root flow',
       { ...UNCOUNTED, 'maestro/new.yaml': FLOW },
       'maestro/new.yaml: not mapped to a spec, pending or retained\n',
@@ -309,14 +314,17 @@ describe('the command that CI runs', () => {
     assert.deepEqual(step, {
       name: 'Check the kit and the lane without a device',
       run: 'npm run test:mobilewright:unit',
-      env: { SPECS: '${{ inputs.specs }}' },
+      // A rehearsed pull request is planned without the specs, so it asks for the burn-in too.
+      env: { SPECS: "${{ !inputs.as-pull-request && inputs.specs || '' }}" },
     })
   })
 
   // Only the required `gate` status lets a pull request merge, and it leaves runs by hand out
   // unless a workflow asks for them.
-  test('the PR gate does not ask to count runs by hand', () => {
-    assert.doesNotMatch(workflow('pr-gate.yml'), /skip-events/)
+  test('the PR gate does not ask to count runs by hand, or to pass over this workflow', () => {
+    const steps = parseAllDocuments(workflow('pr-gate.yml'))[0].toJS().jobs.watch.steps
+    const gate = steps.find(({ uses }) => uses?.startsWith('muratkeremozcan/pr-gate@'))
+    assert.deepEqual(gate.with, { mode: 'watch', publish: 'status' })
   })
 })
 

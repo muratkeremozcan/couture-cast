@@ -169,8 +169,9 @@ jobs:
         run: npm run test:mobilewright:unit
         env:
           # A run started by hand on these specs produces the burn-in of their acceptance records,
-          # so coverage/check.mjs does not ask for it there. It does on every other event.
-          SPECS: ${{ inputs.specs }}
+          # so coverage/check.mjs does not ask for it there. It does on every other event, and on a
+          # rehearsed pull request.
+          SPECS: ${{ !inputs.as-pull-request && inputs.specs || '' }}
 
   prove-reuse:
     name: Changed screen text reaches the reused app

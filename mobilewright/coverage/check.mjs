@@ -76,6 +76,8 @@ const provesTenOfTen = ({ passed, total, emulators }) =>
 function acceptanceRecordProblems(spec, record, source, countingRuns) {
   if (!isPlainObject(record)) return [`${spec}: invalid acceptance record in ${source}`]
   const burnIn = isPlainObject(record.burnIn) ? record.burnIn : {}
+  // The run that produces the numbers has none yet. Numbers that are there have to hold.
+  const uncounted = countingRuns && record.burnIn === undefined
   return [
     [isList(record.assertions, isNonEmptyString), 'no list of checked assertions'],
     [
@@ -85,12 +87,9 @@ function acceptanceRecordProblems(spec, record, source, countingRuns) {
       ),
       'no negative control with its fault and the check that fails',
     ],
+    [uncounted || provesTenOfTen(burnIn), 'no 10 of 10 on two or more fresh emulators'],
     [
-      countingRuns || provesTenOfTen(burnIn),
-      'no 10 of 10 on two or more fresh emulators',
-    ],
-    [
-      countingRuns ||
+      uncounted ||
         (isList(burnIn.runs, isCount) && new Set(burnIn.runs).size === burnIn.runs.length),
       'no list of the CI runs behind its burn-in',
     ],
