@@ -10,6 +10,7 @@ declare module 'pngjs/browser' {
         raster: Raster,
         options?: {
           deflateLevel?: number
+          filterType?: number
           inputColorType?: 2 | 6
           inputHasAlpha?: boolean
           colorType?: 2 | 6

@@ -15301,6 +15301,10 @@ Wait for the crop preview and check that the garment keeps its edges and fabric 
    pixels with the preview.
 4. Change the aspect ratio or switch accounts while a preview is preparing. Check that only the
    current photo can be confirmed. The local mask is available with Photo AI off.
+5. Try it on a slow phone. The cutout runs in JavaScript, on the thread that answers touches, so it is
+   done in three steps with room for a touch between them. A closed sheet stops it after the step that
+   runs. Measure before you add work here: one row filter in place of five made the cutout a quarter
+   faster and the file no larger.
 
 ### Story and evidence
 
