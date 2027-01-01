@@ -79,6 +79,7 @@ export async function settleHostLoad({
 /** The driver agent: at most three downloads, each with its own limit, and the waits between them. */
 export const DRIVER_AGENT = Object.freeze({
   downloads: 3,
+  starts: 3,
   timeoutMs: 120_000,
   waitsMs: Object.freeze([10_000, 20_000]),
 })

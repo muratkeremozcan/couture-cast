@@ -305,15 +305,30 @@ export async function installDriverAgent(
 /**
  * Starts the agent on the simulator. Its first start opens its own app, which pushes the app in front
  * to the background, and a loaded hosted Mac does not bring it back. So it starts before any launch.
+ * A loaded Mac can also fail to start it, so setup asks again. No test runs again for it.
  */
-export function startDriverAgent(id, { execute = execFileSync } = {}) {
+export async function startDriverAgent(
+  id,
+  { execute = execFileSync, wait = delay } = {}
+) {
   const mobilecli = path.join(import.meta.dirname, '../node_modules/.bin/mobilecli')
-  execute(mobilecli, ['apps', 'foreground', '--device', id], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: DRIVER_AGENT.timeoutMs,
-    killSignal: 'SIGKILL',
-  })
+  for (let attempt = 1; ; attempt++)
+    try {
+      execute(mobilecli, ['apps', 'foreground', '--device', id], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: DRIVER_AGENT.timeoutMs,
+        killSignal: 'SIGKILL',
+      })
+      return attempt
+    } catch (error) {
+      const reason = String(error.stderr || error.stdout || error.message)
+      if (attempt === DRIVER_AGENT.starts)
+        throw new Error(`driver_agent_not_started: ${reason.trim().slice(-150)}`, {
+          cause: error,
+        })
+      await wait(DRIVER_AGENT.waitsMs[attempt - 1])
+    }
 }
 
 /** `execute` and `settle` are the steps that need a Mac. The tests replace them. */
@@ -381,7 +396,7 @@ export function iosDevice(
       )
         throw new Error('bundle_mismatch')
       const agentDownloads = await installDriverAgent(id, { execute })
-      startDriverAgent(id, { execute })
+      await startDriverAgent(id, { execute })
       const settled = { afterBoot, afterInstall: await settle(id, directory) }
       return { runtime, bootMs, settled, agentDownloads, readyMs: Date.now() - started }
     },

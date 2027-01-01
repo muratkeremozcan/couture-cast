@@ -9,6 +9,7 @@ import {
   closeButton,
   digest,
   installDriverAgent,
+  startDriverAgent,
   iosDevice,
   verifyArtifact,
 } from './device.mjs'
@@ -161,6 +162,40 @@ describe('the driver agent of a new simulator', () => {
     const { outcome, waits } = await attempt(new Error('no such device'), null)
     assert.equal(outcome, 'driver_agent_not_installed: no such device')
     assert.deepEqual(waits, [])
+  })
+})
+
+describe('the first start of the driver agent', () => {
+  /** A Mac whose first `failures` starts fail, as a loaded hosted Mac does. */
+  function mac(failures) {
+    const calls = []
+    const waits = []
+    const execute = (_command, args) => {
+      calls.push(args)
+      if (calls.length <= failures)
+        throw Object.assign(new Error('exit 1'), {
+          stderr: 'failed to start agent on device',
+        })
+    }
+    return {
+      calls,
+      waits,
+      start: () =>
+        startDriverAgent('sim', { execute, wait: async (ms) => void waits.push(ms) }),
+    }
+  }
+
+  test('is asked for again while the Mac cannot start it', async () => {
+    const { calls, waits, start } = mac(2)
+    await start()
+    assert.equal(calls.length, 3)
+    assert.deepEqual(waits, [...DRIVER_AGENT.waitsMs])
+  })
+
+  test('fails by name when it never starts', async () => {
+    const { calls, start } = mac(Infinity)
+    await assert.rejects(start(), /^Error: driver_agent_not_started: .*on device$/)
+    assert.equal(calls.length, DRIVER_AGENT.starts)
   })
 })
 

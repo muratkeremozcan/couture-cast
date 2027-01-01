@@ -170,8 +170,9 @@ test('the step that runs the specs has a cap that holds every limit inside it', 
     INSTALL_CLIENT_TIMEOUT_MS +
     2 * (QUIET_PASS_MS + HOST_LOAD_POLICY.maxWaitSeconds * 1000) +
     agent +
-    // The first start of the agent.
-    DRIVER_AGENT.timeoutMs +
+    // The first start of the agent, asked for again like its download.
+    DRIVER_AGENT.starts * DRIVER_AGENT.timeoutMs +
+    DRIVER_AGENT.waitsMs.reduce((sum, ms) => sum + ms, 0) +
     Number(step.env.MW_RUN_TIMEOUT_MS)
   assert.ok(step['timeout-minutes'] * 60_000 > budget, `${budget / 60_000} minutes`)
   assert.ok(job['timeout-minutes'] >= step['timeout-minutes'] + 30)
