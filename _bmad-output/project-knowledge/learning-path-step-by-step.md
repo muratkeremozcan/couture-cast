@@ -19294,6 +19294,27 @@ edited image.
 See [CC-10.12](../planning-artifacts/mobilewright-migration-plan.md#cc-1012-community-post-specs)
 and the [assertion list](../../mobilewright/coverage/accepted/CC-10.12.json).
 
+## Step 143: Spotlight, sponsor and shopping specs
+
+How can a member tell who paid for a link? A disclosure can exist in the screen tree and still
+appear below the button. Compare their bounding boxes while both are on screen.
+
+1. Open [City Spotlight](../../mobilewright/tests/spotlight/community-spotlight.spec.ts).
+   Check the first look's rank inside the detail view, then return to the list and load the
+   seventh look. The list and the detail view can both contain the same post.
+2. Follow the [Home teaser](../../mobilewright/tests/spotlight/home-spotlight-teaser.spec.ts).
+   Return by tab and then by Android Back. The focus request counter should advance once per return.
+3. In [sponsored highlights](../../mobilewright/tests/spotlight/community-sponsored-highlights.spec.ts),
+   check the partner host in the browser address bar. Close the browser and verify the original
+   screen. Two clicks on the same offer in one minute can share a single database record.
+4. In [shopping](../../mobilewright/tests/commerce/commerce-affiliate.spec.ts), turn suggestions
+   off. Restart with the cache intact to check the local preference. Clear app data and sign back
+   into the same account to check the server preference. Restore suggestions and check that the
+   offer and disclosure return together.
+
+See [CC-10.13](../planning-artifacts/mobilewright-migration-plan.md#cc-1013-spotlight-sponsor-and-shopping-specs)
+and the [assertion list](../../mobilewright/coverage/accepted/CC-10.13.json).
+
 ## Step 145: Mobilewright as the pull request gate
 
 User/business impact:

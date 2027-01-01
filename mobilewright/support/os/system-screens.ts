@@ -143,7 +143,8 @@ export const browserAddress = (screen: Screen, platform: string) =>
 export async function closeBrowserAt(
   { screen, phone }: PhoneScreens,
   platform: string,
-  host: string
+  host: string,
+  onBrowserOpen?: () => Promise<void>
 ) {
   const address = browserAddress(screen, platform)
   // iOS puts an invisible mark for the reading direction before the host.
@@ -151,6 +152,7 @@ export async function closeBrowserAt(
     await expect(address).toHaveValue(`\u200e${host}`, { timeout: BROWSER_OPENS_MS })
   else await expect(address).toHaveText(host, { timeout: BROWSER_OPENS_MS })
   await phone.waitForTouch()
+  await onBrowserOpen?.()
   await screen
     .getByTestId(platform === 'ios' ? 'Close' : 'com.android.chrome:id/close_button')
     .tap()

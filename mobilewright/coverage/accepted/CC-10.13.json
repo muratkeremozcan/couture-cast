@@ -1,0 +1,84 @@
+{
+  "tests/commerce/commerce-affiliate.spec.ts": {
+    "assertions": [
+      "The paid partnership disclosure appears above the partner and the shop button. The button names the partner and announces the browser.",
+      "The settings disclosure precedes the switch. Both changes persist in the member's shopping preferences.",
+      "After opt-out the offer stays hidden on a cached restart and after clearing data and signing back in. Restoring suggestions brings back the disclosed offer."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Restore the server preference after opt-out before the cleared-data restart",
+        "fails": "The shopping block is visible after restart"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
+  },
+  "tests/spotlight/community-sponsored-highlights.spec.ts": {
+    "assertions": [
+      "The Home teaser and Spotlight card identify Sample Partner before the shop button.",
+      "Both buttons open partner.couturecast.test. Closing the browser restores the source without a shopping error or an unexpected post detail.",
+      "The teaser click is recorded. The Spotlight click can reuse that record within the same minute."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Expire the sponsorship before opening Spotlight",
+        "fails": "Scrolling to the missing partner label times out"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
+  },
+  "tests/spotlight/community-spotlight.spec.ts": {
+    "assertions": [
+      "The first nearby look opens with Rank 1 above the detail card. Back closes the detail.",
+      "Loading more reveals the seventh nearby look and removes the paging button. Browsing creates no reactions."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Increase each API rank by one",
+        "fails": "The detail heading reads Rank 2 where Rank 1 is expected"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
+  },
+  "tests/spotlight/home-spotlight-teaser.spec.ts": {
+    "assertions": [
+      "The loaded Chicago teaser announces six reactions and opens the nearby look without an info banner.",
+      "The focus request count reaches one on tab return and two after Android Back."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Open Community from the tab so Home receives no teaser focus request",
+        "fails": "Scrolling to the first return focus marker times out"
+      }
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
+  }
+}

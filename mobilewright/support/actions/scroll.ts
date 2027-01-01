@@ -76,6 +76,66 @@ export async function scrollWhole(
   )
 }
 
+/**
+ * Android clips a node at the list edge. iOS can report it behind the tabs.
+ * For a card taller than the viewport, align its end in the lower half of the page.
+ */
+export async function scrollInTab(
+  { screen, recurse }: Pick<ScreenContext, 'screen' | 'recurse'>,
+  page: Locator,
+  element: Locator,
+  {
+    timeout = 30_000,
+    align = 'visible',
+  }: { timeout?: number; align?: 'visible' | 'center' | 'end' | 'marker' } = {}
+) {
+  const { y, height } = await page.boundingBox()
+  const tab = await screen.getByTestId('tab-home').boundingBox()
+  const bottom = Math.min(y + height, tab.y)
+  const visibleHeight = bottom - y
+  const middle = y + visibleHeight / 2
+  // A trailing label can fit above the midpoint. A clipped card needs room
+  // for the disclosure and button above its bottom edge.
+  const inside = (top: number, end: number) => top >= y && end <= bottom
+  const endInView = (top: number, end: number) =>
+    end < bottom && (top > y || end > middle)
+  const step = visibleHeight * (align === 'end' ? 0.25 : 0.45)
+  await recurse(
+    async () => {
+      let distance = step
+      if (await element.isVisible()) {
+        const box = await element.boundingBox()
+        const end = box.y + box.height
+        // The focus marker occupies the last pixel of the scroll content.
+        if (align === 'marker' && inside(box.y, end)) return true
+        if (align === 'end') {
+          if (endInView(box.y, end)) return true
+          if (end <= middle) distance = -step
+        } else {
+          distance = box.y + box.height / 2 - middle
+          if (end > bottom) distance = Math.max(distance, end - bottom)
+          else if (box.y < y) distance = Math.min(distance, box.y - y)
+          const centered = Math.abs(distance) < visibleHeight * 0.1
+          if (box.y > y && end < bottom && (align === 'visible' || centered)) return true
+        }
+      }
+      const upward = distance > 0
+      await screen.swipe(upward ? 'up' : 'down', {
+        startY: y + visibleHeight * (upward ? 0.8 : 0.2),
+        distance: Math.min(Math.abs(distance), step),
+        duration: 600,
+      })
+      return false
+    },
+    (reached) => reached,
+    {
+      timeout,
+      interval: 250,
+      error: 'The element did not scroll clear of the tab bar',
+    }
+  )
+}
+
 /** Taps on a field that open no keyboard before the app is left and opened again. */
 const KEYBOARD_TAPS = 5
 
