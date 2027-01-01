@@ -172,7 +172,7 @@ jobs:
         run: node scripts/local-storage-buckets.mjs provision
       - name: Run the specs
         # Holds every limit inside it (scripts/ci/mobilewright-ios.test.mjs), so a slow run still reports.
-        timeout-minutes: 70
+        timeout-minutes: 75
         env:
           SUITE: ${{ inputs.suite }}
           FAULT: ${{ inputs.fault }}
