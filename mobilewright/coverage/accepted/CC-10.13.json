@@ -7,10 +7,18 @@
     ],
     "negativeControls": [
       {
-        "fault": "Keep the offer visible after opt-out",
+        "fault": "Restore the server preference after opt-out before the cleared-data restart",
         "fails": "The shopping block is visible after restart"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
   },
   "tests/spotlight/community-sponsored-highlights.spec.ts": {
     "assertions": [
@@ -20,10 +28,18 @@
     ],
     "negativeControls": [
       {
-        "fault": "Remove the sponsorship disclosure",
-        "fails": "The partner label is missing"
+        "fault": "Expire the sponsorship before opening Spotlight",
+        "fails": "Scrolling to the missing partner label times out"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
   },
   "tests/spotlight/community-spotlight.spec.ts": {
     "assertions": [
@@ -32,10 +48,18 @@
     ],
     "negativeControls": [
       {
-        "fault": "Change the first rank",
-        "fails": "The detail heading differs from Rank 1"
+        "fault": "Increase each API rank by one",
+        "fails": "The detail heading reads Rank 2 where Rank 1 is expected"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
   },
   "tests/spotlight/home-spotlight-teaser.spec.ts": {
     "assertions": [
@@ -44,9 +68,17 @@
     ],
     "negativeControls": [
       {
-        "fault": "Skip a focus request",
-        "fails": "The expected return focus count is missing"
+        "fault": "Open Community from the tab so Home receives no teaser focus request",
+        "fails": "Scrolling to the first return focus marker times out"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53136375163
+      ]
+    }
   }
 }
