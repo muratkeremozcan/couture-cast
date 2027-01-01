@@ -10,7 +10,15 @@
         "fault": "Drop the last chunk when reopening a draft",
         "fails": "The restored root differs from the typed value"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53086338045
+      ]
+    }
   },
   "tests/community/community-feed.spec.ts": {
     "assertions": [
@@ -23,7 +31,15 @@
         "fault": "Reset report details on the second line",
         "fails": "The second counter does not reach 26 of 500 characters"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53086338045
+      ]
+    }
   },
   "tests/community/community-reactions.spec.ts": {
     "assertions": [
@@ -35,7 +51,15 @@
         "fault": "Return an extra love after cold start",
         "fails": "The reloaded love count differs from baseline plus one"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53086338045
+      ]
+    }
   },
   "tests/community/community-share-card-face-cover.spec.ts": {
     "assertions": [
@@ -47,6 +71,14 @@
         "fault": "Place the right cover away from the face",
         "fails": "The receiver PNG still exposes pixels in the right portrait"
       }
-    ]
+    ],
+    "burnIn": {
+      "passed": 10,
+      "total": 10,
+      "emulators": 10,
+      "runs": [
+        53086338045
+      ]
+    }
   }
 }
