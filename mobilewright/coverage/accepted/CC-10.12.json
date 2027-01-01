@@ -1,0 +1,52 @@
+{
+  "tests/community/community-comments.spec.ts": {
+    "assertions": [
+      "The long reply context survives keyboard dismissal. Cancel clears the context.",
+      "The root counter advances through 8, 16 and 21. Reopening restores the draft. The reply counter advances through 8 and 14.",
+      "Each submission resets the counter. Expanding the root shows the exact reply."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Drop the last chunk when reopening a draft",
+        "fails": "The restored root differs from the typed value"
+      }
+    ]
+  },
+  "tests/community/community-feed.spec.ts": {
+    "assertions": [
+      "The climate filter loads the first card. Swipes and buttons page the feed. A short drag keeps the card closed.",
+      "Each report line updates the counter. Cancel returns to Spotlight.",
+      "The caption stays visible with the keyboard open. Scrolling to the photo preserves alt text focus. Discard returns to Community."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Reset report details on the second line",
+        "fails": "The second counter does not reach 26 of 500 characters"
+      }
+    ]
+  },
+  "tests/community/community-reactions.spec.ts": {
+    "assertions": [
+      "Applause, love, inspiration and total agree at baseline, after adding applause, switching to love, restarting and removing love.",
+      "Only the selected reaction is marked. Removal restores the starting counts."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Return an extra love after cold start",
+        "fails": "The reloaded love count differs from baseline plus one"
+      }
+    ]
+  },
+  "tests/community/community-share-card-face-cover.spec.ts": {
+    "assertions": [
+      "The editor reports two covers. The Android receiver gets the original and edited cards separately.",
+      "The edited PNG masks both 325 by 325 pixel portraits and preserves sampled pixels outside the covers."
+    ],
+    "negativeControls": [
+      {
+        "fault": "Place the right cover away from the face",
+        "fails": "The receiver PNG still exposes pixels in the right portrait"
+      }
+    ]
+  }
+}
