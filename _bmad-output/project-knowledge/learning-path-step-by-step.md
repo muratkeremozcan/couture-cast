@@ -19209,6 +19209,67 @@ Tests that cover this step:
   [phones.test.mjs](../../mobilewright/support/os/phones.test.mjs) cover a keyboard that taps cannot
   open.
 
+## Step 141: Capsule and closet styling specs
+
+User/business impact:
+
+A member's capsule keeps the pieces and the order they chose, and a look styled from the closet names
+the garment they captured. The builder takes the first tap on a garment while the keyboard is open, and
+long chips on a saved look stay on the screen.
+
+Key takeaways:
+
+- Compare the saved order and the garment ID with the database. A list that only looks right passes
+  with the wrong piece in it.
+- Leave the keyboard open while selecting. Hiding it first had masked a scroll view that swallowed the
+  first tap.
+- Wait for a modal to leave by its container. A field inside its scroll view can be off screen while
+  the modal is still open.
+- Answer a native dialog through `screen.waitForEvent('dialog')`. Its button shares its text with the
+  buttons behind it.
+- Poll a boolean with `recurse`. A value of `undefined` counts as no result.
+- A bottom sheet rises with the keyboard. Let it come to rest before `fill()`, which taps the field
+  again.
+
+Story/Task mapping:
+
+Story CC-10.11.
+
+Story reference:
+
+[Mobilewright migration plan](../planning-artifacts/mobilewright-migration-plan.md), story CC-10.11.
+
+Sequence to follow:
+
+1. Read `garment-capsule-create-flow.spec.ts`, then the repair and localization specs in
+   `mobilewright/tests/capsules/`.
+2. Read `mobilewright/tests/looks/style-my-closet.spec.ts`.
+3. Compare each list in `mobilewright/coverage/accepted/CC-10.11.json` with its Maestro flow.
+4. Look at the [Pixel 6](../test-artifacts/cc-10-11-saved-look/pixel-6-after.png) and
+   [small phone](../test-artifacts/cc-10-11-saved-look/small-phone-after.png) pictures of the saved
+   look at 200% text in German.
+
+Task owner map:
+
+- Capsule and Style screens: [capsules.ts](../../mobilewright/screens/capsules.ts) and
+  [style-closet.ts](../../mobilewright/screens/style-closet.ts).
+- The builder's scroll view:
+  [capsule-builder-modal.tsx](../../apps/mobile/components/wardrobe/capsule-builder-modal.tsx).
+- The saved look chips:
+  [saved-look-detail.tsx](../../apps/mobile/src/features/looks/saved-look-detail.tsx).
+- The acceptance records: [CC-10.11.json](../../mobilewright/coverage/accepted/CC-10.11.json).
+
+Tests that cover this step:
+
+- [garment-capsule-create-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-create-flow.spec.ts)
+  covers selection with the keyboard open, reorder, save, reopen and delete.
+- [garment-capsule-repair-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-repair-flow.spec.ts)
+  covers replacing an unavailable garment and the favorite.
+- [garment-capsule-localization-flow.spec.ts](../../mobilewright/tests/capsules/garment-capsule-localization-flow.spec.ts)
+  covers the builder in Turkish.
+- [style-my-closet.spec.ts](../../mobilewright/tests/looks/style-my-closet.spec.ts) covers a saved
+  look that holds the captured top, and the chip that fits its margins.
+
 ## Step 145: Mobilewright as the pull request gate
 
 User/business impact:

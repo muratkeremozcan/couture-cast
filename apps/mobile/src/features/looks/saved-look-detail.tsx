@@ -737,6 +737,7 @@ const styles = StyleSheet.create({
   slotChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    maxWidth: '100%',
     gap: 8,
     borderRadius: 8,
     borderWidth: 1,
@@ -752,5 +753,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   photoFallbackText: { fontSize: 12, fontWeight: '700' },
-  slotText: { fontSize: 12 },
+  slotText: { fontSize: 12, flexShrink: 1 },
 })

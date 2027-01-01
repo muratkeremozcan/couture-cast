@@ -337,7 +337,11 @@ export function MobileCapsuleBuilderModal({
             </View>
           )}
 
-          <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={styles.content}
+            contentContainerStyle={styles.scrollContent}
+          >
             {(initialCapsule?.unavailableGarmentCount ?? 0) > 0 && (
               <View style={styles.repairBox} testID="capsule-repair-banner">
                 <Text style={styles.repairText}>
