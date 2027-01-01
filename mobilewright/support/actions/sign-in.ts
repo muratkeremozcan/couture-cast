@@ -14,6 +14,10 @@ const SETTINGS_LOAD_MS = 60_000
 /** How long the auth proxy may take to issue a code after the app asks for one. */
 const CODE_ISSUE_MS = 30_000
 
+// A test may clear the app and sign the same member in again. Keep the last verified
+// sessions for that fixture so each login and the single teardown check catch extra sessions.
+const verifiedSessions = new WeakMap<Member, Awaited<ReturnType<Backend['sessions']>>>()
+
 export interface SignInContext {
   screen: Screen
   recurse: Recurse
@@ -107,16 +111,22 @@ export async function signIn({
 
   await log.step('Confirm one new session for exactly this member')
   const sessions = await backend.sessions(member)
-  const added = sessions.filter((session) => session.id !== member.signupSession)
-  expect(added).toHaveLength(1)
-  expect(sessions).toHaveLength(2)
-  expect(added[0]?.createdAt).toBeGreaterThanOrEqual(started)
+  const previous = verifiedSessions.get(member)
+  // The backend returns sessions in creation order, starting with signup.
+  if (previous) expect(sessions.slice(0, -1)).toEqual(previous)
+  else {
+    expect(sessions).toHaveLength(2)
+    expect(sessions[0]?.id).toBe(member.signupSession)
+  }
+  expect(sessions.at(-1)?.createdAt).toBeGreaterThanOrEqual(started)
   const requests = backend.authRequests(started)
   expect(requests).toContain('/auth/v1/otp owned-admin-generateLink')
   expect(requests).toContain('/auth/v1/verify real-local-auth')
 
-  // A relaunch must reuse the session. A second one would show up here.
-  beforeRemoval(async () => {
-    expect(await backend.sessions(member)).toEqual(sessions)
-  })
+  verifiedSessions.set(member, sessions)
+  if (!previous) {
+    beforeRemoval(async () => {
+      expect(verifiedSessions.get(member)).toEqual(await backend.sessions(member))
+    })
+  }
 }
