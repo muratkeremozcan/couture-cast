@@ -19270,6 +19270,30 @@ Tests that cover this step:
 - [style-my-closet.spec.ts](../../mobilewright/tests/looks/style-my-closet.spec.ts) covers a saved
   look that holds the captured top, and the chip that fits its margins.
 
+## Step 142: Community post specs
+
+A member can type a comment, leave the discussion and return to the same draft. Reactions survive
+a cold start. When the member covers faces before sharing a photo, the receiving app gets the
+edited image.
+
+### Follow a post through the app
+
+1. In [the feed](../../mobilewright/tests/community/community-feed.spec.ts), compare a short drag
+   with a full swipe. Type a report in three parts and cancel it. Scroll to the photo while the
+   description has focus, then type without tapping the field again.
+2. In [comments](../../mobilewright/tests/community/community-comments.spec.ts), dismiss the
+   keyboard on a long reply. Check that the discussion returns and the reply context stays.
+   The seeded author belongs to the shared dataset, so the test removes that comment separately.
+3. In [reactions](../../mobilewright/tests/community/community-reactions.spec.ts), wait for the
+   server to store the new selection before closing the app. Check all four counts on reopening.
+4. Run [face cover](../../mobilewright/tests/community/community-share-card-face-cover.spec.ts)
+   in the Android share project. Compare the PNG delivered to the receiver with the original
+   API preview. Check the cover color across both portraits and sample unchanged pixels around
+   the faces to catch an edit that obscures the rest of the photo.
+
+See [CC-10.12](../planning-artifacts/mobilewright-migration-plan.md#cc-1012-community-post-specs)
+and the [assertion list](../../mobilewright/coverage/accepted/CC-10.12.json).
+
 ## Step 145: Mobilewright as the pull request gate
 
 User/business impact:

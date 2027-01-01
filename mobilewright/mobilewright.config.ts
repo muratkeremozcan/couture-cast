@@ -4,6 +4,7 @@ import { APP_LAUNCH_TIMEOUT_MS } from '../scripts/ci/native-ios-host-load.mjs'
 import { Driver } from './support/os/driver.mjs'
 import { hostPorts } from './support/ports.mjs'
 
+const faceCover = 'community/community-share-card-face-cover.spec.ts'
 const directory = process.env.CC68_HARNESS_DIR
 const deviceId = process.env.MW_DEVICE
 const target = process.env.MW_TARGET
@@ -45,7 +46,7 @@ export default defineConfig({
   projects: [
     {
       name: 'android',
-      testIgnore: ['visual/**', 'share/**', 'ios/**'],
+      testIgnore: ['visual/**', 'share/**', faceCover, 'ios/**'],
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {
@@ -55,12 +56,12 @@ export default defineConfig({
     },
     {
       name: 'share',
-      testMatch: 'share/**/*.spec.ts',
+      testMatch: ['share/**/*.spec.ts', faceCover],
       use: { platform: 'android', deviceType: 'emulator' },
     },
     {
       name: 'ios',
-      testIgnore: ['visual/**', 'share/**'],
+      testIgnore: ['visual/**', 'share/**', faceCover],
       use: {
         platform: 'ios',
         deviceType: 'simulator',

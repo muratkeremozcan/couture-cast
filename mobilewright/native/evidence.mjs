@@ -130,10 +130,17 @@ export async function emptyReceiver(adb) {
  * @param {{ timeout?: number }} [options]
  */
 export async function verifyReceivedCard(adb, digest, { timeout = 10_000 } = {}) {
-  const bytes = await poll(
+  expectCard('receiver', await receivedCard(adb, { timeout }), digest)
+}
+
+/** Read the actual PNG for pixel checks on edits made by the native encoder.
+ * @param {Adb} adb
+ * @returns {Promise<Buffer>}
+ */
+export async function receivedCard(adb, { timeout = 10_000 } = {}) {
+  return poll(
     () => inReceiver(adb, `if [ -s ${RECEIVED} ]; then cat ${RECEIVED}; fi`),
     (received) => received.length > 0,
     { timeout, interval: 250, error: 'receiver_got_nothing' }
   )
-  expectCard('receiver', bytes, digest)
 }
