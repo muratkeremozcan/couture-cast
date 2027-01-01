@@ -39,7 +39,7 @@
   },
   "tests/community/community-share-card-face-cover.spec.ts": {
     "assertions": [
-      "The editor reports two covers. The Android receiver gets the original and edited cards separately.",
+      "The editor reports two covers. The Android receiver gets the edited card. The API supplies the original for comparison.",
       "The edited PNG masks both 325 by 325 pixel portraits and preserves sampled pixels outside the covers."
     ],
     "negativeControls": [

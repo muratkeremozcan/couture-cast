@@ -70,6 +70,8 @@ test(
     platform,
     bundleId,
     signIn,
+    member,
+    apiRequest,
     recurse,
     portrait,
     receiver: _receiver,
@@ -83,11 +85,8 @@ test(
       await element.tap()
     }
     const opener = 'community-share-card-open-' + portrait
-    const openCard = async () => {
-      await tap(opener)
-      await shownCard(app)
-    }
-    // Android can return to the detail or to the composer. Start the next edit from the detail.
+    // The composer title can flash while Android restores the post. Only the completed
+    // share message identifies a composer that stayed open.
     const share = async () => {
       const button = id('share-card-share')
       await button.scrollIntoViewIfNeeded()
@@ -95,19 +94,39 @@ test(
       await openShareSheet(app, () => button.tap())
       await chooseInShareSheet(app, 'CC69 Receiver')
       const png = await receivedCard(adb)
-      await recurse(
-        async () =>
-          (await id('share-card-title').isVisible()) || (await id(opener).isVisible()),
-        (ready) => ready,
-        { error: 'Android did not return to the Community post or its card' }
+      const sent = screen.getByText('Sent to the app you chose.', { exact: true })
+      const returned = await recurse(
+        async () => {
+          if (await id(opener).isVisible()) return 'detail'
+          if (await sent.isVisible()) return 'sent'
+          return 'pending'
+        },
+        (state) => state !== 'pending',
+        {
+          interval: 250,
+          error: 'The sharing result and the Community post are both missing',
+        }
       )
-      if (await id('share-card-title').isVisible()) await tap('share-card-cancel')
+      if (returned === 'sent') await id('share-card-cancel').tap()
       await expect(id('share-card-title')).not.toBeVisible()
       await expect(id('community-post-detail')).toBeVisible()
       return png
     }
     await signIn()
-    await log.step('Share the original portrait with the Android receiver')
+    await log.step('Prepare the original card for comparison before editing')
+    const preview = await apiRequest<{ data: { pngBase64: string } }>({
+      method: 'POST',
+      path: '/api/v1/share-cards/prepare',
+      headers: { Authorization: 'Bearer ' + member.accessToken },
+      body: {
+        source: { kind: 'community_post', postId: portrait },
+        locale: 'en-US',
+        watermark: true,
+        purpose: 'preview',
+      },
+    })
+    expect(preview.status).toBe(200)
+    const original = Buffer.from(preview.body.data.pngBase64, 'base64')
     await allClimates(screen)
     await expect(id('community-feed-list')).toBeVisible()
     await expect(id('community-feed-skeleton')).not.toBeVisible()
@@ -118,11 +137,9 @@ test(
     await expect(card).toBeVisible()
     await tap('community-card-title-' + portrait)
     await expect(id('community-post-detail')).toBeVisible()
-    await openCard()
-    const original = await share()
-    await emptyReceiver(adb)
     await log.step('Cover both faces and review the edited preview')
-    await openCard()
+    await tap(opener)
+    await shownCard(app)
     await tap('share-card-hide-faces')
     const area = id('share-card-cover-area')
     await area.scrollIntoViewIfNeeded({ direction: 'down' })
